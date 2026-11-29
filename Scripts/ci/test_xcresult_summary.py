@@ -190,6 +190,23 @@ class RerunTests(unittest.TestCase):
         self.assertIn("relaunch of the test runner failed once",
                       xcresult_summary.markdown(summary))
 
+    def test_aTestPastItsTimeAllowance_thatPassesWhenRerun_saysItHung(self):
+        hung = "AuthJourneyTests/testAcceptingTheHTTPFallbackForAnUnverifiableServerReachesLogin()"
+        timeout = "Test exceeded execution time allowance of 5 minutes"
+        summary = xcresult_summary.summarize(tree(
+            dict(case("x", "Failed", messages=[timeout]), nodeIdentifier=hung)))
+        xcresult_summary.apply_rerun(summary, xcresult_summary.summarize(
+            tree(dict(case("x", "Passed"), nodeIdentifier=hung))))
+        self.assertEqual(summary.failed, [])
+        text = xcresult_summary.markdown(summary)
+        self.assertIn(f"- `{hung}`: hung past its time allowance (", text)
+        self.assertNotIn("Simulator shut down mid-test", text)
+        self.assertEqual(
+            xcresult_summary.warnings(summary),
+            [f"::warning title=Rerun after a crash::{hung} hung past its time allowance, "
+             "and passed when run again"],
+        )
+
     def test_withoutARerun_theCrashIsAFailure(self):
         summary = xcresult_summary.summarize(load("test-results-simulator-shutdown.json"))
         self.assertEqual([t.identifier for t in summary.failed], [CRASHED])

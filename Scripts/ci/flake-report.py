@@ -16,9 +16,10 @@ infrastructure signature by count (`xcodebuild_failure.classify`).
 A test that failed and then passed doesn't fail its job, so it shows in none
 of those. From every attempt's test jobs, failed or not (a job with a
 "Build and test" step that ran), it also counts the tests that passed only on
-a retry and those rerun after the Simulator shut down, from the warnings
-`xcresult_summary.py` writes to the log (`<id> passed on attempt N of M`,
-`<id> was killed by the Simulator shutting down, and passed when run again`),
+a retry and those rerun after the Simulator shut down or a hang, from the
+warnings `xcresult_summary.py` writes to the log (`<id> passed on attempt N
+of M`, `<id> was killed by the Simulator shutting down, and passed when run
+again`, `<id> hung past its time allowance, and passed when run again`),
 and how many of each every job had.
 
 `--until` is inclusive, so a window is reproducible. `--no-logs` stops after
@@ -56,7 +57,8 @@ _FAILING_TESTS_HEADER = re.compile(r"^Failing tests:\s*$")
 _WARNING = r"^(?:##\[warning\]|::warning[^:]*::)"
 _PASSED_ON_RETRY = re.compile(_WARNING + r"(\S+) passed on attempt \d+ of \d+\s*$")
 _RERUN_AFTER_CRASH = re.compile(
-    _WARNING + r"(\S+) was killed by the Simulator shutting down, and passed when run again\s*$"
+    _WARNING + r"(\S+) (?:was killed by the Simulator shutting down|hung past its time allowance)"
+    r", and passed when run again\s*$"
 )
 TEST_STEP = "Build and test"
 
@@ -99,7 +101,7 @@ def parse_log(raw: str) -> tuple[list[str], str | None]:
 
 
 def parse_retries(raw: str) -> tuple[list[str], list[str]]:
-    """`(passed only on a retry, rerun after the Simulator shut down)` of one
+    """`(passed only on a retry, rerun after the Simulator shut down or a hang)` of one
     job log, each test once per log."""
     retried: list[str] = []
     rerun: list[str] = []
@@ -165,7 +167,7 @@ def _retries_by_job(
     jobs = set(retried_by_job) | set(rerun_by_job)
     if not jobs:
         return lines + ["None.", ""]
-    lines += ["| Job | Passed on a retry | Rerun after the shutdown |", "| --- | ---: | ---: |"]
+    lines += ["| Job | Passed on a retry | Rerun after a shutdown or hang |", "| --- | ---: | ---: |"]
     for job in sorted(jobs, key=lambda j: (-(retried_by_job[j] + rerun_by_job[j]), j)):
         escaped = job.replace("|", "\\|")
         lines.append(f"| {escaped} | {retried_by_job[job]} | {rerun_by_job[job]} |")
@@ -200,7 +202,7 @@ def render(
     if retries is not None:
         lines += _counts_table("Passed only on a retry", "Test", retries.retried)
         lines += _counts_table(
-            "Rerun after the Simulator shut down", "Test", retries.rerun
+            "Rerun after the Simulator shut down or a test hung", "Test", retries.rerun
         )
         lines += _retries_by_job(retries.retried_by_job, retries.rerun_by_job)
     return "\n".join(lines)

@@ -1,0 +1,77 @@
+{
+  "devices": [
+    {
+      "architecture": "arm64",
+      "deviceId": "987601FE-48EA-4E6B-A507-E2A77DA9BA12",
+      "deviceName": "iPhone 16",
+      "modelName": "iPhone 16",
+      "osBuildNumber": "24B8117",
+      "osVersion": "27.2",
+      "platform": "iOS Simulator"
+    }
+  ],
+  "testNodes": [
+    {
+      "children": [
+        {
+          "children": [
+            {
+              "children": [
+                {
+                  "children": [
+                    {
+                      "name": "Test exceeded execution time allowance of 5 minutes",
+                      "nodeType": "Failure Message"
+                    }
+                  ],
+                  "duration": "5m",
+                  "durationInSeconds": 300,
+                  "name": "testAcceptingTheHTTPFallbackForAnUnverifiableServerReachesLogin()",
+                  "nodeIdentifier": "AuthJourneyTests/testAcceptingTheHTTPFallbackForAnUnverifiableServerReachesLogin()",
+                  "nodeIdentifierURL": "test://com.apple.xcode/DionysusPlayer/DionysusPlayerUITests/AuthJourneyTests/testAcceptingTheHTTPFallbackForAnUnverifiableServerReachesLogin",
+                  "nodeType": "Test Case",
+                  "result": "Failed"
+                },
+                {
+                  "duration": "52s",
+                  "durationInSeconds": 52.36845004558563,
+                  "name": "testCancellingQuickConnectReturnsToLogin()",
+                  "nodeIdentifier": "AuthJourneyTests/testCancellingQuickConnectReturnsToLogin()",
+                  "nodeIdentifierURL": "test://com.apple.xcode/DionysusPlayer/DionysusPlayerUITests/AuthJourneyTests/testCancellingQuickConnectReturnsToLogin",
+                  "nodeType": "Test Case",
+                  "result": "Passed"
+                },
+                {
+                  "duration": "31s",
+                  "durationInSeconds": 31.092087030410767,
+                  "name": "testCancellingTheAddressSheetKeepsTheScanResults()",
+                  "nodeIdentifier": "AuthJourneyTests/testCancellingTheAddressSheetKeepsTheScanResults()",
+                  "nodeIdentifierURL": "test://com.apple.xcode/DionysusPlayer/DionysusPlayerUITests/AuthJourneyTests/testCancellingTheAddressSheetKeepsTheScanResults",
+                  "nodeType": "Test Case",
+                  "result": "Passed"
+                }
+              ],
+              "name": "AuthJourneyTests",
+              "nodeIdentifierURL": "test://com.apple.xcode/DionysusPlayer/DionysusPlayerUITests/AuthJourneyTests",
+              "nodeType": "Test Suite",
+              "result": "Failed"
+            }
+          ],
+          "name": "DionysusPlayerUITests",
+          "nodeIdentifierURL": "test://com.apple.xcode/DionysusPlayer/DionysusPlayerUITests",
+          "nodeType": "UI test bundle",
+          "result": "Failed"
+        }
+      ],
+      "name": "UITests-Full",
+      "nodeType": "Test Plan",
+      "result": "Failed"
+    }
+  ],
+  "testPlanConfigurations": [
+    {
+      "configurationId": "1",
+      "configurationName": "Configuration 1"
+    }
+  ]
+}
