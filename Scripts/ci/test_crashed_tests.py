@@ -1,6 +1,7 @@
 """Tests for crashed_tests.py against real `xcresulttool get test-results
 tests` JSON from the nightly of 2026-11-09 (two tvOS 27.0 shards, Xcode 27.1,
-trimmed to their failed and retried tests and two that passed) and small
+trimmed to their failed and retried tests and two that passed), from that of
+2026-11-29 (an iPhone shard's test past its time allowance) and small
 hand-made trees for the other shapes.
 
 Run with `python3 -m unittest discover -s Scripts/ci -v`.
@@ -17,6 +18,7 @@ sys.path.insert(0, HERE)
 import crashed_tests  # noqa: E402
 
 CRASH = "Test crashed with signal term."
+TIMEOUT = "Test exceeded execution time allowance of 5 minutes"
 RELAUNCH = (
     "Failed to install or launch the test runner. (Underlying Error: Failed to find "
     "service com.apple.CoreSimulator.host_support in session …)"
@@ -87,6 +89,26 @@ class CrashedTestsTests(unittest.TestCase):
         nodes = tree(case("Suite/test_a()", "Failed", messages=[CRASH]),
                      case("TVUITests-Runner (8561) encountered an error", "Failed",
                           messages=["Early unexpected exit, operation never finished bootstrapping"]))
+        self.assertEqual(crashed_tests.crashed_tests(nodes), [])
+
+    def test_aTestPastItsTimeAllowance_isListed(self):
+        # The nightly of 2026-11-29 (iPhone, iOS 27.2, trimmed): xcodebuild
+        # ran none of its three iterations after the timeout.
+        self.assertEqual(
+            crashed_tests.crashed_tests(load("test-results-time-allowance.json")),
+            ["DionysusPlayerUITests/AuthJourneyTests/"
+             "testAcceptingTheHTTPFallbackForAnUnverifiableServerReachesLogin"],
+        )
+
+    def test_aTimeoutAndACrash_areBothListed(self):
+        nodes = tree(case("Suite/test_a()", "Failed", messages=[TIMEOUT]),
+                     case("Suite/test_b()", "Failed", messages=[CRASH]))
+        self.assertEqual(crashed_tests.crashed_tests(nodes),
+                         ["TVUITests/Suite/test_a", "TVUITests/Suite/test_b"])
+
+    def test_aTimeoutBesideARealFailure_listsNothing(self):
+        nodes = tree(case("Suite/test_a()", "Failed", messages=[TIMEOUT]),
+                     case("Suite/test_b()", "Failed", messages=["XCTAssertEqual failed"]))
         self.assertEqual(crashed_tests.crashed_tests(nodes), [])
 
     def test_anotherSignal_isNotTheShutdown(self):

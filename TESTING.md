@@ -912,19 +912,26 @@ fails when a pair differs in anything but the order and the configuration's id
   rest of the plan, but neither it nor the plan's retry runs that test again,
   so each shard failed on a random test. Not reproduced on this Mac (a tvOS
   27.0 Simulator idle for 14 minutes under Xcode 27.2), nor seen in the iOS
-  jobs. When a plan fails after running tests, the "Test" step reads its
-  bundle with `Scripts/ci/crashed_tests.py`, which lists the failed tests only
-  if every one's last repetition failed with that message alone (an earlier
+  jobs. **A test past its time allowance is lost the same way** (2026-11-29,
+  iPhone, iOS 27.2: `app.launch()` never returned while the app sat idle,
+  the runner stuck in XCTest's accessibility bring-up): xcodebuild restarts
+  the runner and goes on, but runs none of the test's retries. When a plan
+  fails after running tests, the "Test" step reads its bundle with
+  `Scripts/ci/crashed_tests.py`, which lists the failed tests only if every
+  one's last repetition failed with one of those two messages alone (`Test
+  exceeded execution time allowance` is the other; an earlier
   real failure is allowed: the crash took the retry it had earned). The
   runner's failed relaunch that xcodebuild reports as a test case
   (`<Bundle>-Runner (N) encountered an error`, `Failed to install or launch
   the test runner`) is ignored. Any other failure lists nothing and fails as
-  before. The step then prints `::warning::The Simulator shut down mid-test,
-  killing …`, checks the Simulator is booted, and runs only those tests (the
-  plan's retry flags kept) into `<bundle>-attempt-2.xcresult`; if they fail
-  again the step fails. The summary lists them under "Rerun after the
-  Simulator shut down", each with a `::warning title=Rerun after a crash::`,
-  so the job is green but the crash is never hidden.
+  before. The step then prints `::warning::The Simulator shut down mid-test
+  or a test hung past its time allowance, losing …`, checks the Simulator is
+  booted, and runs only those tests (the plan's retry flags kept) into
+  `<bundle>-attempt-2.xcresult`; if they fail again the step fails, so a
+  genuine hang costs one more allowance and fails. The summary lists them
+  under "Rerun after the Simulator shut down or a test hung", each with a
+  `::warning title=Rerun after a crash::` saying which, so the job is green
+  but the crash or hang is never hidden.
 - **Every job that runs the action has a summary listing its failed and
   retried tests.** The action's last step, "Summarize results" (`if: always()`, never fails the job), reads
   the result bundle with `xcresulttool get test-results tests` and
@@ -967,8 +974,9 @@ fails when a pair differs in anything but the order and the configuration's id
 - **A time allowance per UI test**: the four UI plans set
   `testTimeoutsEnabled`, a default allowance of 300 s and a maximum of 600 s
   (a test's own `executionTimeAllowance` can raise it that far; XCTest rounds
-  up to whole minutes). A hung test fails at 5 minutes and gets the plan's
-  retry, instead of holding the job until its timeout. The unit plans have
+  up to whole minutes). A hung test fails at 5 minutes instead of holding
+  the job until its timeout. xcodebuild's retry doesn't reach it, so it gets
+  the "Test" step's one rerun instead (above). The unit plans have
   none. The slowest passing UI test in 25 green jobs' logs took 259 s
   (`HarnessTests.testStateResetClearsTheKeychainBetweenLaunches`, the smoke
   plan's first test, on the iPad, 2026-11-01); if one gets near 300 s, raise

@@ -11,9 +11,11 @@
 # Any other failure, and a second failure, exits with xcodebuild's status.
 #
 # If the plan ran and its only failures are tests killed by the Simulator
-# shutting down mid-test ("Test crashed with signal term.", which
-# crashed_tests.py picks out of the result bundle; tvOS 27.0 since the image
-# of 2026-11-04), it runs just those tests once more on the same Simulator,
+# shutting down mid-test ("Test crashed with signal term."; tvOS 27.0 since
+# the image of 2026-11-04) or past the plan's time allowance ("Test exceeded
+# execution time allowance"), which crashed_tests.py picks out of the result
+# bundle and which xcodebuild's retry never reaches, it runs just those tests
+# once more on the same Simulator,
 # with a `::warning::` naming them, and leaves their names in
 # test-crash-rerun.txt for the summary. Any other failure among them, or one
 # in the rerun, fails the step.
@@ -131,7 +133,7 @@ wait_for_boot() {
   fi
 }
 
-# Tests lost to the Simulator shutting down mid-plan, or nothing if the
+# Tests lost to the Simulator shutting down mid-plan or to a hang, or nothing if the
 # bundle shows any other failure (crashed_tests.py).
 crashed_tests() {
   local json="$log_dir/test-results-attempt-1.json"
@@ -158,7 +160,7 @@ case "$classification" in
     fi
     # Read by the action's "Summarize results" step, one per line.
     echo "$crashed" | tr ' ' '\n' > "$log_dir/test-crash-rerun.txt"
-    echo "::warning::The Simulator shut down mid-test, killing $crashed; running only those once more"
+    echo "::warning::The Simulator shut down mid-test or a test hung past its time allowance, losing $crashed; running only those once more"
     if ! wait_for_boot; then
       echo "::error::The simulator ($UDID) wasn't booted for the rerun, so the crashed tests weren't run again." >&2
       exit "$status"
@@ -166,7 +168,7 @@ case "$classification" in
     status=0
     run_attempt 2 "${RESULT_BUNDLE_PATH%.xcresult}-attempt-2.xcresult" "$crashed" || status=$?
     if [ "$status" -ne 0 ]; then
-      echo "::error::The tests the Simulator's shutdown killed failed again when rerun (xcodebuild exit $status)."
+      echo "::error::The tests lost to the Simulator's shutdown or a hang failed again when rerun (xcodebuild exit $status)."
     fi
     exit "$status"
     ;;
