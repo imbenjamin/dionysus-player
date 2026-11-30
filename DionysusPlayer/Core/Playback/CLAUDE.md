@@ -329,6 +329,22 @@ Simulator) the seconds are the engine's packet cache ahead of the playhead
 there is no KB: the engine publishes only that cache's resident size, played
 packets included.
 
+**Closing the player keeps its segments for a Resume**
+(`LoadOptions.retainsSessionCacheAfterStop`, AetherEngine 7.71.0, AE#1095):
+the next load of the same URL with equal options plays from disk and fetches
+only what is missing. One stopped session is kept per process, in the disk it
+had while playing; any other load deletes it, and so does process exit. The
+direct-play URL carries no per-play id, so a Resume matches; a Spatial Audio
+rebuild or a changed setting changes the options and starts cold. Native
+loopback only: the engine ignores it on a server transcode and the software
+route.
+
+**A server transcode gets 90 s to show its first frame**
+(`LoadOptions.nativeRemoteHLSReadinessBudgetSeconds`, AE#1123), twice the
+engine's default: a Jellyfin 4K HDR conversion during a library scan took
+45 s, and the engine then ended the session. Only a session where nothing
+happens at all waits that long.
+
 ## After the app comes back from the background
 
 **A paused title keeps its decode pipeline in the background**
@@ -525,6 +541,14 @@ letterbox. Dialogue moves into the bar; `\pos` signs stay on the picture.
   area while the overlay doesn't.
 
 ### Fonts
+
+**The engine reads a file's fonts at open**
+(`LoadOptions.readsContainerAttachmentsAtOpen`). Since AetherEngine 7.75.0
+they arrive after the first frame by default and `fontAttachments` fills
+after `load()` returns (AE#1129), but the app reads it once, when the script
+lands: empty, it fetched the same fonts from the server and never re-rendered
+in the engine's. Observing `$fontAttachments` instead would start a font-heavy
+release sooner; that needs the protocol and both conformers.
 
 **Embedded fonts are registered with CoreText, not fontconfig.**
 `engine.fontAttachments` (from AetherEngine's probe, whatever

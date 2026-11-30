@@ -32,6 +32,34 @@ final class AetherPlaybackEngineLoadOptionsTests: XCTestCase {
         XCTAssertTrue(options.prepareNativeSubtitles)
         XCTAssertFalse(options.isLive)
     }
+
+    /// Since AetherEngine 7.75.0 attachments arrive after `load()` by default
+    /// (AE#1129). `PlayerViewModel` reads `fontAttachments` once, when an ASS
+    /// script lands, so an empty list there would fetch the fonts again from
+    /// the server and never render in the engine's.
+    func test_fontAttachments_areReadAtOpen() {
+        let options = AetherPlaybackEngine.makeLoadOptions(isRemoteHLS: false, externalSubtitles: [], display: .unknown)
+        XCTAssertTrue(options.readsContainerAttachmentsAtOpen)
+        XCTAssertFalse(options.skipsContainerAttachments, "Styled ASS needs the embedded fonts")
+    }
+
+    /// A slow server transcode gets twice the engine's 45 s before
+    /// `.noPlayableTrackWithinBudget` (AE#1123).
+    func test_remoteHLSReadinessBudget_is90Seconds() {
+        let options = AetherPlaybackEngine.makeLoadOptions(isRemoteHLS: true, externalSubtitles: [], display: .unknown)
+        XCTAssertEqual(options.nativeRemoteHLSReadinessBudgetSeconds, 90)
+    }
+
+    /// Closing the player keeps the segments for a Resume of the same title
+    /// (AE#1095). Reuse needs equal options, so the flag is set on every load,
+    /// direct play and transcode alike (the engine ignores it on the latter).
+    func test_sessionCache_isRetainedAfterStop() {
+        for isRemoteHLS in [false, true] {
+            let options = AetherPlaybackEngine.makeLoadOptions(isRemoteHLS: isRemoteHLS, externalSubtitles: [], display: .unknown)
+            XCTAssertTrue(options.retainsSessionCacheAfterStop)
+        }
+    }
+
     /// A direct-play remux has one fixed bitrate, so the read-ahead is its
     /// only cushion: five minutes by default (75 of the engine's ~4 s
     /// segments), not the engine's ~40 s (Benjamin, 2026-10-21).

@@ -551,6 +551,10 @@ final class AetherPlaybackEngine: PlaybackEngine {
     /// The options every `load(...)` passes, pulled out so they can be pinned
     /// by test without an engine. `display` is `.unknown` on iOS, which keeps
     /// the engine's own defaults.
+    /// How long a server transcode may show nothing before the engine gives
+    /// up on it: twice AetherEngine's default 45 s.
+    nonisolated static let remoteHLSReadinessBudgetSeconds: Double = 90
+
     nonisolated static func makeLoadOptions(
         isRemoteHLS: Bool, externalSubtitles: [ExternalSubtitleTrack], display: DisplayContext, audioOffset: TimeInterval = 0,
         spatialAudio: SpatialAudioRendering = .off, readAheadSeconds: Int = ReadAheadBufferStore.defaultSeconds,
@@ -597,6 +601,24 @@ final class AetherPlaybackEngine: PlaybackEngine {
         // Night Audio. Shaping takes precedence over `objectAudioRendering`,
         // so the view model loads with Spatial Audio off while it's on.
         options.audioShaping = nightAudioShaping(nightAudio)
+        // Since AetherEngine 7.75.0 a Matroska file's attachments are read
+        // after the first frame, and `fontAttachments` fills after `load()`
+        // returns (AE#1129). `PlayerViewModel` reads it once, when an ASS
+        // script lands, and would find it empty on direct play: it would then
+        // fetch the same fonts from the server and never re-render in the
+        // engine's. Reading them at open keeps the old timing.
+        options.readsContainerAttachmentsAtOpen = true
+        // A Jellyfin transcode can take most of a minute to produce its first
+        // segment (a 4K HDR conversion during a library scan), past the
+        // engine's 45 s, which then ends the session with
+        // `.noPlayableTrackWithinBudget`. Only a session where nothing
+        // happens at all is affected (AE#1123).
+        options.nativeRemoteHLSReadinessBudgetSeconds = remoteHLSReadinessBudgetSeconds
+        // Closing the player keeps its segments, so a Resume of the same
+        // title starts from disk (AE#1095). Reused only for the same URL and
+        // equal options, and deleted by any other load and at process exit.
+        // Direct play only: the engine ignores it on a server transcode.
+        options.retainsSessionCacheAfterStop = true
         return options
     }
 
