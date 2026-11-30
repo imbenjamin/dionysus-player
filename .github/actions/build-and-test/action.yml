@@ -289,8 +289,8 @@ runs:
       # hides a flake. Never fails the job: every problem becomes a warning.
       # Bundles: attempt 1's, and attempt 2's if "Test" ran the plan again
       # after an infrastructure failure; attempt 2 is then the result. After
-      # a rerun of only the tests the Simulator's shutdown killed
-      # (.build/test-crash-rerun.txt), attempt 1 is the result and attempt 2
+      # a rerun of only the tests the Simulator's shutdown killed or that hung
+      # past the time allowance (.build/test-crash-rerun.txt), attempt 1 is the result and attempt 2
       # settles those tests.
       if: always()
       shell: bash
@@ -325,7 +325,7 @@ runs:
             echo
           fi
           if [ -f .build/test-crash-rerun.txt ]; then
-            echo "**The Simulator shut down mid-test**, killing $(tr '\n' ' ' < .build/test-crash-rerun.txt | sed 's/ *$//'), so only those tests were run again on it.$([ -z "$crash_rerun" ] && echo " The rerun wrote no result bundle.") Below is the plan's run, with the rerun's outcome for those tests."
+            echo "**Tests were lost mid-run** (the Simulator shut down, or a test hung past its time allowance, which no retry reaches): $(tr '\n' ' ' < .build/test-crash-rerun.txt | sed 's/ *$//'), so only those tests were run again.$([ -z "$crash_rerun" ] && echo " The rerun wrote no result bundle.") Below is the plan's run, with the rerun's outcome for those tests."
             echo
           fi
           # xcodebuild's "Testing started completed" figure is printed when

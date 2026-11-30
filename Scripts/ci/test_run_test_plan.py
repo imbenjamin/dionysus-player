@@ -333,13 +333,26 @@ class RunTestPlanTests(unittest.TestCase):
                       ".build/UITestResults-attempt-2.xcresult", second)
         self.assertNotIn("-only-testing:DionysusTVUITests/A", second)
         self.assertIn("-retry-tests-on-failure -test-iterations 5", second)
-        self.assertIn(f"::warning::The Simulator shut down mid-test, killing {self.CRASHED}; "
-                      "running only those once more", result.stdout)
+        self.assertIn("::warning::The Simulator shut down mid-test or a test hung past its time "
+                      f"allowance, losing {self.CRASHED}; running only those once more", result.stdout)
         # No reboot: xcodebuild already brought it back; only checked booted.
         self.assertEqual([c for c in self.simctl_calls() if "bootstatus" not in c], [])
         with open(os.path.join(self.logs, "test-crash-rerun.txt")) as f:
             self.assertEqual(f.read().splitlines(), [self.CRASHED])
         self.assertFalse(os.path.exists(os.path.join(self.logs, "test-rerun.txt")))
+
+    def test_aTestPastItsTimeAllowance_isRerunAlone_andPasses(self):
+        # The nightly of 2026-11-29 (iPhone, iOS 27.2): the launch hung, and
+        # xcodebuild ran none of the test's retries after the timeout.
+        hung = ("DionysusPlayerUITests/AuthJourneyTests/"
+                "testAcceptingTheHTTPFallbackForAnUnverifiableServerReachesLogin")
+        result = self.run_script(
+            "test pass", RETRY_TESTS_ON_FAILURE="true", TEST_ITERATIONS="3",
+            FAKE_RESULTS=os.path.join(HERE, "fixtures", "test-results-time-allowance.json"))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        _, second = self.xcodebuild_calls()
+        self.assertIn(f"-only-testing:{hung} -resultBundlePath", second)
+        self.assertIn("a test hung past its time allowance, losing", result.stdout)
 
     def test_aKilledTestThatFailsWhenRerun_failsWithoutAThirdRun(self):
         result = self.run_script("test test pass", FAKE_RESULTS=self.SHUTDOWN)

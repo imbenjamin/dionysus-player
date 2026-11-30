@@ -83,6 +83,11 @@ class ParseRetriesTests(unittest.TestCase):
         ])
         self.assertEqual(rerun, ["AccessibilityAuditTests/test_libraryGridOpenList()"])
 
+    def test_aRerunAfterAHang_countsAsARerun(self):
+        log = stamped("##[warning]AuthJourneyTests/testA() hung past its time allowance, "
+                      "and passed when run again\n")
+        self.assertEqual(report.parse_retries(log), ([], ["AuthJourneyTests/testA()"]))
+
     def test_theRawWorkflowCommand_countsToo(self):
         log = "::warning title=Flaky test::A/b() passed on attempt 3 of 3\n"
         self.assertEqual(report.parse_retries(log), (["A/b()"], []))

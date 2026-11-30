@@ -36,9 +36,10 @@ and then failed under run-until-failure is a failure, reported as "failed on
 iteration k of n after k-1 passes".
 
 `--rerun` names the bundle of run-test-plan.sh's rerun of the tests the
-Simulator's shutdown killed (crashed_tests.py). A failed test that passed
-there is listed as rerun after the crash, with a `::warning title=Rerun after
-a crash::`; one that failed there is listed with the rerun's outcome; the
+Simulator's shutdown killed or that hung past the time allowance
+(crashed_tests.py). A failed test that passed there is listed as rerun after
+the crash or the hang, with a `::warning title=Rerun after a crash::` either
+way; one that failed there is listed with the rerun's outcome; the
 runner relaunch xcodebuild reports as a test case is listed beside them, not
 as a failure. Stdlib only.
 """
@@ -129,7 +130,7 @@ def summarize(nodes: dict) -> Summary:
 
 
 def apply_rerun(summary: Summary, rerun: Summary) -> None:
-    """Folds in the rerun of the tests the Simulator's shutdown killed."""
+    """Folds in the rerun of the tests the Simulator's shutdown or a hang lost."""
     rerun_passed = set(rerun.passed) | {t.identifier for t in rerun.flaky}
     rerun_failed = {t.identifier: t for t in rerun.failed}
     failed = []
@@ -145,6 +146,11 @@ def apply_rerun(summary: Summary, rerun: Summary) -> None:
 
 def _first(messages: list[str]) -> str:
     return messages[0] if messages else "no message recorded"
+
+
+def _hung(t: TestOutcome) -> bool:
+    """Lost past the time allowance rather than to the Simulator's shutdown."""
+    return bool(t.failure_messages) and "exceeded execution time allowance" in t.failure_messages[-1]
 
 
 def _failure_line(t: TestOutcome) -> str:
@@ -167,10 +173,12 @@ def markdown(summary: Summary) -> str:
         "",
     ]
     if summary.rerun or summary.relaunches:
-        lines += ["### Rerun after the Simulator shut down", ""]
+        lines += ["### Rerun after the Simulator shut down or a test hung", ""]
         for t in summary.rerun:
+            lost = ("hung past its time allowance" if _hung(t)
+                    else "killed when the Simulator shut down mid-test")
             lines.append(
-                f"- `{t.identifier}`: killed when the Simulator shut down mid-test "
+                f"- `{t.identifier}`: {lost} "
                 f"({_failure_line(t)}; last: {t.failure_messages[-1] if t.failure_messages else 'no message recorded'}), "
                 "passed when run again"
             )
@@ -204,8 +212,9 @@ def warnings(summary: Summary) -> list[str]:
         f"::warning title=Flaky test::{t.identifier} passed on attempt {t.attempts} of {t.attempts}"
         for t in summary.flaky
     ] + [
-        f"::warning title=Rerun after a crash::{t.identifier} was killed by the Simulator "
-        "shutting down, and passed when run again"
+        f"::warning title=Rerun after a crash::{t.identifier} "
+        + ("hung past its time allowance" if _hung(t) else "was killed by the Simulator shutting down")
+        + ", and passed when run again"
         for t in summary.rerun
     ]
 

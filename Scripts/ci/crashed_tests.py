@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Lists the tests a failed plan lost to the Simulator shutting down, so
-run-test-plan.sh can run just those once more.
+"""Lists the tests a failed plan lost to the Simulator shutting down, or to
+a hang past the plan's time allowance, so run-test-plan.sh can run just those
+once more.
 
     python3 Scripts/ci/crashed_tests.py <results.json>
 
@@ -15,8 +16,15 @@ daemon, the Simulator reads "Shutdown", and the test running then fails with
 "Test crashed with signal term." xcodebuild boots the Simulator again and
 runs the rest of the plan, but not that test, which no retry reaches either.
 
-So the tests are listed only when *every* failure is of that kind: each
-failed test's last repetition failed only with that message (an earlier
+A test that exceeds the plan's time allowance ("Test exceeded execution
+time allowance of 5 minutes") is the same shape: xcodebuild restarts the
+runner and goes on, but no retry reaches that test either (nightly of
+2026-11-29: iPhone, iOS 27.2, where `app.launch()` never returned while the
+app sat idle, waiting in XCTest's accessibility bring-up). A genuine hang
+hangs again in the rerun, and fails it.
+
+So the tests are listed only when *every* failure is of those kinds: each
+failed test's last repetition failed only with those messages (an earlier
 repetition may have failed for real, as a retry would have run anyway; the
 rerun is retried as the plan's tests are). xcodebuild may also report a
 relaunch of the runner that didn't take ("<Bundle>-Runner (N) encountered an
@@ -35,6 +43,8 @@ import sys
 from xcresult_summary import _cases, _messages, _repetitions
 
 CRASH = "Test crashed with signal term"
+TIMEOUT = "Test exceeded execution time allowance"
+LOST = (CRASH, TIMEOUT)
 RUNNER_LAUNCH = "Failed to install or launch the test runner"
 _RUNNER_ERROR = re.compile(r"-Runner \(\d+\) encountered an error$")
 
@@ -54,7 +64,9 @@ def _crashed_last(case: dict) -> bool:
     repetitions = list(_repetitions(case))
     last = repetitions[-1] if repetitions else case
     messages = _messages(last)
-    return last.get("result") == "Failed" and bool(messages) and all(CRASH in m for m in messages)
+    return last.get("result") == "Failed" and bool(messages) and all(
+        any(kind in m for kind in LOST) for m in messages
+    )
 
 
 def is_runner_relaunch(case: dict) -> bool:
@@ -65,8 +77,8 @@ def is_runner_relaunch(case: dict) -> bool:
 
 
 def crashed_tests(nodes: dict) -> list[str]:
-    """`Bundle/Class/test` per test lost to the shutdown, or [] if anything
-    else failed."""
+    """`Bundle/Class/test` per test lost to the shutdown or a hang, or [] if
+    anything else failed."""
     crashed: list[str] = []
     for root in nodes.get("testNodes", []):
         for bundle, case in _bundles(root):
