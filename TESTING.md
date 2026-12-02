@@ -606,7 +606,8 @@ it; everything in the modal is still audited.
    button was. The helper waits for the keyboard first, then a still frame.
    The iPad's number pad is a popover from 27.2, whose first outside tap only
    closes it, so a screen typed into on it submits by itself (the Quick
-   Connect approval code) or the audit closes it first. Closing it leaves
+   Connect approval code), asks the iPad for the docked keyboard's number
+   layer instead (the HTTP-port alert, #438), or the audit closes it first. Closing it leaves
    the field focused, and the pad comes back with the next dialog, eating
    that dialog's tap too: a button that opens a dialog over a field drops
    its focus first (`DownloadsQualityLadderView`'s Reset All).
