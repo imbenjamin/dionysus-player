@@ -141,15 +141,15 @@ jobs:
       - name: Download the tvOS runtime if the image lacks it
         run: |
           if xcrun simctl list runtimes available -j \
-            | jq -e '.runtimes[] | select(.platform == "tvOS" and .version == "27.0")' > /dev/null; then
-            echo "tvOS 27.0 is on the image"
+            | jq -e '.runtimes[] | select(.platform == "tvOS" and .version == "27.2")' > /dev/null; then
+            echo "tvOS 27.2 is on the image"
           else
-            xcodebuild -downloadPlatform tvOS -buildVersion 27.0
+            xcodebuild -downloadPlatform tvOS -buildVersion 27.2
           fi
 
       - name: Build and test (tvOS)
         # Through the shared action, which finds or creates exactly this
-        # device type on exactly tvOS 27.0. A destination by name alone broke
+        # device type on exactly tvOS 27.2. A destination by name alone broke
         # on image 20261104.0337.1 (2026-11-05), which carries the tvOS 27.0
         # runtime but no Apple TV 4K (3rd generation) on it.
         uses: ./.github/actions/build-and-test
@@ -158,7 +158,7 @@ jobs:
           test-plan: TVUnitTests
           platform: tvOS
           device-type: Apple TV 4K (3rd generation)
-          ios-version: "27.0"
+          ios-version: "27.2"
           result-bundle-path: .build/TVTestResults.xcresult
 
       - name: Upload test results
@@ -234,7 +234,7 @@ jobs:
     # `tvos-build` for the reason `ui-smoke` is one from `build`. The full
     # tvOS suite runs nightly and on PRs into `stable` (`tv-ui-full`).
     #
-    # Reports "tvOS UI smoke tests / Apple TV 4K, tvOS 27.0" (see
+    # Reports "tvOS UI smoke tests / Apple TV 4K, tvOS 27.2" (see
     # tv-ui-tests.yml, which also says why tvOS 26.5 runs nightly only).
     # `develop` PRs only, as `ui-smoke`; "develop protection" requires it:
     # renaming this job changes that name.
@@ -276,7 +276,7 @@ jobs:
     # The full tvOS UI suite for PRs into `stable`, as `ui-full` is for iOS:
     # split across four jobs, with retries, as the nightly and release.yml
     # run it (see tv-ui-tests.yml's header). "Secure stable" requires
-    # "Full tvOS UI tests / Apple TV 4K, tvOS 27.0".
+    # "Full tvOS UI tests / Apple TV 4K, tvOS 27.2".
     name: Full tvOS UI tests
     if: github.base_ref == 'stable'
     uses: ./.github/workflows/tv-ui-tests.yml

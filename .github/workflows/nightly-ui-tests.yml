@@ -44,7 +44,7 @@ jobs:
       floor-coverage: true
 
   tv-ui-tests:
-    # The Apple TV app's full suite on tvOS 27.0 (tv-ui-tests.yml), split
+    # The Apple TV app's full suite on tvOS 27.2 (tv-ui-tests.yml), split
     # across four jobs as release.yml runs it.
     name: Full tvOS UI tests
     uses: ./.github/workflows/tv-ui-tests.yml
@@ -97,7 +97,7 @@ jobs:
             test-plan: TVUnitTests-Random
             platform: tvOS
             device-type: Apple TV 4K (3rd generation)
-            os-version: "27.0"
+            os-version: "27.2"
     steps:
       - name: Checkout
         uses: actions/checkout@v7
