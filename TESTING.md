@@ -374,7 +374,7 @@ JSON, so a DTO change is a compile error rather than silent rot.
 | `multipleVersions` | Several versions of some titles (movie 1 in 4K HDR10 and 1080p, movie 2 as Original and Director's Cut, Season 1 in 4K and 1080p, Season 2 mixed); `/PlaybackInfo` filters by `MediaSourceId` |
 | `noPlaylistEditPermission` | Every playlist's permission lookup 404s; adds and removals 403 |
 | `slowLogoImage` | Every logo held 18s from its own request, never cached or shared between views, so the watched view shows its fallback |
-| `slowSubtitleFonts` | The font attachments held, to prove fonts don't gate the script |
+| `slowSubtitleFonts` | A server transcode with its font attachments held, to prove fonts don't gate the script |
 | `showWithoutEpisodes` | The show's seasons with no episodes and no Next Up |
 | `customHTTPPort` | Nothing answers on 8096, so the HTTP fallback asks for the port |
 | `quickConnectDisabled` / `quickConnectExpiring` / `quickConnectPending` | Quick Connect off; the first code expires; no code is ever approved |

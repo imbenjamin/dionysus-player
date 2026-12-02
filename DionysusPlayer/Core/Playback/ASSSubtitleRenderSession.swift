@@ -175,7 +175,7 @@ final class ASSSubtitleRenderSession {
 
     private var renderer: AssSubtitlesRenderer?
     private var script: String?
-    private var fonts: [ASSFontAttachment] = []
+    private(set) var fonts: [ASSFontAttachment] = []
     /// Registered at PROCESS scope, so they outlive this object unless taken
     /// back. Tracked exactly so teardown can unregister what it registered and
     /// a later item can't inherit a previous one's faces.

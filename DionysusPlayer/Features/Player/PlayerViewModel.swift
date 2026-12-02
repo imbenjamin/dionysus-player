@@ -640,6 +640,13 @@ final class PlayerViewModel {
         engine.onPictureInPicturePossibleChange = { [weak self] possible in self?.isPictureInPicturePossible = possible }
         engine.onPictureInPictureActiveChange = { [weak self] active in self?.isPictureInPictureActive = active }
         engine.onSubtitleTrackChange = { [weak self] id in self?.handleSubtitleTrackChange(id) }
+        // The engine's own fonts land after the first frame (AE#1129), usually
+        // after the script: re-render in them, as fetched fonts do. An empty
+        // list is a reload in place re-reading them, so the faces loaded stay.
+        engine.onFontAttachmentsChange = { [weak self] in
+            guard let self, !self.engine.fontAttachments.isEmpty else { return }
+            self.applyPendingASSScript()
+        }
         engine.onAudioOffsetAvailabilityChange = { [weak self] available in self?.audioOffset.isAvailable = available }
         audioOffset.isAvailable = engine.isAudioOffsetAvailable
         engine.onNightAudioStateChange = { [weak self] state in self?.nightAudioState = state }
@@ -1252,17 +1259,18 @@ final class PlayerViewModel {
             }
             self.applyASSRenderTime()
 
-            // Fonts follow the script rather than gating it. On the common
-            // (direct-play) path the engine already has them and the load
-            // above already used them, so this returns without suspending and
-            // nothing is loaded twice. Only a route with no local demux
+            // Fonts follow the script rather than gating it. On direct play
+            // the engine reads them itself, after the first frame, and
+            // `onFontAttachmentsChange` re-renders in them; the server holds
+            // the same faces, so nothing is fetched there, even while the
+            // engine's read is pending. Only a route with no local demux
             // reaches a fetch, and there a script whose faces are still
             // downloading is better rendered now in a fallback face and
             // re-rendered in its own when they land than withheld for as long
             // as the fonts take — which, for a CJK release shipping several
             // megabytes of faces over a slow link, is a long time to show
             // nothing.
-            guard self.engine.fontAttachments.isEmpty else { return }
+            guard self.engine.fontAttachments.isEmpty, !self.engineReadsTheContainer else { return }
             let fonts = await self.resolveFetchedASSFonts()
             guard !fonts.isEmpty, !Task.isCancelled, self.loadedASSTrackID == id else { return }
             Self.assLog.debug("ass fonts resolved for track \(id): \(fonts.count)")
@@ -1313,6 +1321,15 @@ final class PlayerViewModel {
     private func applyPendingASSScript() {
         guard let assScript, let assGeometry else { return }
         assRenderSession.load(script: assScript, fonts: assFonts, geometry: assGeometry)
+    }
+
+    /// Whether AetherEngine demuxes the original container, and so reads its
+    /// fonts itself: every route but a server transcode and offline playback.
+    private var engineReadsTheContainer: Bool {
+        #if DOWNLOADS
+        if downloadedItem != nil { return false }
+        #endif
+        return !isRemoteHLSSession
     }
 
     /// The fonts to render the current script in.
