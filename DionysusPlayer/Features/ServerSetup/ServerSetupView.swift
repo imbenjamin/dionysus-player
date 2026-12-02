@@ -64,7 +64,10 @@ struct ServerSetupView: View {
             presenting: viewModel.httpPortRequest
         ) { request in
             TextField("HTTP Port", text: $httpPortText)
-                .keyboardType(.numberPad)
+                // iPadOS 27's number pad is a popover over the alert whose
+                // dismissal swallows the first tap on Try Port (#438); the
+                // docked keyboard's number layer sits clear of it.
+                .keyboardType(UIDevice.current.userInterfaceIdiom == .pad ? .numbersAndPunctuation : .numberPad)
                 .accessibilityLabel("HTTP Port")
             Button("Try Port") {
                 let text = httpPortText
