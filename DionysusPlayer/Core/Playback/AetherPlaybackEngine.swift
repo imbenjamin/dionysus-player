@@ -67,6 +67,7 @@ final class AetherPlaybackEngine: PlaybackEngine {
     var onPictureInPicturePossibleChange: ((Bool) -> Void)?
     var onPictureInPictureActiveChange: ((Bool) -> Void)?
     var onSourceTimeFollowsPictureChange: ((Bool) -> Void)?
+    var onFontAttachmentsChange: (() -> Void)?
     var onAudioOffsetAvailabilityChange: ((Bool) -> Void)?
     /// Follows `engine.$videoRoute`; see `isAudioOffsetAvailable(on:)`.
     private(set) var isAudioOffsetAvailable = false
@@ -385,6 +386,17 @@ final class AetherPlaybackEngine: PlaybackEngine {
             }
             .store(in: &cancellables)
 
+        // Delivered on the next main-queue turn, so `fontAttachments` already
+        // reads the published value (`@Published` emits before it stores).
+        engine.$fontAttachments
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.onFontAttachmentsChange?()
+                }
+            }
+            .store(in: &cancellables)
+
         engine.$audioShapingState
             .map(Self.nightAudioState)
             .removeDuplicates()
@@ -601,13 +613,6 @@ final class AetherPlaybackEngine: PlaybackEngine {
         // Night Audio. Shaping takes precedence over `objectAudioRendering`,
         // so the view model loads with Spatial Audio off while it's on.
         options.audioShaping = nightAudioShaping(nightAudio)
-        // Since AetherEngine 7.75.0 a Matroska file's attachments are read
-        // after the first frame, and `fontAttachments` fills after `load()`
-        // returns (AE#1129). `PlayerViewModel` reads it once, when an ASS
-        // script lands, and would find it empty on direct play: it would then
-        // fetch the same fonts from the server and never re-render in the
-        // engine's. Reading them at open keeps the old timing.
-        options.readsContainerAttachmentsAtOpen = true
         // A Jellyfin transcode can take most of a minute to produce its first
         // segment (a 4K HDR conversion during a library scan), past the
         // engine's 45 s, which then ends the session with
