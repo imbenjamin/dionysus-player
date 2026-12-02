@@ -33,13 +33,12 @@ final class AetherPlaybackEngineLoadOptionsTests: XCTestCase {
         XCTAssertFalse(options.isLive)
     }
 
-    /// Since AetherEngine 7.75.0 attachments arrive after `load()` by default
-    /// (AE#1129). `PlayerViewModel` reads `fontAttachments` once, when an ASS
-    /// script lands, so an empty list there would fetch the fonts again from
-    /// the server and never render in the engine's.
-    func test_fontAttachments_areReadAtOpen() {
+    /// A file's fonts are read after the first frame (AE#1129), so tens of
+    /// megabytes of them never hold up the start: `PlayerViewModel` re-renders
+    /// in them when `onFontAttachmentsChange` announces them (#511).
+    func test_fontAttachments_areReadAfterTheFirstFrame() {
         let options = AetherPlaybackEngine.makeLoadOptions(isRemoteHLS: false, externalSubtitles: [], display: .unknown)
-        XCTAssertTrue(options.readsContainerAttachmentsAtOpen)
+        XCTAssertFalse(options.readsContainerAttachmentsAtOpen)
         XCTAssertFalse(options.skipsContainerAttachments, "Styled ASS needs the embedded fonts")
     }
 

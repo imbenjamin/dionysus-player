@@ -44,17 +44,23 @@ protocol PlaybackEngine: AnyObject {
     var onSourceTimeFollowsPictureChange: ((Bool) -> Void)? { get set }
 
     /// Fonts the container carries as attachments, for rendering an authored
-    /// ASS track that names one. AetherEngine reads them off its own probe, so
-    /// this is empty until a source is open and stays empty on any route with
-    /// no local demux of the original container: a server-side transcode (the
-    /// app plays the server's fMP4 HLS) and offline playback (the downloaded
-    /// file is MP4, which has no attachment streams).
+    /// ASS track that names one. AetherEngine reads a Matroska file's on a
+    /// second reader once the first frame is up (AE#1129), so this is empty at
+    /// `load()`'s return and fills later, announced by
+    /// `onFontAttachmentsChange`. It stays empty on any route with no local
+    /// demux of the original container: a server-side transcode (the app plays
+    /// the server's fMP4 HLS) and offline playback (the downloaded file is MP4,
+    /// which has no attachment streams).
     ///
     /// Those two routes are served instead by `PlayerViewModel.fetchASSFonts()`,
     /// from Jellyfin's attachment route or a download's stored sidecars. This
     /// property wins whenever it has anything — see
     /// `PlayerViewModel.assFonts(engineAttachments:fetched:)`.
     var fontAttachments: [ASSFontAttachment] { get }
+    /// Called after `fontAttachments` changes, read off the property itself,
+    /// and once when first observed. A reload in place empties it and fills
+    /// it again.
+    var onFontAttachmentsChange: (() -> Void)? { get set }
 
     var audioTracks: [PlaybackTrack] { get }
     var subtitleTracks: [PlaybackTrack] { get }
