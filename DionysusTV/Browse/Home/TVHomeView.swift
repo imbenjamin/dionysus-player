@@ -149,6 +149,14 @@ struct TVHomeView: View {
             if let heroItem, !isBelowHero {
                 TVDetailBackdrop(item: heroItem)
                     .transition(.opacity)
+                #if DEBUG
+                if UITestConfiguration.isActive {
+                    Color.clear
+                        .frame(width: 1, height: 1)
+                        .accessibilityElement()
+                        .accessibilityIdentifier(A11yID.TV.Main.heroBackdrop)
+                }
+                #endif
             }
         }
         .animation(.easeInOut(duration: 0.4), value: isBelowHero)
