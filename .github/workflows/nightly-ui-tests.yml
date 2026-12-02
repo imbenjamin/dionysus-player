@@ -40,6 +40,8 @@ jobs:
       retry-tests-on-failure: true
       # Split across two jobs per environment (ui-tests.yml's header, #480).
       shards: 2
+      # Coverage of the older branches only iOS 18.6 runs (#456).
+      floor-coverage: true
 
   tv-ui-tests:
     # The Apple TV app's full suite on tvOS 27.0 (tv-ui-tests.yml), split

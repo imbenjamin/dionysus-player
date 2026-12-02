@@ -1015,6 +1015,21 @@ run of a release's UI stage. When CI moves to a new Xcode, the Xcode version
 (`setup-ios-project`), runner labels and `ui-tests.yml`'s version list change
 together. The iOS matrix is the latest pinned version plus the 18.6 floor.
 
+**Coverage of the floor's older branches (#456).** The nightly passes
+`floor-coverage: true`, so the iOS 18.6 jobs build and test with
+`-enableCodeCoverage YES` (`build-and-test`'s `code-coverage` input) and
+upload their bundles even when green. The PR gate and releases leave it off.
+To see whether a test reaches the older branch of an `#available` check,
+download a floor bundle and read the file's line counts:
+`xcrun xccov view --archive --file-list <bundle>` gives the path, and
+`xcrun xccov view --archive --file <path> <bundle>` the hits per line.
+Measured once on 2026-12-01, the full plan on iPhone 16 / iOS 18.6 (64 min
+locally with coverage on, 290 tests): every one of the 27 `#available(iOS 26…`
+and `27.x` checks in `DionysusPlayer/` ran its older side (the `else`, or
+the code past a `guard` or a `ToolbarSpacer` check), and none of their newer
+sides ran, so no older branch is untested. A new check is covered when a
+journey opens its screen.
+
 Pipe `xcodebuild` through `xcbeautify` only with `pipefail` set: without it
 the nightly reported success for weeks while the iPad audits failed (#258).
 
