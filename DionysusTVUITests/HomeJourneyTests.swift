@@ -112,6 +112,24 @@ final class HomeJourneyTests: TVUITestCase {
         XCTAssertLessThanOrEqual(focused.frame.maxY, app.frame.maxY, "The focused tile is wholly on screen")
     }
 
+    /// Back on Home by its sidebar row from a tile's page, focus lands on
+    /// Play while the page is settling, and the backdrop used to come back
+    /// only once focus moved again.
+    func test_backFromARailTilesPage_byTheHomeRow_showsTheHeroBackdrop() {
+        let app = launchAtHome()
+        let backdrop = app.otherElements[A11yID.TV.Main.heroBackdrop]
+        XCTAssertTrue(backdrop.waitForExistence(timeout: 5), "The hero's backdrop shows")
+        focusFirstRailTile(app)
+        XCTAssertTrue(poll(timeout: 5) { !backdrop.exists }, "Below the hero the backdrop fades")
+        openDetailFromFocusedTile(app)
+        press(.left)
+        let home = app.buttons[A11yID.TV.Sidebar.home]
+        XCTAssertTrue(waitForFocus(home), "Left from the page opens the rail on Home's row")
+        press(.select)
+        XCTAssertTrue(waitForFocus(app.buttons[A11yID.TV.Main.heroPlay]), "Home is back on the hero")
+        XCTAssertTrue(backdrop.waitForExistence(timeout: 5), "and its backdrop shows again")
+    }
+
     func test_moreInfo_opensTheDetailPage() {
         let app = launchAtHome()
         press(.right)

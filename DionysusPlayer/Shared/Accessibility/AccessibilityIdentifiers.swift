@@ -756,6 +756,9 @@ enum A11yID {
             static let heroInfo = "tv.main.hero.info"
             static let heroTitle = "tv.main.hero.title"
             static let heroDots = "tv.main.hero.dots"
+            /// Test-only: present while Home draws the hero's backdrop, which
+            /// is hidden from accessibility.
+            static let heroBackdrop = "tv.main.hero.backdrop"
             static func seeAll(_ title: String) -> String { "tv.main.seeAll.\(title)" }
             /// A rail as one container named for its heading (not a screen
             /// root, so its tiles keep their identifiers).
