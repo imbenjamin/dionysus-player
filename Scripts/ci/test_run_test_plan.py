@@ -130,6 +130,7 @@ class RunTestPlanTests(unittest.TestCase):
             "TEST_ITERATIONS": "",
             "ONLY_TESTING": "",
             "DUO_POSE": "",
+            "CODE_COVERAGE": "false",
             "LOG_DIR": self.logs,
             "DUO_POSE_SCRIPT": self.pose,
         }
@@ -288,6 +289,16 @@ class RunTestPlanTests(unittest.TestCase):
         self.run_script("pass", TEST_ITERATIONS="5")
         (call,) = self.xcodebuild_calls()
         self.assertNotIn("-run-tests-until-failure", call)
+
+    def test_codeCoverage_passesItsFlag(self):
+        self.run_script("pass", CODE_COVERAGE="true")
+        (call,) = self.xcodebuild_calls()
+        self.assertIn("-enableCodeCoverage YES", call)
+
+    def test_noCoverageFlagUnlessAskedFor(self):
+        self.run_script("pass")
+        (call,) = self.xcodebuild_calls()
+        self.assertNotIn("-enableCodeCoverage", call)
 
     def test_stdoutGoesThroughXcbeautify_stderrDoesNot_andTheLogKeepsBoth(self):
         result = self.run_script("infra pass")
