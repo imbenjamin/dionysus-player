@@ -277,7 +277,8 @@ runs:
     - name: Test
       # Scripts/ci/run-test-plan.sh runs the plan, and runs it once more on a
       # rebooted Simulator if the test runner crashed before running a test
-      # (TESTING.md, "Where they run in CI"); Scripts/ci/ holds its tests.
+      # or the Simulator's runtime went mid-plan (TESTING.md, "Where they run
+      # in CI"); Scripts/ci/ holds its tests.
       # It sets pipefail itself, for the pipe into xcbeautify.
       shell: bash
       env:
@@ -333,9 +334,9 @@ runs:
           fi
           if [ -f .build/test-rerun.txt ]; then
             if [ -d "$attempt2" ]; then
-              echo "**The plan ran twice.** The test runner failed before running a test (\`$(cat .build/test-rerun.txt)\`), so the Simulator was rebooted and the plan run again. Below is the second run."
+              echo "**The plan ran twice.** The test runner failed (\`$(cat .build/test-rerun.txt)\`), so the Simulator was rebooted and the plan run again. Below is the second run."
             else
-              echo "**The plan ran twice.** The test runner failed before running a test (\`$(cat .build/test-rerun.txt)\`), so the Simulator was rebooted and the plan run again, but the rerun wrote no result bundle. Below is the first attempt's."
+              echo "**The plan ran twice.** The test runner failed (\`$(cat .build/test-rerun.txt)\`), so the Simulator was rebooted and the plan run again, but the rerun wrote no result bundle. Below is the first attempt's."
             fi
             echo
           fi

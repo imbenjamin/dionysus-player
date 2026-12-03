@@ -20,6 +20,16 @@
 # test-crash-rerun.txt for the summary. Any other failure among them, or one
 # in the rerun, fails the step.
 #
+# If those tests were lost because the Simulator's runtime went mid-plan
+# (#515: "Unable to boot device because we cannot determine the runtime
+# bundle", "Unable to locate launchd_sim"), xcodebuild stopped there and the
+# tests after them never ran, so the whole plan runs again on a rebooted
+# Simulator, as for a runner that died before any test.
+#
+# Before either rerun, a Simulator that won't boot is shut down and tried once
+# more after listing the runtimes, which makes CoreSimulator look for a lost
+# one again (the action's "Wait for the simulator" step does the same).
+#
 # Diagnostics collection is off: on a failure xcodebuild otherwise spends up
 # to 10 minutes collecting a sysdiagnose from the Simulator, which nobody
 # reads (TESTING.md, "Where they run in CI").
@@ -119,7 +129,7 @@ classify() {
 }
 
 # Polls instead of `timeout`, which macOS lacks.
-wait_for_boot() {
+boot_status() {
   local limit=600 start=$SECONDS out="$log_dir/bootstatus.log" pid
   xcrun simctl bootstatus "$UDID" -b > "$out" 2>&1 &
   pid=$!
@@ -135,6 +145,15 @@ wait_for_boot() {
     tail -n 20 "$out"
     return 1
   fi
+}
+
+wait_for_boot() {
+  boot_status && return 0
+  echo "::warning::'simctl bootstatus' failed for $UDID; listing the runtimes and trying once more."
+  xcrun simctl shutdown "$UDID" 2>/dev/null || true
+  xcrun simctl list runtimes
+  sleep 10
+  boot_status
 }
 
 # Tests lost to the Simulator shutting down mid-plan or to a hang, or nothing if the
@@ -154,10 +173,17 @@ if [ "$status" -eq 0 ]; then
 fi
 
 classification=$(classify 1)
+if [ "${classification%%:*}" != infrastructure ]; then
+  crashed=$(crashed_tests) || crashed=""
+  lost_runtime=$(grep -oE -m1 "Unable to boot device because we cannot determine the runtime bundle|Unable to locate launchd_sim" \
+    "$log_dir/test-attempt-1.log" | head -n1) || lost_runtime=""
+  if [ -n "$crashed" ] && [ -n "$lost_runtime" ]; then
+    classification="infrastructure:$lost_runtime"
+  fi
+fi
 case "$classification" in
   infrastructure:*) signature=${classification#infrastructure:} ;;
   *)
-    crashed=$(crashed_tests) || crashed=""
     if [ -z "$crashed" ]; then
       echo "The plan failed (xcodebuild exit $status) after running tests; not rerunning it."
       exit "$status"

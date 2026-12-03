@@ -945,6 +945,26 @@ fails when a pair differs in anything but the order and the configuration's id
   under "Rerun after the Simulator shut down or a test hung", each with a
   `::warning title=Rerun after a crash::` saying which, so the job is green
   but the crash or hang is never hidden.
+- **The whole plan reruns when the Simulator's runtime goes mid-plan**
+  (#515). On the image of 2026-11-11 the tvOS 26.5 floor job lost its runtime
+  part-way through the plan in four of eight failed nightlies (2026-11-23 to
+  12-01): xcodebuild couldn't install the app for the next test (`Unable to
+  boot device because we cannot determine the runtime bundle`, or `Unable to
+  locate launchd_sim` in the runtime's cryptex mount on tvOS 27.0), recorded
+  that test as `Test crashed with signal term.` and the runner's error as
+  `Failed to prepare device …`, and **stopped, so the tests after it never
+  ran**. When every failure is of that kind (`crashed_tests.py` ignores the
+  runner's error as it does a failed relaunch) and the log holds one of those
+  two messages, the step treats it like a runner that died before any test:
+  `::warning::Infrastructure failure (<message>); …`, a reboot and the whole
+  plan once more, never a third time. A real failure beside it still fails,
+  and did in some of those four nightlies.
+  **Before either rerun, a Simulator that won't boot is shut down and tried
+  once more after `xcrun simctl list runtimes`**, which makes CoreSimulator
+  look for the runtime again, as "Wait for the simulator" does: there it
+  brought a 26.5 Simulator back after this same error (nightly, 2026-12-01).
+  The rest of those failures are real `XCTAssertTrue` failures in four tvOS
+  26.5 journeys (grid, detail, player, search), which this doesn't touch.
 - **Every job that runs the action has a summary listing its failed and
   retried tests.** The action's last step, "Summarize results" (`if: always()`, never fails the job), reads
   the result bundle with `xcresulttool get test-results tests` and
