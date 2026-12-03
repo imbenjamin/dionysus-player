@@ -12,7 +12,20 @@ struct AppRouteDestinationView: View {
     /// `preloadedItem` on hand (see `AssetDetailView`'s doc comment).
     @Environment(AppState.self) private var appState
 
+    /// Keyed on what the page shows: a link replacing the stack's page with
+    /// another at the same depth reused this view and the page's `@State`
+    /// view model, so the old page stayed (#469). A title keys on its id
+    /// alone, so a link to the title already showing (no `preloadedItem`)
+    /// keeps its page, and the page plays the link's cue.
     var body: some View {
+        switch route {
+        case .assetDetail(let itemID, _): destination.id(itemID)
+        default: destination.id(route)
+        }
+    }
+
+    @ViewBuilder
+    private var destination: some View {
         switch route {
         case .collection(let query):
             CollectionGridView(query: query)
