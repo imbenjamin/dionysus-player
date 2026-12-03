@@ -77,6 +77,11 @@ struct MediaItem: Identifiable {
     /// because `/Users/{id}/Views` has no server-side type filter. Delete once
     /// browsing a Music library is supported.
     var isAudioLibrary: Bool { collectionType == JellyfinCollectionType.music }
+    /// LIVE TV SUPPRESSION: hidden wherever Music libraries are (Home, the
+    /// Apple TV sidebar, `dionysus://` library links), since channels and the
+    /// guide aren't supported. Kept apart from `isAudioLibrary` so each can be
+    /// deleted on its own once its type is supported.
+    var isLiveTVLibrary: Bool { collectionType == JellyfinCollectionType.liveTV }
 
     /// The item types a query scoped to this library should restrict itself to.
     /// A recursive `/Items?ParentId=` walk otherwise returns everything nested

@@ -28,7 +28,7 @@ enum DeepLinkLibrary {
     /// The library with that id among the user's, as the app lists them
     /// (music left out); nil when it isn't there.
     static func library(id: String, in libraries: [MediaItem]) -> MediaItem? {
-        libraries.first { $0.id == id && !$0.isAudioLibrary }
+        libraries.first { $0.id == id && !$0.isAudioLibrary && !$0.isLiveTVLibrary }
     }
 
     /// Fetches the user's libraries and finds the link's; nil when it isn't
