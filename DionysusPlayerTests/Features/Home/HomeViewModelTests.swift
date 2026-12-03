@@ -261,10 +261,12 @@ final class HomeViewModelTests: XCTestCase {
 
     /// AUDIO SUPPRESSION: `/Users/{id}/Views` has no server-side type
     /// filter, so a Music library has to be dropped client-side — see
-    /// `MediaItem.isAudioLibrary`.
-    func test_load_excludesMusicLibraryFromLibraries() async {
+    /// `MediaItem.isAudioLibrary`. Live TV is hidden the same way
+    /// (`MediaItem.isLiveTVLibrary`).
+    func test_load_excludesMusicAndLiveTVLibrariesFromLibraries() async {
         let moviesLibrary = BaseItemDto(id: "lib-movies", name: "Movies", type: .collectionFolder, collectionType: "movies")
         let musicLibrary = BaseItemDto(id: "lib-music", name: "Music", type: .collectionFolder, collectionType: "music")
+        let liveTVLibrary = BaseItemDto(id: "lib-livetv", name: "Live TV", type: .collectionFolder, collectionType: "livetv")
 
         let viewModel = makeViewModel()
         MockURLProtocol.requestHandler = { request in
@@ -272,7 +274,7 @@ final class HomeViewModelTests: XCTestCase {
             switch request.url?.path {
             case "/Users/user-1/Views":
                 return try MockURLProtocol.encodedJSONResponse(
-                    for: request, value: BaseItemDtoQueryResult(items: [moviesLibrary, musicLibrary], totalRecordCount: 2)
+                    for: request, value: BaseItemDtoQueryResult(items: [moviesLibrary, musicLibrary, liveTVLibrary], totalRecordCount: 3)
                 )
             case "/Users/user-1/Items":
                 return try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDtoQueryResult(items: [], totalRecordCount: 0))
@@ -290,7 +292,7 @@ final class HomeViewModelTests: XCTestCase {
 
         await viewModel.load()
 
-        XCTAssertEqual(viewModel.libraries.map(\.id), ["lib-movies"], "Music library should be filtered out")
+        XCTAssertEqual(viewModel.libraries.map(\.id), ["lib-movies"], "Music and Live TV libraries should be filtered out")
     }
 
     func test_load_serverError_setsFailedStateAndLeavesRailsEmpty() async {
