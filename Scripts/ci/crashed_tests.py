@@ -29,8 +29,12 @@ repetition may have failed for real, as a retry would have run anyway; the
 rerun is retried as the plan's tests are). xcodebuild may also report a
 relaunch of the runner that didn't take ("<Bundle>-Runner (N) encountered an
 error", "Failed to install or launch the test runner") as a test case; that
-isn't a test and doesn't block the rerun, but it never causes one alone. Any
-other failure prints nothing: the plan failed for real. A file that can't be
+isn't a test and doesn't block the rerun, but it never causes one alone. Nor
+does one that couldn't prepare the Simulator because its runtime had gone
+("Unable to boot device because we cannot determine the runtime bundle",
+"Unable to locate launchd_sim"; tvOS 26.5 and 27.0, #515): xcodebuild stops
+the plan there, so run-test-plan.sh runs the whole plan again rather than the
+lost tests alone. Any other failure prints nothing: the plan failed for real. A file that can't be
 read prints nothing too. Stdlib only.
 """
 
@@ -46,6 +50,12 @@ CRASH = "Test crashed with signal term"
 TIMEOUT = "Test exceeded execution time allowance"
 LOST = (CRASH, TIMEOUT)
 RUNNER_LAUNCH = "Failed to install or launch the test runner"
+# The Simulator's runtime gone mid-plan (#515); run-test-plan.sh greps its log
+# for the same two.
+RUNTIME_LOST = (
+    "Unable to boot device because we cannot determine the runtime bundle",
+    "Unable to locate launchd_sim",
+)
 _RUNNER_ERROR = re.compile(r"-Runner \(\d+\) encountered an error$")
 
 
@@ -70,9 +80,11 @@ def _crashed_last(case: dict) -> bool:
 
 
 def is_runner_relaunch(case: dict) -> bool:
-    """The pseudo test case for a runner relaunch that didn't take."""
+    """The pseudo test case for a runner relaunch that didn't take, or that
+    found the Simulator's runtime gone."""
     return bool(_RUNNER_ERROR.search(case.get("name", ""))) and all(
-        RUNNER_LAUNCH in m for m in _messages(case)
+        any(kind in m for kind in (RUNNER_LAUNCH, *RUNTIME_LOST))
+        for m in _messages(case)
     ) and bool(_messages(case))
 
 

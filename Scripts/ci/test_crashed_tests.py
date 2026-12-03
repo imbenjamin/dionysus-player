@@ -64,6 +64,22 @@ class CrashedTestsTests(unittest.TestCase):
              "test_pills_nameTheirFacet_andReadTheirChoiceAsTheirValue"],
         )
 
+    def test_theRunnerFindingTheRuntimeGone_doesNotBlockTheRerun(self):
+        # #515, nightly 46618382878 (tvOS 26.5): "Failed to prepare device …
+        # Unable to boot device because we cannot determine the runtime bundle".
+        self.assertEqual(
+            crashed_tests.crashed_tests(load("test-results-runtime-lost.json")),
+            ["DionysusTVUITests/LaunchJourneyTests/"
+             "test_firstLaunch_showsWelcome_thenGetStartedFindsServers"],
+        )
+
+    def test_theRuntimeErrorAlone_listsNothing(self):
+        nodes = tree(case("TVUITests-Runner (8561) encountered an error", "Failed",
+                          messages=["Failed to prepare device 'Apple TV 4K (3rd generation)' for "
+                                    "impending launch. (Underlying Error: Unable to locate "
+                                    "launchd_sim in …)"]))
+        self.assertEqual(crashed_tests.crashed_tests(nodes), [])
+
     def test_aCrashOnTheRetryOfARealFailure_isListed(self):
         # Shard 1's shape: the retry a real failure earned was the one killed.
         nodes = tree(case("Suite/test_a()", "Failed",

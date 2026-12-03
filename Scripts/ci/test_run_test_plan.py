@@ -48,6 +48,9 @@ FAKE_XCODEBUILD = textwrap.dedent(
         printf 'Testing failed:\n\tDionysusPlayerUITests-Runner (42740) encountered an error (%s - no restart will be attempted. (Underlying Error: The test runner crashed while preparing to run tests: DionysusPlayerUITests-Runner at -[XCTWaiter(StallHandling) handleStalledWait:]))\n\n** TEST EXECUTE FAILED **\n' \
           "Early unexpected exit, operation never finished bootstrapping" >&2
         exit 65 ;;
+      lost)
+        printf 'Testing failed:\n\tThe operation couldn\xe2\x80\x99t be completed. (Mach error -308 - (ipc/mig) server died)\n\tUnable to boot device because we cannot determine the runtime bundle.\n\nFailing tests:\n\tLaunchJourneyTests.test_firstLaunch_showsWelcome_thenGetStartedFindsServers()\n\n** TEST EXECUTE FAILED **\n' >&2
+        exit 65 ;;
       test)
         echo "Test Case '-[DionysusPlayerUITests.SmokeJourneyTests testA]' failed (1.000 seconds)."
         printf 'Failing tests:\n\tSmokeJourneyTests.testA()\n\n** TEST EXECUTE FAILED **\n' >&2
@@ -67,13 +70,20 @@ FAKE_XCRUN = textwrap.dedent(
       [ -n "$FAKE_RESULTS" ] && cat "$FAKE_RESULTS"
       exit 0
     fi
-    if [ "$1 $2" = "simctl bootstatus" ] && [ -n "$FAKE_BOOTSTATUS_FAILS" ]; then
-      echo "fake bootstatus: failed" >&2
-      exit 1
+    # FAKE_BOOTSTATUS_FAILS: how many bootstatus calls fail before one works.
+    if [ "$1 $2" = "simctl bootstatus" ]; then
+      echo x >> "$FAKE_DIR/bootstatus.calls"
+      if [ "$(wc -l < "$FAKE_DIR/bootstatus.calls")" -le "${FAKE_BOOTSTATUS_FAILS:-0}" ]; then
+        echo "fake bootstatus: failed" >&2
+        exit 1
+      fi
     fi
     exit 0
     """
 ).lstrip()
+
+# The boot retry's pause, skipped.
+FAKE_SLEEP = "#!/bin/bash\nexit 0\n"
 
 # Marks what passed through it, so a test can tell stdout (piped through
 # xcbeautify) from stderr (printed as it is).
@@ -103,6 +113,7 @@ class RunTestPlanTests(unittest.TestCase):
             ("xcodebuild", FAKE_XCODEBUILD),
             ("xcrun", FAKE_XCRUN),
             ("xcbeautify", FAKE_XCBEAUTIFY),
+            ("sleep", FAKE_SLEEP),
         ):
             self.write_executable(os.path.join(self.bin, name), body)
         self.pose = os.path.join(self.dir, "set-duo-pose.sh")
@@ -230,9 +241,23 @@ class RunTestPlanTests(unittest.TestCase):
         self.assertEqual(len(self.xcodebuild_calls()), 1)
 
     def test_aSimulatorThatDoesNotComeBack_failsWithoutTheRerun(self):
-        result = self.run_script("infra pass", FAKE_BOOTSTATUS_FAILS="1")
+        result = self.run_script("infra pass", FAKE_BOOTSTATUS_FAILS="2")
         self.assertEqual(result.returncode, 65, result.stdout + result.stderr)
         self.assertEqual(len(self.xcodebuild_calls()), 1)
+
+    def test_aBootThatFailsOnce_isRetriedAfterListingTheRuntimes(self):
+        # As the action's boot step: listing them makes CoreSimulator find a
+        # runtime it had lost (#515).
+        result = self.run_script("infra pass", FAKE_BOOTSTATUS_FAILS="1")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(len(self.xcodebuild_calls()), 2)
+        udid = "4B0BE77E-AB8A-41A1-8820-8A2922D761E0"
+        self.assertEqual(self.simctl_calls()[2:], [
+            f"xcrun simctl bootstatus {udid} -b",
+            f"xcrun simctl shutdown {udid}",
+            "xcrun simctl list runtimes",
+            f"xcrun simctl bootstatus {udid} -b",
+        ])
 
     def test_diagnosticsAreNeverCollected(self):
         self.run_script("infra pass")
@@ -368,9 +393,44 @@ class RunTestPlanTests(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(self.logs, "test-crash-rerun.txt")))
 
     def test_aSimulatorThatIsNotBootedForTheCrashRerun_failsWithoutIt(self):
-        result = self.run_script("test pass", FAKE_RESULTS=self.SHUTDOWN, FAKE_BOOTSTATUS_FAILS="1")
+        result = self.run_script("test pass", FAKE_RESULTS=self.SHUTDOWN, FAKE_BOOTSTATUS_FAILS="2")
         self.assertEqual(result.returncode, 65, result.stdout + result.stderr)
         self.assertEqual(len(self.xcodebuild_calls()), 1)
+
+    # The runtime gone mid-plan (#515; nightly 46618382878, tvOS 26.5):
+    # xcodebuild stopped after the lost test, so the rest never ran.
+    RUNTIME_LOST = os.path.join(HERE, "fixtures", "test-results-runtime-lost.json")
+    LOST_SIGNATURE = "Unable to boot device because we cannot determine the runtime bundle"
+
+    def test_testsLostWithTheRuntime_rerunTheWholePlanOnARebootedSimulator(self):
+        result = self.run_script("lost pass", FAKE_RESULTS=self.RUNTIME_LOST,
+                                 ONLY_TESTING="DionysusTVUITests/A")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        first, second = self.xcodebuild_calls()
+        # The plan's own selection, not just the lost test.
+        self.assertIn("-only-testing:DionysusTVUITests/A -resultBundlePath "
+                      ".build/UITestResults-attempt-2.xcresult", second)
+        self.assertNotIn("LaunchJourneyTests", second)
+        self.assertIn(f"::warning::Infrastructure failure ({self.LOST_SIGNATURE}); "
+                      "rebooting the simulator and running the plan once more", result.stdout)
+        self.assertIn("xcrun simctl shutdown 4B0BE77E-AB8A-41A1-8820-8A2922D761E0",
+                      self.simctl_calls())
+        with open(os.path.join(self.logs, "test-rerun.txt")) as f:
+            self.assertEqual(f.read().strip(), self.LOST_SIGNATURE)
+        self.assertFalse(os.path.exists(os.path.join(self.logs, "test-crash-rerun.txt")))
+
+    def test_testsLostWithTheRuntime_thatFailAgain_failWithoutAThirdRun(self):
+        result = self.run_script("lost lost pass", FAKE_RESULTS=self.RUNTIME_LOST)
+        self.assertEqual(result.returncode, 65, result.stdout + result.stderr)
+        self.assertEqual(len(self.xcodebuild_calls()), 2)
+
+    def test_aRealFailure_beforeTheRuntimeWent_isNotRerun(self):
+        # Nightly of 2026-11-28: an assertion failed, then the runtime went.
+        result = self.run_script(
+            "lost pass", FAKE_RESULTS=os.path.join(HERE, "fixtures", "test-results-failing.json"))
+        self.assertEqual(result.returncode, 65, result.stdout + result.stderr)
+        self.assertEqual(len(self.xcodebuild_calls()), 1)
+        self.assertEqual(self.simctl_calls(), [])
 
 if __name__ == "__main__":
     unittest.main()

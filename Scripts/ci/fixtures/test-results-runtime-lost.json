@@ -1,0 +1,133 @@
+{
+  "devices": [
+    {
+      "architecture": "arm64",
+      "deviceId": "E0EF67C1-FB7E-4AC8-A782-23D2F95B35A1",
+      "deviceName": "Apple TV 4K (3rd generation)",
+      "modelName": "Apple TV 4K (3rd generation)",
+      "osBuildNumber": "23L470",
+      "osVersion": "26.5",
+      "platform": "tvOS Simulator"
+    }
+  ],
+  "testNodes": [
+    {
+      "children": [
+        {
+          "children": [
+            {
+              "children": [
+                {
+                  "children": [
+                    {
+                      "name": "Modifying state during view update, this will cause undefined behavior.",
+                      "nodeType": "Runtime Warning"
+                    }
+                  ],
+                  "duration": "23s",
+                  "durationInSeconds": 23.008096933364868,
+                  "name": "test_tile_opensItsDetailPage_andMenuReturnsToIt()",
+                  "nodeIdentifier": "CollectionGridJourneyTests/test_tile_opensItsDetailPage_andMenuReturnsToIt()",
+                  "nodeIdentifierURL": "test://com.apple.xcode/DionysusPlayer/DionysusTVUITests/CollectionGridJourneyTests/test_tile_opensItsDetailPage_andMenuReturnsToIt",
+                  "nodeType": "Test Case",
+                  "result": "Passed"
+                }
+              ],
+              "name": "CollectionGridJourneyTests",
+              "nodeIdentifierURL": "test://com.apple.xcode/DionysusPlayer/DionysusTVUITests/CollectionGridJourneyTests",
+              "nodeType": "Test Suite",
+              "result": "Passed"
+            },
+            {
+              "children": [
+                {
+                  "duration": "14s",
+                  "durationInSeconds": 14.861806035041809,
+                  "name": "test_tile_opensItsDetailPage_besideTheRail_andMenuReturnsToTheTile()",
+                  "nodeIdentifier": "DetailJourneyTests/test_tile_opensItsDetailPage_besideTheRail_andMenuReturnsToTheTile()",
+                  "nodeIdentifierURL": "test://com.apple.xcode/DionysusPlayer/DionysusTVUITests/DetailJourneyTests/test_tile_opensItsDetailPage_besideTheRail_andMenuReturnsToTheTile",
+                  "nodeType": "Test Case",
+                  "result": "Passed"
+                }
+              ],
+              "name": "DetailJourneyTests",
+              "nodeIdentifierURL": "test://com.apple.xcode/DionysusPlayer/DionysusTVUITests/DetailJourneyTests",
+              "nodeType": "Test Suite",
+              "result": "Passed"
+            },
+            {
+              "children": [
+                {
+                  "children": [
+                    {
+                      "name": "Failed to prepare device 'Apple TV 4K (3rd generation)' for impending launch. (Underlying Error: Unable to boot device because we cannot determine the runtime bundle. No such file or directory)",
+                      "nodeType": "Failure Message"
+                    }
+                  ],
+                  "name": "DionysusTVUITests-Runner (15956) encountered an error",
+                  "nodeIdentifier": "DionysusTVUITests-Runner (15956) encountered an error",
+                  "nodeType": "Test Case",
+                  "result": "Failed"
+                }
+              ],
+              "name": "System Failures",
+              "nodeType": "Test Suite",
+              "result": "Failed"
+            },
+            {
+              "children": [
+                {
+                  "duration": "9s",
+                  "durationInSeconds": 9.569469094276428,
+                  "name": "test_home_opensOnTheHero_withRailsBelow()",
+                  "nodeIdentifier": "HomeJourneyTests/test_home_opensOnTheHero_withRailsBelow()",
+                  "nodeIdentifierURL": "test://com.apple.xcode/DionysusPlayer/DionysusTVUITests/HomeJourneyTests/test_home_opensOnTheHero_withRailsBelow",
+                  "nodeType": "Test Case",
+                  "result": "Passed"
+                }
+              ],
+              "name": "HomeJourneyTests",
+              "nodeIdentifierURL": "test://com.apple.xcode/DionysusPlayer/DionysusTVUITests/HomeJourneyTests",
+              "nodeType": "Test Suite",
+              "result": "Passed"
+            },
+            {
+              "children": [
+                {
+                  "children": [
+                    {
+                      "name": "Test crashed with signal term.",
+                      "nodeType": "Failure Message"
+                    }
+                  ],
+                  "name": "test_firstLaunch_showsWelcome_thenGetStartedFindsServers()",
+                  "nodeIdentifier": "LaunchJourneyTests/test_firstLaunch_showsWelcome_thenGetStartedFindsServers()",
+                  "nodeIdentifierURL": "test://com.apple.xcode/DionysusPlayer/DionysusTVUITests/LaunchJourneyTests/test_firstLaunch_showsWelcome_thenGetStartedFindsServers",
+                  "nodeType": "Test Case",
+                  "result": "Failed"
+                }
+              ],
+              "name": "LaunchJourneyTests",
+              "nodeIdentifierURL": "test://com.apple.xcode/DionysusPlayer/DionysusTVUITests/LaunchJourneyTests",
+              "nodeType": "Test Suite",
+              "result": "Failed"
+            }
+          ],
+          "name": "DionysusTVUITests",
+          "nodeIdentifierURL": "test://com.apple.xcode/DionysusPlayer/DionysusTVUITests",
+          "nodeType": "UI test bundle",
+          "result": "Failed"
+        }
+      ],
+      "name": "TVUITests-Smoke",
+      "nodeType": "Test Plan",
+      "result": "Failed"
+    }
+  ],
+  "testPlanConfigurations": [
+    {
+      "configurationId": "1",
+      "configurationName": "Configuration 1"
+    }
+  ]
+}
