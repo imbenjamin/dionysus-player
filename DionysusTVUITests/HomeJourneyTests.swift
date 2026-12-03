@@ -1,6 +1,9 @@
 import XCTest
 
 final class HomeJourneyTests: TVUITestCase {
+    // Its smoke journey passes on the tvOS 26.5 floor (`runsOnTVOS26`).
+    override class var runsOnTVOS26: Bool { true }
+
     func test_home_opensOnTheHero_withRailsBelow() {
         let app = launchAtHome()
         XCTAssertTrue(app.buttons[A11yID.TV.Main.heroInfo].exists)

@@ -57,10 +57,11 @@ jobs:
     # The smoke journeys on tvOS 26.5, the deployment floor's major. They
     # fail on tvOS 26.x, in CI and since 2026-11-18 on a Mac too, a limit of
     # XCUITest there rather than the app (tv-ui-tests.yml's header, #488), so
-    # this is an allowed failure: it reports,
-    # and passing again (a new image, say) is the signal to make it a PR
-    # check. The smoke plan, not the full
-    # one, which would spend its whole timeout failing.
+    # since 2026-12-03 the journeys that meet it skip on tvOS 26
+    # (`TVUITestCase.runsOnTVOS26`), and the rest (launch, Home,
+    # onboarding) run: red is then a real floor regression. Still an
+    # allowed failure: it reports, and a run of green nights is the signal
+    # to make it a PR check. The smoke plan, not the full one.
     name: tvOS floor smoke tests
     uses: ./.github/workflows/tv-ui-tests.yml
     with:

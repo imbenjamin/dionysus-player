@@ -48,7 +48,8 @@ python3 -m unittest discover -s Scripts/ci -v
 Use whatever `xcrun simctl list devices available` shows. Check Apple TV
 changes on a tvOS 26 Simulator as well as 27: 26.0 is the floor and focus
 behaves differently there. That check is by hand (idb, or the remote), not
-by journey: XCUITest reads a stale tree on tvOS 26.5 ("Not tvOS 26.5",
+by journey: XCUITest reads a stale tree on tvOS 26.5, so the journeys that
+move through the sidebar or open a page skip there ("Not tvOS 26.5",
 below).
 
 The Apple TV commands name the 4th generation, on tvOS 27.2: Xcode 27.2 on the
@@ -844,7 +845,15 @@ fails when a pair differs in anything but the order and the configuration's id
   inside a launch brings it back, so journeys can't wait it out. It isn't the
   app, Xcode, the runtime build or the host; it's settled as a limitation,
   not chased further. So 26.5 runs nightly only, as `tvOS floor smoke tests`
-  with `allow-failure`, and floor checks are by hand: the remote through idb
+  with `allow-failure`, and **since 2026-12-03 a journey skips on tvOS 26
+  unless its class says `runsOnTVOS26`** (`TVUITestCase`): only launch, Home
+  and onboarding do, the smoke journeys that never moved through the
+  sidebar or opened a page and passed on every 26.5 nightly. Before that the
+  stale tree failed journeys on seven of the eight red nights from
+  2026-11-23 to 12-01, which said nothing; now red means the app failed on
+  the floor (or the runtime went, #515).
+  A new journey skips there by default. Floor checks of navigation are by
+  hand: the remote through idb
   (`idb ui key --udid <udid> <code>`: up 82, down 81, left 80, right 79,
   Select 40, Menu 41), `idb ui describe-point` on the focused item, and
   `xcrun simctl io <udid> screenshot`. A journey's own launch arguments
