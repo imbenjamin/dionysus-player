@@ -419,7 +419,7 @@ string isn't user-visible anyway.
   exact tagged commit, archive, sign and upload their app to App Store
   Connect; `ios-release` waits for the full iOS UI suite on every device and
   iOS version `ui-tests.yml` covers, `tvos-release` for the full tvOS UI
-  suite on tvOS 27.0.
+  suite on tvOS 27.2.
   `publish` creates the GitHub Release only once both have finished, with the
   tag's own message above GitHub's generated notes (`--prerelease` for
   `-alpha`/`-beta` tags and for any `0.x` version).

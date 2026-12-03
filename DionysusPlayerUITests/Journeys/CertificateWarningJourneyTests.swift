@@ -95,31 +95,56 @@ final class CertificateWarningJourneyTests: UITestCase {
         if open.waitForExistence(timeout: 2) { open.tap() }
     }
 
-    /// Refused while the Account sheet is up: the sheet closes and the
-    /// warning shows in its place, instead of being refused by UIKit and
-    /// left set with nothing on screen. In Profile's split layout (iPad, the
-    /// Duo held wide) Account is a pane, not a sheet: nothing is closed, and
-    /// the warning still shows over it.
-    func testAWarningRaisedOverASheetReplacesIt() {
+    /// Opens Quick Connect's approval in Profile's Account sheet or pane,
+    /// whichever the window gives, with the code filled in and Authorize up.
+    private func openQuickConnectApproval() -> QuickConnectApprovalScreen {
         launchChangingCertificate(at: "/QuickConnect/Authorize")
         openLink("quickconnect/approve?code=\(UITestFixtureIdentity.quickConnectApprovableCode)")
         let quickConnect = QuickConnectApprovalScreen(app: app)
         quickConnect.authorizeButton.awaitExistence("Quick Connect's Authorize, in the Account sheet or pane")
-        let isSheet = !ProfileScreen(app: app).usesSplitLayout
+        return quickConnect
+    }
+
+    /// Refused while the Account sheet is up: the sheet closes and the
+    /// warning shows in its place, instead of being refused by UIKit and
+    /// left set with nothing on screen. iPhone-sized windows only; the split
+    /// layout's pane is the next journey.
+    func testAWarningRaisedOverASheetReplacesIt() throws {
+        let quickConnect = openQuickConnectApproval()
+        if ProfileScreen(app: app).usesSplitLayout {
+            throw XCTSkip("In Profile's split layout Account is a pane, not a sheet.")
+        }
         quickConnect.authorizeButton.tap()
 
         let warning = CertificateWarningScreen(app: app)
         warning.awaitShown()
         warning.previousFingerprint.awaitExistence("the trusted certificate, A")
-        if isSheet {
-            XCTAssertFalse(quickConnect.authorizeButton.exists, "The Account sheet was closed for it")
-        }
+        XCTAssertFalse(quickConnect.authorizeButton.exists, "The Account sheet was closed for it")
 
         warning.notNowButton.tap()
         warning.awaitGone()
-        if isSheet {
-            XCTAssertFalse(quickConnect.authorizeButton.exists, "The sheet doesn't come back")
+        XCTAssertFalse(quickConnect.authorizeButton.exists, "The sheet doesn't come back")
+    }
+
+    /// Refused while the Account pane is up, in Profile's split layout (iPad,
+    /// the Duo held wide): there's no sheet to close, so the warning shows
+    /// over the pane, and once it's answered the pane is still there, the
+    /// refused Authorize saying so in place, ready to try again.
+    func testAWarningRaisedOverTheAccountPaneLeavesIt() throws {
+        let quickConnect = openQuickConnectApproval()
+        guard ProfileScreen(app: app).usesSplitLayout else {
+            throw XCTSkip("Outside Profile's split layout Account is a sheet.")
         }
+        quickConnect.authorizeButton.tap()
+
+        let warning = CertificateWarningScreen(app: app)
+        warning.awaitShown()
+        warning.previousFingerprint.awaitExistence("the trusted certificate, A")
+
+        warning.notNowButton.tap()
+        warning.awaitGone()
+        quickConnect.authorizeButton.awaitExistence("Authorize, in the Account pane that stayed")
+        quickConnect.errorMessage.awaitExistence("the refused Authorize's error, in place")
     }
 
     /// Refused while a title plays: nothing covers the player; the warning

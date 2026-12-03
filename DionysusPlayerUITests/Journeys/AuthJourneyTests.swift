@@ -97,6 +97,8 @@ final class AuthJourneyTests: UITestCase {
 
     /// With nothing on the default HTTP port, the fallback asks which port the
     /// server's HTTP is on, then offers the same confirmation for that port.
+    /// Try Port is tapped once the keyboard is back: on the iPad a number-pad
+    /// popover would spend that one tap closing itself (#438).
     func testHTTPFallbackAsksForTheHTTPPortWhenTheDefaultIsSilent() {
         launch(scenario: "customHTTPPort", signedIn: false)
 
@@ -106,6 +108,7 @@ final class AuthJourneyTests: UITestCase {
         serverSetup.httpPortField.awaitExistence("the HTTP port field")
         serverSetup.httpPortField.tap()
         serverSetup.httpPortField.typeText("8097")
+        serverSetup.httpPortConfirmButton.awaitStillAfterTyping(keyboard: app.keyboards.firstMatch)
         serverSetup.httpPortConfirmButton.tap()
 
         serverSetup.insecureFallbackConfirmButton.awaitExistence("the connect-over-HTTP button")

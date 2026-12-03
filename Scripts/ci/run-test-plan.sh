@@ -41,7 +41,8 @@
 #   ("true"/"false"; xcodebuild refuses it together with the retry flag, so
 #   both set is an error), TEST_ITERATIONS,
 #   ONLY_TESTING (space-separated), DUO_POSE (empty, or a pose for
-#   Scripts/duo-pose/set-duo-pose.sh).
+#   Scripts/duo-pose/set-duo-pose.sh), CODE_COVERAGE ("true"/"false"; the
+#   build must have been made with coverage on too).
 # For the tests: LOG_DIR (default .build) and DUO_POSE_SCRIPT.
 #
 # Runs on macOS's /bin/bash 3.2: no `set -u` (an empty array is "unbound"
@@ -86,6 +87,9 @@ if [ "$RUN_TESTS_UNTIL_FAILURE" = "true" ]; then
   if [ -n "$TEST_ITERATIONS" ]; then
     args+=(-test-iterations "$TEST_ITERATIONS")
   fi
+fi
+if [ "$CODE_COVERAGE" = "true" ]; then
+  args+=(-enableCodeCoverage YES)
 fi
 # The plan's own selection; the crash rerun replaces it.
 plan_args=("${args[@]}")

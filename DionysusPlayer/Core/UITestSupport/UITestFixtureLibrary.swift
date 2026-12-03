@@ -363,7 +363,9 @@ enum UITestFixtureLibrary {
     /// extend the item's id (`movie-01-4k`) so a journey can name one.
     static func mediaSources(for item: BaseItemDto, scenario: UITestScenario) -> [MediaSourceInfo] {
         var single = mediaSource(for: item)
-        if scenario == .transcode {
+        // `.slowSubtitleFonts` too: a transcode is a route that fetches fonts
+        // from the server, where direct play waits for the engine's own.
+        if scenario == .transcode || scenario == .slowSubtitleFonts {
             // The shape Jellyfin answers a transcode with: a path on the
             // server, resolved against its address by the client.
             single.transcodingUrl = "/videos/\(item.id)/master.m3u8?MediaSourceId=\(single.id ?? "")&PlaySessionId=uitest-play-session"

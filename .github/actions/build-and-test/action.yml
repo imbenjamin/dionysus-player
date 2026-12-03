@@ -94,6 +94,14 @@ inputs:
     required: false
     default: ""
 
+  code-coverage:
+    description: >-
+      Build with code coverage and gather it as the plan runs, into the result
+      bundle (`xcrun xccov view --report <bundle>`). ui-tests.yml turns it on
+      for the iOS 18.6 floor in the nightly (#456).
+    required: false
+    default: "false"
+
   duo-pose:
     description: >-
       The iPhone Duo's pose ("closed", "open", "book" or "tabletop") when the
@@ -175,13 +183,19 @@ runs:
       # build reports success, because the pipeline's status becomes
       # xcbeautify's.
       shell: bash
+      env:
+        CODE_COVERAGE: ${{ inputs.code-coverage }}
       run: |
+        # Coverage has to be on for the build as well as the run ("Test").
+        coverage=()
+        if [ "$CODE_COVERAGE" = "true" ]; then coverage=(-enableCodeCoverage YES); fi
         xcodebuild build-for-testing \
           -scheme "${{ inputs.scheme }}" \
           -project "${{ inputs.project }}" \
           -testPlan "${{ inputs.test-plan }}" \
           -clonedSourcePackagesDirPath .build/SourcePackages \
           -destination "platform=${{ inputs.platform }} Simulator,id=${{ steps.select_simulator.outputs.udid }}" \
+          "${coverage[@]}" \
           | xcbeautify --renderer github-actions
 
     - name: Wait for the simulator
@@ -281,6 +295,7 @@ runs:
         TEST_ITERATIONS: ${{ inputs.test-iterations }}
         ONLY_TESTING: ${{ inputs.only-testing }}
         DUO_POSE: ${{ inputs.duo-pose }}
+        CODE_COVERAGE: ${{ inputs.code-coverage }}
       run: Scripts/ci/run-test-plan.sh
 
     - name: Summarize results

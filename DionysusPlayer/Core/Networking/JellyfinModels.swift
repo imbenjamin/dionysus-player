@@ -244,6 +244,9 @@ enum JellyfinCollectionType {
     // AUDIO SUPPRESSION: used only by `MediaItem.isAudioLibrary`, to hide a
     // Music library from Home. Delete once browsing one is supported.
     static let music = "music"
+    // LIVE TV SUPPRESSION: used only by `MediaItem.isLiveTVLibrary`, to hide a
+    // Live TV library. Delete once Live TV is supported.
+    static let liveTV = "livetv"
 }
 
 /// AUDIO SUPPRESSION: the single source of truth for content this app can't
