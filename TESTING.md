@@ -994,6 +994,12 @@ fails when a pair differs in anything but the order and the configuration's id
   multi-step journey failing all three of xcodebuild's default attempts, and
   one job of the full plan took about an hour of test time, leaving the
   90-minute limit no room for retries (`v1.2.0-alpha.3` ran out).
+  tvOS 27.2 does the same (#492, nightly of 2026-12-02): the rail's Search
+  row and a detail page's Play were on screen in the recordings while the
+  tree still showed the collapsed rail and Home. It reads as a flaky
+  `TVShellJourney` step, so every assertion there names the step it waits
+  for; retime its presses only for a failure whose recording shows the app
+  wrong too.
 
 **Required checks.** Both branches require the iOS build and unit tests, the
 Release compile, GitGuardian and `tvOS build and unit tests`. `develop` adds

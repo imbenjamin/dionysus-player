@@ -8,8 +8,8 @@ extension TVUITestCase {
     func launchAtHome(scenario: String = "standard") -> XCUIApplication {
         let app = launch(scenario: scenario, seedSession: true)
         let play = app.buttons[A11yID.TV.Main.heroPlay]
-        XCTAssertTrue(play.waitForExistence(timeout: 10))
-        XCTAssertTrue(waitForFocus(play))
+        XCTAssertTrue(play.waitForExistence(timeout: 10), "Home's hero shows Play")
+        XCTAssertTrue(waitForFocus(play), "Home opens with focus on the hero's Play")
         return app
     }
 
@@ -26,8 +26,8 @@ extension TVUITestCase {
     /// moves down to the first tile.
     func waitForHomeThenFirstTile(_ app: XCUIApplication) {
         let play = app.buttons[A11yID.TV.Main.heroPlay]
-        XCTAssertTrue(play.waitForExistence(timeout: 10))
-        XCTAssertTrue(waitForFocus(play))
+        XCTAssertTrue(play.waitForExistence(timeout: 10), "Home's hero shows Play")
+        XCTAssertTrue(waitForFocus(play), "Home opens with focus on the hero's Play")
         focusFirstRailTile(app)
     }
 
@@ -36,7 +36,7 @@ extension TVUITestCase {
     func focusFirstRailTile(_ app: XCUIApplication) -> XCUIElement {
         let tile = app.buttons[A11yID.TV.Main.tile(UITestFixtureIdentity.partWatchedMovieID)]
         press(.down)
-        XCTAssertTrue(waitForFocus(tile))
+        XCTAssertTrue(waitForFocus(tile), "Down from the hero focuses Continue Watching's first tile")
         return tile
     }
 
@@ -101,7 +101,7 @@ extension TVUITestCase {
     /// Left from the hero's first item opens the rail on Home's row.
     func openRailFromHome(_ app: XCUIApplication) {
         press(.left)
-        XCTAssertTrue(waitForFocus(app.buttons[A11yID.TV.Sidebar.home]))
+        XCTAssertTrue(waitForFocus(app.buttons[A11yID.TV.Sidebar.home]), "Left from the hero focuses the rail's Home row")
     }
 
     /// Chooses a library in the standard scenario, where Movies is the row
@@ -109,12 +109,12 @@ extension TVUITestCase {
     func openMovies(_ app: XCUIApplication) -> XCUIElement {
         openRailFromHome(app)
         press(.down)
-        XCTAssertTrue(waitForFocus(app.buttons[A11yID.TV.Sidebar.search]))
+        XCTAssertTrue(waitForFocus(app.buttons[A11yID.TV.Sidebar.search]), "Down from Home focuses the rail's Search row")
         let movies = app.buttons[A11yID.TV.Sidebar.library(UITestFixtureIdentity.moviesLibraryID)]
         press(.down)
-        XCTAssertTrue(waitForFocus(movies))
+        XCTAssertTrue(waitForFocus(movies), "Down from Search focuses the rail's Movies row")
         press(.select)
-        XCTAssertTrue(app.staticTexts[A11yID.TV.Library.title(UITestFixtureIdentity.moviesLibraryID)].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts[A11yID.TV.Library.title(UITestFixtureIdentity.moviesLibraryID)].waitForExistence(timeout: 10), "Select on Movies opens its library")
         XCTAssertTrue(waitForFocus(firstLibraryTile(app)), "The first tile takes focus when the library opens")
         return movies
     }
@@ -127,10 +127,10 @@ extension TVUITestCase {
         pressDown(until: app.buttons[A11yID.TV.Sidebar.library(libraryID)])
         press(.select)
         let tile = app.buttons[A11yID.TV.Library.tile(itemID)]
-        XCTAssertTrue(tile.waitForExistence(timeout: 10))
-        XCTAssertTrue(waitForFocus(firstLibraryTile(app)))
+        XCTAssertTrue(tile.waitForExistence(timeout: 10), "The library lists \(tile)")
+        XCTAssertTrue(waitForFocus(firstLibraryTile(app)), "The first tile takes focus when the library opens")
         for _ in 0..<6 where !tile.hasFocus { press(.right) }
-        XCTAssertTrue(waitForFocus(tile))
+        XCTAssertTrue(waitForFocus(tile), "Right through the library focuses \(tile)")
         press(.select)
         return tile
     }
@@ -149,7 +149,7 @@ extension TVUITestCase {
             press(.down)
             _ = XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "hasFocus == true"), object: element)], timeout: 1)
         }
-        XCTAssertTrue(waitForFocus(element))
+        XCTAssertTrue(waitForFocus(element), "Down presses focus \(element)")
     }
 
     /// A tile opens its detail page, with focus on Play (or Resume).
@@ -157,7 +157,7 @@ extension TVUITestCase {
     func openDetailFromFocusedTile(_ app: XCUIApplication) -> XCUIElement {
         press(.select)
         let play = app.buttons[A11yID.TV.Detail.play]
-        XCTAssertTrue(play.waitForExistence(timeout: 10))
+        XCTAssertTrue(play.waitForExistence(timeout: 10), "Select on a tile opens its detail page")
         XCTAssertTrue(waitForFocus(play), "A detail page opens with focus on Play")
         return play
     }
@@ -166,6 +166,6 @@ extension TVUITestCase {
     func playFromFocusedTile(_ app: XCUIApplication) {
         openDetailFromFocusedTile(app)
         press(.select)
-        XCTAssertTrue(app.staticTexts[A11yID.TV.Player.elapsed].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts[A11yID.TV.Player.elapsed].waitForExistence(timeout: 10), "Play on the detail page opens the player")
     }
 }
