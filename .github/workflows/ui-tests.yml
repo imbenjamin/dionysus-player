@@ -227,7 +227,9 @@ jobs:
     # one the rulesets require, is `ui-tests-result` below.
     name: ${{ matrix.family }}, iOS ${{ matrix.os.version }}, part ${{ matrix.shard.index }} of ${{ matrix.shard.count }}
     needs: [plan, floor-runtime]
-    # Runs when the runtime job succeeded, or was skipped (`latest-only`).
+    # Runs when the runtime job succeeded, or was skipped (`latest-only`), or
+    # was cancelled: the 27.2 legs don't need it, and the 18.6 legs' first
+    # step stops them with the reason.
     if: ${{ !cancelled() && needs.plan.result == 'success' && needs.floor-runtime.result != 'failure' }}
     runs-on: ${{ matrix.os.runner }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
@@ -253,6 +255,19 @@ jobs:
       - name: Note when the job started
         # For "Work out the test step's time limit".
         run: echo "JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
+
+      - name: Check the iOS 18.6 runtime is there to restore
+        # The job's `if` lets a cancelled runtime job through, so the 27.2
+        # legs still run; the 18.6 legs would then fail on an empty cache key
+        # ("Input required and not supplied: key"). Say why instead. The usual
+        # cause is no macOS runner picking the job up (2026-12-02).
+        if: matrix.os.cached-runtime && needs.floor-runtime.result != 'success'
+        shell: bash
+        env:
+          RESULT: ${{ needs.floor-runtime.result }}
+        run: |
+          echo "::error::The iOS 18.6 runtime job ended '$RESULT' (often: no macOS runner picked it up), so there's no runtime to install. Rerun the failed jobs." >&2
+          exit 1
 
       - name: Checkout
         # Always the triggering commit. There is deliberately no `ref` input:
