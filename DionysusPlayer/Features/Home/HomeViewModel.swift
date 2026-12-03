@@ -240,7 +240,7 @@ final class HomeViewModel {
             // one is supported.
             libraries = views.items
                 .map { MediaItem(dto: $0, images: images) }
-                .filter { !$0.isAudioLibrary }
+                .filter { !$0.isAudioLibrary && !$0.isLiveTVLibrary }
             curatedRails = mergeGuardingAgainstPlaybackRegression(try await curated)
             // After the new content is in place, not before: the rail views
             // react to this by scrolling to their first item, which must be

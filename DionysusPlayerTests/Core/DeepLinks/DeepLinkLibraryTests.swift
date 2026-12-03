@@ -43,11 +43,12 @@ final class DeepLinkLibraryTests: XCTestCase {
         XCTAssertEqual(DeepLinkLibrary.query(for: movies, options: .init(filter: .unwatched)).initialWatchStatus, .unwatched)
     }
 
-    /// A music library isn't browsable, so a link to one finds nothing.
-    func test_library_findsTheUsersLibrary_butNotMusic() {
-        let libraries = [library("lib-m", "movies"), library("lib-a", "music")]
+    /// Music and Live TV libraries aren't browsable, so a link to one finds nothing.
+    func test_library_findsTheUsersLibrary_butNotMusicOrLiveTV() {
+        let libraries = [library("lib-m", "movies"), library("lib-a", "music"), library("lib-l", "livetv")]
         XCTAssertEqual(DeepLinkLibrary.library(id: "lib-m", in: libraries)?.id, "lib-m")
         XCTAssertNil(DeepLinkLibrary.library(id: "lib-a", in: libraries))
+        XCTAssertNil(DeepLinkLibrary.library(id: "lib-l", in: libraries))
         XCTAssertNil(DeepLinkLibrary.library(id: "nope", in: libraries))
     }
 

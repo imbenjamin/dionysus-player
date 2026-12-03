@@ -47,7 +47,7 @@ final class TVSidebarModel {
             let images = await client.makeImageURLBuilder()
             let views = try await client.userViews(userID: userID)
             // AUDIO SUPPRESSION: as Home's library rail.
-            libraries = views.items.map { MediaItem(dto: $0, images: images) }.filter { !$0.isAudioLibrary }
+            libraries = views.items.map { MediaItem(dto: $0, images: images) }.filter { !$0.isAudioLibrary && !$0.isLiveTVLibrary }
             loadState = .loaded
         } catch {
             loadState = .failed
