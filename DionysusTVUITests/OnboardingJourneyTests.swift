@@ -1,6 +1,9 @@
 import XCTest
 
 final class OnboardingJourneyTests: TVUITestCase {
+    // Its smoke journey passes on the tvOS 26.5 floor (`runsOnTVOS26`).
+    override class var runsOnTVOS26: Bool { true }
+
     /// Discovery lists the stub server with default focus on it, so one Select
     /// connects; the stub's public user list then shows, and choosing the
     /// passwordless user (second in the list, after one with a password) signs
