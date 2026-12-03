@@ -85,8 +85,10 @@ enum UITestScenario: String {
     /// fallback-text reveal without depending on real network timing.
     case slowLogoImage
 
-    /// `.standard`'s catalogue with the font-attachment route held open long
-    /// past any assertion's budget, every other endpoint answering as usual.
+    /// `.transcode`, with the font-attachment route held open long past any
+    /// assertion's budget, every other endpoint answering as usual. A
+    /// transcode because direct play never fetches fonts: the engine reads
+    /// them from the file itself (#511).
     ///
     /// Lets a test observe that an authored-ASS script is rendered while its
     /// faces are still downloading. The fonts deliberately do not gate the

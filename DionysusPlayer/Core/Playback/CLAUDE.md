@@ -542,13 +542,16 @@ letterbox. Dialogue moves into the bar; `\pos` signs stay on the picture.
 
 ### Fonts
 
-**The engine reads a file's fonts at open**
-(`LoadOptions.readsContainerAttachmentsAtOpen`). Since AetherEngine 7.75.0
-they arrive after the first frame by default and `fontAttachments` fills
-after `load()` returns (AE#1129), but the app reads it once, when the script
-lands: empty, it fetched the same fonts from the server and never re-rendered
-in the engine's. Observing `$fontAttachments` instead would start a font-heavy
-release sooner; that needs the protocol and both conformers.
+**On direct play the engine reads a file's fonts after the first frame**
+(AetherEngine 7.75.0, AE#1129; #511), so tens of megabytes of them never hold
+up the start (upstream measured 94 MB taking one from 1.0 s to 12.1 s). The
+script usually lands first and renders in fallback faces;
+`PlaybackEngine.onFontAttachmentsChange` (`$fontAttachments`) re-renders it
+in the file's own when they arrive. An empty list there is a reload in place
+re-reading them, and the faces loaded stay. Direct play never fetches fonts
+from the server, even while the engine's read is pending: the server holds
+the same faces. If the engine's read fails (it logs
+`[Attachments] side read failed`), the script stays in fallback faces.
 
 **Embedded fonts are registered with CoreText, not fontconfig.**
 `engine.fontAttachments` (from AetherEngine's probe, whatever
@@ -569,9 +572,10 @@ is filled only when the request carried a `DeviceProfile`.
   (`assFonts(engineAttachments:fetched:)`). Not a merge: on direct play both
   lists hold the same faces, and merging registers each twice.
 - **Fonts never gate the script.** The script is applied the moment it lands
-  and the fonts re-apply when they arrive (one extra parse on the fetching
-  routes). `StyledSubtitleJourneyTests`' `.slowSubtitleFonts` journey pins it
-  and failed against a build that waited.
+  and the fonts re-apply when they arrive (one extra parse), on every route.
+  `StyledSubtitleJourneyTests`' `.slowSubtitleFonts` journey pins it on a
+  transcode and failed against a build that waited; `PlayerViewModelTests`
+  pins direct play's wait for the engine.
 - **Not every attachment is a font** (cover art is common).
   `JellyfinAPIClient.isFontAttachment` takes codec, MIME type or extension as
   sufficient, with WOFF the one veto, since `CTFontManager` can't register it.

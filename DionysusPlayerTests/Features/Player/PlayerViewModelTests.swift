@@ -1,4 +1,5 @@
 import CoreGraphics
+import os
 import XCTest
 @testable import Dionysus
 
@@ -654,6 +655,102 @@ final class PlayerViewModelTests: XCTestCase {
             engine.nativeSubtitleRenderingRequests.isEmpty,
             "A plain-text track is drawn by AVKit on this route and must keep its rendition."
         )
+    }
+
+    /// #511: on direct play the engine reads a file's fonts itself, after the
+    /// first frame, so the script lands first. It must render at once, never
+    /// fetch the same faces from the server, and re-render in the engine's when
+    /// they arrive, keeping them when a reload in place empties the list.
+    func test_styledASS_onDirectPlay_waitsForTheEnginesFontsAndRerendersInThem() async throws {
+        let (viewModel, engine, attachmentRequests) = await startStyledASSSession(transcodingUrl: nil)
+
+        try await waitUntil { viewModel.isRenderingStyledASS }
+        try? await Task.sleep(for: Self.absenceGrace)
+        XCTAssertEqual(attachmentRequests.withLock { $0 }, 0, "The engine reads these fonts; the server mustn't be asked too.")
+        XCTAssertTrue(viewModel.assRenderSession.fonts.isEmpty)
+
+        let font = ASSFontAttachment(filename: "Engine.ttf", data: Data("engine-font".utf8))
+        engine.fontAttachments = [font]
+        engine.onFontAttachmentsChange?()
+        XCTAssertEqual(viewModel.assRenderSession.fonts, [font])
+
+        engine.fontAttachments = []
+        engine.onFontAttachmentsChange?()
+        XCTAssertEqual(viewModel.assRenderSession.fonts, [font], "A reload re-reading them keeps the faces loaded.")
+    }
+
+    /// A server transcode has no local demux, so the server is the only place
+    /// its fonts come from.
+    func test_styledASS_onATranscode_fetchesTheFontsFromTheServer() async throws {
+        let (viewModel, _, attachmentRequests) = await startStyledASSSession(
+            transcodingUrl: "/videos/item-1/master.m3u8?PlaySessionId=sess-1"
+        )
+
+        try await waitUntil { viewModel.assRenderSession.fonts.map(\.filename) == ["A.ttf"] }
+        XCTAssertEqual(attachmentRequests.withLock { $0 }, 1)
+    }
+
+    /// Starts a session whose source carries an authored ASS track and one
+    /// font attachment, and selects the track with the overlay's geometry in
+    /// place. Counts requests to the attachment route.
+    private func startStyledASSSession(
+        transcodingUrl: String?
+    ) async -> (PlayerViewModel, FakePlaybackEngine, OSAllocatedUnfairLock<Int>) {
+        defaults.set(StreamDecisionMode.allowTranscoding.rawValue, forKey: streamDecisionModeStorageKey)
+        // The script and font fetches go through `URLSession.shared`; see
+        // `test_styledASS_takesTheNativeRenditionAwayFromAVKit`.
+        URLProtocol.registerClass(MockURLProtocol.self)
+        MockURLProtocol.acceptsUnmarkedRequests = true
+        addTeardownBlock { URLProtocol.unregisterClass(MockURLProtocol.self) }
+        let (viewModel, engine) = makeViewModel()
+        let isTranscode = transcodingUrl != nil
+        var source = MediaSourceInfo(
+            id: "src-1", container: "mkv",
+            mediaStreams: [transcodeSubtitleStream(
+                index: 6, codec: "ass", deliveryMethod: isTranscode ? "External" : "Embed"
+            )],
+            transcodingUrl: transcodingUrl
+        )
+        source.mediaAttachments = [MediaAttachment(
+            index: 0, codec: "ttf", fileName: "A.ttf", mimeType: "application/x-truetype-font"
+        )]
+        // Counted on the URL loading thread, read on the main actor.
+        let attachmentRequests = OSAllocatedUnfairLock(initialState: 0)
+        MockURLProtocol.requestHandler = { request in
+            let path = request.url?.path ?? ""
+            switch path {
+            case "/Users/user-1/Items/item-1":
+                return try MockURLProtocol.encodedJSONResponse(
+                    for: request, value: BaseItemDto(id: "item-1", name: "Arrival", type: .movie)
+                )
+            case "/Items/item-1/PlaybackInfo":
+                return try MockURLProtocol.encodedJSONResponse(
+                    for: request, value: PlaybackInfoResponse(mediaSources: [source], playSessionId: "sess-1")
+                )
+            case "/Videos/item-1/src-1/Subtitles/6/Stream.ass":
+                return MockURLProtocol.jsonResponse(
+                    for: request, status: 200,
+                    body: Data("[Script Info]\nScriptType: v4.00+\n\n[Events]\n".utf8)
+                )
+            case _ where path.contains("/Attachments/"):
+                attachmentRequests.withLock { $0 += 1 }
+                return MockURLProtocol.jsonResponse(for: request, status: 200, body: Data("font-bytes".utf8))
+            default:
+                return MockURLProtocol.jsonResponse(for: request, status: 200, body: Data("{}".utf8))
+            }
+        }
+        await viewModel.start()
+        engine.subtitleTracks = [PlaybackTrack(
+            id: 40, kind: .subtitle, title: "English", metadata: nil,
+            isSelected: true, codec: "ass", isExternal: isTranscode
+        )]
+        viewModel.setASSGeometry(ASSSubtitleRenderSession.Geometry(
+            frame: CGSize(width: 402, height: 874),
+            video: CGRect(x: 0, y: 324, width: 402, height: 226),
+            safeArea: .zero, bottomInset: 0, scale: 3
+        ))
+        engine.onSubtitleTrackChange?(40)
+        return (viewModel, engine, attachmentRequests)
     }
 
     private func transcodeSubtitleStream(index: Int, codec: String, deliveryMethod: String) -> MediaStream {

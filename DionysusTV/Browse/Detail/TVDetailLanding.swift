@@ -58,11 +58,14 @@ private struct TVDetailLanding: ViewModifier {
                 scrollOffset = offset
             }
             .onChange(of: focus) { _, new in
-                guard let new else { return }
-                let below = isBelow(new)
-                if settling, !below { return }
-                isBelowHeader = below
-                if !below { restoreLanding() }
+                guard let new, !settling || isBelow(new) else { return }
+                place(new)
+            }
+            // A move into the header ignored while settling is taken once
+            // it ends: back on Home's hero by its sidebar row, the backdrop
+            // stayed hidden until focus moved again.
+            .onChange(of: settling) { _, isSettling in
+                if !isSettling, let focus { place(focus) }
             }
             .onChange(of: topRequest) { restoreLanding() }
             .onScrollPhaseChange { _, phase in
@@ -80,6 +83,11 @@ private struct TVDetailLanding: ViewModifier {
                     settling = false
                 }
             }
+    }
+
+    private func place(_ focus: String) {
+        isBelowHeader = isBelow(focus)
+        if !isBelowHeader { restoreLanding() }
     }
 
     private func restoreLanding() {
