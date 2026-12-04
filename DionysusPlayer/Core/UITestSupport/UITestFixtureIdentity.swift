@@ -87,6 +87,15 @@ enum UITestFixtureIdentity {
     /// Restart button beside it.
     static let partWatchedMovieID = movieID(2)
 
+    /// The trailer journeys' movies (#34), two no other journey visits, so
+    /// the catalogue's facet counts don't move: one with a trailer file (and
+    /// a YouTube link, which the file beats), one with a YouTube link only.
+    static let trailerFileMovieID = movieID(11)
+    static let youTubeTrailerMovieID = movieID(12)
+    /// The trailer file `/Items/<trailerFileMovieID>/LocalTrailers` lists.
+    static let trailerFileID = "trailer-01"
+    static let youTubeTrailerURL = "https://www.youtube.com/watch?v=Kv6apbWxb5M"
+
     /// The single cue in the stubbed ASS script
     /// (`UITestStubURLProtocol.assScript`). Lives here rather than beside the
     /// script because the stub is app-target-only, while this file is shared

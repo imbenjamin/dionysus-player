@@ -361,6 +361,8 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLName: com.imbenjamin.dionysusplayer.deeplink
             CFBundleURLSchemes: [dionysus]
+        # Trailers (#34): whether YouTube, else the App Store, can be opened.
+        LSApplicationQueriesSchemes: [youtube, itms-apps]
 
   # The Top Shelf (M6): Continue Watching, Next Up and Recently Added as an
   # `.actions` carousel with the text drawn into the art, fetched live with

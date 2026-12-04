@@ -28,4 +28,7 @@ struct PlaybackSessionOutcome {
     let itemID: String
     let positionSeconds: TimeInterval
     let durationSeconds: TimeInterval
+    /// A trailer's session (#34): its outcome belongs to the trailer, never
+    /// to the page that offered it.
+    var isTrailer = false
 }

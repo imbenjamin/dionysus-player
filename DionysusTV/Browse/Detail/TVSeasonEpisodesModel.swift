@@ -59,9 +59,12 @@ final class TVSeasonEpisodesModel {
         guard force || episodes[seasonID] == nil else { return }
         do {
             let images = await client.makeImageURLBuilder()
-            // With media sources: the show page reads its format badges
-            // from the episode Play starts.
-            let result = try await client.episodes(seriesID: seriesID, seasonID: seasonID, userID: userID, fields: JellyfinAPIClient.detailFields)
+            // With media sources and trailers: the show page reads its format
+            // badges and Trailer's menu (#34) from the episode Play starts.
+            let result = try await client.episodes(
+                seriesID: seriesID, seasonID: seasonID, userID: userID,
+                fields: JellyfinAPIClient.detailFields + ",LocalTrailerCount,RemoteTrailers"
+            )
             let fetched = result.items.map { MediaItem(dto: $0, images: images) }
             for episode in fetched {
                 if favoriteOverrides[episode.id] == episode.isFavorite { favoriteOverrides[episode.id] = nil }

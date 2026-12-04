@@ -111,7 +111,7 @@ struct TVPlayerPanelView: View {
                 // Fits the prototype's 370pt below the tabs, an episode's
                 // extra name line included.
                 VStack(alignment: .leading, spacing: 10) {
-                    Text(item.kind == .episode ? (item.dto.seriesName ?? item.railTitle) : item.railTitle)
+                    Text(viewModel.trailerTitle ?? (item.kind == .episode ? (item.dto.seriesName ?? item.railTitle) : item.railTitle))
                         .font(.headline)
                     if item.kind == .episode {
                         Text(item.numberedEpisodeName).font(.callout).foregroundStyle(.secondary)

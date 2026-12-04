@@ -47,6 +47,39 @@ final class TVDetailFormatTests: XCTestCase {
         XCTAssertTrue(TVDetailActions.focusIDs(playTarget: item(dto)).contains(TVDetailFocus.restart))
     }
 
+    /// Trailer (#34) sits after Play and Restart, before Watched; first
+    /// when there's nothing to play.
+    func test_focusIDs_placeTheTrailer() {
+        var dto = BaseItemDto(id: "m", name: "Arrival", type: .movie)
+        dto.runTimeTicks = 95 * 600_000_000
+        dto.userData = UserItemDataDto(playbackPositionTicks: 48 * 600_000_000, played: false)
+        XCTAssertEqual(
+            TVDetailActions.focusIDs(playTarget: item(dto), hasMore: true, hasTrailer: true),
+            [TVDetailFocus.play, TVDetailFocus.restart, TVDetailFocus.trailer, TVDetailFocus.watched, TVDetailFocus.favorite, TVDetailFocus.more]
+        )
+        XCTAssertEqual(
+            TVDetailActions.focusIDs(playTarget: nil, hasTrailer: true),
+            [TVDetailFocus.trailer, TVDetailFocus.watched, TVDetailFocus.favorite]
+        )
+        XCTAssertFalse(TVDetailActions.focusIDs(playTarget: item(dto)).contains(TVDetailFocus.trailer))
+    }
+
+    /// A show page's trailers follow the episode Play starts, as Watched and
+    /// More Actions do, read from the season's list, which carries its
+    /// trailer fields; with nothing to play, the page's own item.
+    func test_trailerSubject_isTheEpisodePlayStarts() {
+        let show = item(BaseItemDto(id: "show", name: "House of the Dragon", type: .series))
+        let resolved = item(BaseItemDto(id: "e4", name: "Tumbleton", type: .episode))
+        var listed = BaseItemDto(id: "e4", name: "Tumbleton", type: .episode)
+        listed.remoteTrailers = [MediaUrl(url: "https://www.youtube.com/watch?v=yvHIhb5sLCQ", name: "Trailer")]
+        let fromList = item(listed)
+        XCTAssertEqual(
+            TVShowDetailView.trailerSubject(playTarget: resolved, loadedEpisodes: [fromList], page: show).dto.remoteTrailers?.count, 1,
+            "The list's copy, with its trailer")
+        XCTAssertEqual(TVShowDetailView.trailerSubject(playTarget: resolved, loadedEpisodes: [], page: show).id, "e4")
+        XCTAssertEqual(TVShowDetailView.trailerSubject(playTarget: nil, loadedEpisodes: [fromList], page: show).id, "show")
+    }
+
     func test_playTitle_playedWithoutPosition_saysPlay() {
         var dto = BaseItemDto(id: "m", name: "Arrival", type: .movie)
         dto.userData = UserItemDataDto(playbackPositionTicks: 0, played: true)

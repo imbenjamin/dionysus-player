@@ -822,6 +822,38 @@ final class JellyfinAPIClientTests: XCTestCase {
         XCTAssertEqual(result.searchHints, [hint])
     }
 
+    // MARK: Trailers (#34)
+
+    func test_localTrailers_requestsTheItemsTrailerFiles() async throws {
+        let client = makeClient()
+        var capturedPath: String?
+        var capturedQuery: [String: String] = [:]
+        MockURLProtocol.requestHandler = { request in
+            capturedPath = request.url?.path
+            capturedQuery = request.queryDictionary
+            return try MockURLProtocol.encodedJSONResponse(for: request, value: [
+                BaseItemDto(id: "t1", name: "Trailer 1", type: .unknown),
+                BaseItemDto(id: "t2", name: "Trailer 2", type: .unknown)
+            ])
+        }
+        let trailers = try await client.localTrailers(userID: "u", itemID: "m")
+        XCTAssertEqual(capturedPath, "/Items/m/LocalTrailers")
+        XCTAssertEqual(capturedQuery["userId"], "u")
+        XCTAssertEqual(trailers.map(\.id), ["t1", "t2"])
+    }
+
+    /// A season's own trailers count only if the seasons list asks for them.
+    func test_seasons_askForTrailerFields() async throws {
+        let client = makeClient()
+        var capturedQuery: [String: String] = [:]
+        MockURLProtocol.requestHandler = { request in
+            capturedQuery = request.queryDictionary
+            return try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDtoQueryResult(items: [], totalRecordCount: 0))
+        }
+        _ = try await client.seasons(seriesID: "s", userID: "u")
+        XCTAssertEqual(capturedQuery["Fields"], "CanDelete,RecursiveItemCount,LocalTrailerCount,RemoteTrailers")
+    }
+
     func test_item_requestsDetailFieldsIncludingMediaSourcesAndPeople() async throws {
         let client = makeClient()
         var capturedQuery: [String: String] = [:]

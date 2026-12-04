@@ -191,6 +191,22 @@ final class AccessibilityAuditTests: UITestCase {
         try auditCurrentScreen()
     }
 
+    /// A page with a trailer card (#34), scrolled to it, and YouTube's
+    /// question.
+    func testTrailerCardHasNoAccessibilityIssues() throws {
+        launch()
+        HomeScreen(app: app).awaitLoaded()
+        XCUIDevice.shared.system.open(URL(string: "dionysus://item/\(UITestFixtureIdentity.youTubeTrailerMovieID)")!)
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        if springboard.buttons["Open"].waitForExistence(timeout: 2) { springboard.buttons["Open"].tap() }
+        let detail = AssetDetailScreen(app: app)
+        detail.tapTrailer()
+        detail.trailerCancelButton.awaitExistence("YouTube's question")
+        try auditCurrentScreen(underModal: true)
+        detail.trailerCancelButton.tap()
+        try auditCurrentScreen()
+    }
+
     /// The movie page's Cast & Crew and Details tabs, which the audit above
     /// (on About) never sees (TQ-19).
     func testMovieCastTabHasNoAccessibilityIssues() throws {
