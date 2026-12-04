@@ -13,6 +13,11 @@ final class PlayerViewModel {
     private(set) var currentTime: TimeInterval = 0
     private(set) var duration: TimeInterval = 0
     private(set) var item: MediaItem?
+    /// Set only when this session plays a trailer file (#34): its title, in
+    /// place of the item's, and the mark that nothing follows it.
+    let trailerTitle: String?
+    /// What the player and Now Playing call this session.
+    var displayTitle: String { trailerTitle ?? item?.railTitle ?? "" }
     /// The offline path's local-file logo, set only by `startOffline`.
     /// `item.logoImageURL` is structurally `nil` there — the synthetic
     /// `BaseItemDto` carries no `imageTags` — so `PlayerControlsOverlay.titleRow`
@@ -574,8 +579,10 @@ final class PlayerViewModel {
         versionPreferenceStore: MediaVersionPreferenceStore = MediaVersionPreferenceStore(),
         nightMode: NightModeController = .shared,
         playbackQueue: [MediaItem] = [],
-        linkOverrides: PlaybackLinkOverrides? = nil
+        linkOverrides: PlaybackLinkOverrides? = nil,
+        trailerTitle: String? = nil
     ) {
+        self.trailerTitle = trailerTitle
         self.client = client
         self.nightMode = nightMode
         self.spatialAudioStore = spatialAudioStore
@@ -671,7 +678,8 @@ final class PlayerViewModel {
         downloadStore: DownloadStore?,
         nightMode: NightModeController = .shared,
         playbackQueue: [MediaItem] = [],
-        linkOverrides: PlaybackLinkOverrides? = nil
+        linkOverrides: PlaybackLinkOverrides? = nil,
+        trailerTitle: String? = nil
     ) {
         self.init(
             client: client, userID: userID, itemID: itemID, engine: engine,
@@ -683,7 +691,8 @@ final class PlayerViewModel {
             spatialAudioStore: spatialAudioStore,
             nightMode: nightMode,
             playbackQueue: playbackQueue,
-            linkOverrides: linkOverrides
+            linkOverrides: linkOverrides,
+            trailerTitle: trailerTitle
         )
         self.downloadedItem = downloadedItem
         self.downloadStore = downloadStore
@@ -744,7 +753,8 @@ final class PlayerViewModel {
             // Title and subtitle land immediately so the lock screen has
             // something; artwork trails in via `loadNowPlayingArtwork(for:)`
             // rather than blocking this.
-            engine.setNowPlayingInfo(title: mediaItem.railTitle, subtitle: mediaItem.railSubtitle, artwork: nil)
+            let text = nowPlayingText(for: mediaItem)
+            engine.setNowPlayingInfo(title: text.title, subtitle: text.subtitle, artwork: nil)
             loadNowPlayingArtwork(for: mediaItem)
             loadNextUpItem(for: mediaItem, images: images)
             loadMediaSegments(for: mediaItem)
@@ -935,7 +945,8 @@ final class PlayerViewModel {
         // The same `logoImagePath` to file-URL resolution
         // `DownloadedAssetDetailView` uses; `nil` when this download has no logo.
         offlineLogoURL = downloadedItem.logoImagePath.map(DownloadFileStore.url(forRelativePath:))
-        engine.setNowPlayingInfo(title: mediaItem.railTitle, subtitle: mediaItem.railSubtitle, artwork: nil)
+        let text = nowPlayingText(for: mediaItem)
+        engine.setNowPlayingInfo(title: text.title, subtitle: text.subtitle, artwork: nil)
 
         activeMediaSourceID = downloadedItem.mediaSourceID
         mediaSegments = PlaybackSegment.merged(downloadedItem.segments.map(PlaybackSegment.init(downloaded:)))
@@ -1073,8 +1084,15 @@ final class PlayerViewModel {
         guard let artworkURL = item.primaryImageURL else { return }
         Task { [weak self] in
             guard let image = try? await RemoteImageLoader.shared.image(for: artworkURL) else { return }
-            self?.engine.setNowPlayingInfo(title: item.railTitle, subtitle: item.railSubtitle, artwork: image)
+            guard let self else { return }
+            let text = self.nowPlayingText(for: item)
+            self.engine.setNowPlayingInfo(title: text.title, subtitle: text.subtitle, artwork: image)
         }
+    }
+
+    /// Now Playing's lines; a trailer gets its own title and no year or runtime.
+    private func nowPlayingText(for item: MediaItem) -> (title: String, subtitle: String?) {
+        trailerTitle.map { ($0, nil) } ?? (item.railTitle, item.railSubtitle)
     }
 
     /// Resolves `nextEpisode` for the Up Next prompt, in the two modes that
@@ -1091,6 +1109,7 @@ final class PlayerViewModel {
     /// content or an episode DTO missing `seriesId`/`seasonId`; a failed fetch
     /// leaves `nextEpisode` `nil`.
     private func loadNextUpItem(for item: MediaItem, images: ImageURLBuilder) {
+        guard trailerTitle == nil else { return }
         if !playbackQueue.isEmpty {
             guard let index = playbackQueue.firstIndex(where: { $0.id == item.id }),
                   index + 1 < playbackQueue.count else { return }

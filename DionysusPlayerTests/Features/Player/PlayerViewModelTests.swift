@@ -43,7 +43,8 @@ final class PlayerViewModelTests: XCTestCase {
         spatialAudioStore: SpatialAudioStore? = nil,
         versionPreferenceStore: MediaVersionPreferenceStore? = nil,
         playbackQueue: [MediaItem] = [],
-        linkOverrides: PlaybackLinkOverrides? = nil
+        linkOverrides: PlaybackLinkOverrides? = nil,
+        trailerTitle: String? = nil
     ) -> (PlayerViewModel, FakePlaybackEngine) {
         let client = JellyfinAPIClient(baseURL: baseURL, accessToken: "tok", session: MockURLProtocol.makeSession())
         let viewModel = PlayerViewModel(
@@ -57,7 +58,8 @@ final class PlayerViewModelTests: XCTestCase {
             versionPreferenceStore: versionPreferenceStore ?? MediaVersionPreferenceStore(defaults: defaults),
             nightMode: .isolated(),
             playbackQueue: playbackQueue,
-            linkOverrides: linkOverrides
+            linkOverrides: linkOverrides,
+            trailerTitle: trailerTitle
         )
         return (viewModel, engine)
     }
@@ -991,6 +993,43 @@ final class PlayerViewModelTests: XCTestCase {
         XCTAssertEqual(call?.title, "Arrival")
         XCTAssertEqual(call?.subtitle, "2016 \u{00B7} 1h 56m")
         XCTAssertNil(call?.artwork)
+    }
+
+    // MARK: Trailers (#34)
+
+    func test_trailer_titlesThePlayerAndNowPlaying() async {
+        let (viewModel, engine) = makeViewModel(itemID: "trailer-1", trailerTitle: "Trailer - A Grand Day Out")
+        stubStart(itemID: "trailer-1", itemDto: BaseItemDto(id: "trailer-1", name: "A Grand Day Out", type: .unknown, productionYear: 1990))
+
+        await viewModel.start()
+
+        XCTAssertEqual(viewModel.displayTitle, "Trailer - A Grand Day Out")
+        XCTAssertEqual(engine.nowPlayingInfoCalls.first?.title, "Trailer - A Grand Day Out")
+        XCTAssertNil(engine.nowPlayingInfoCalls.first?.subtitle)
+    }
+
+    /// A trailer is never followed by anything, queue or not.
+    func test_trailer_offersNoNextItem() async {
+        let queue = [
+            makeMediaItem(id: "trailer-1", name: "Trailer", kind: .unknown),
+            makeMediaItem(id: "item-2", name: "Cars", kind: .movie),
+        ]
+        let (viewModel, _) = makeViewModel(itemID: "trailer-1", playbackQueue: queue, trailerTitle: "Trailer - Toy Story")
+        stubStart(itemID: "trailer-1", itemDto: BaseItemDto(id: "trailer-1", name: "Trailer", type: .unknown), mediaSources: [MediaSourceInfo(id: "src-1", container: "mp4")])
+
+        await viewModel.start()
+
+        XCTAssertNil(viewModel.nextEpisode)
+    }
+
+    func test_displayTitle_withoutATrailerIsTheItemsRailTitle() async {
+        let (viewModel, _) = makeViewModel()
+        stubStart(itemDto: BaseItemDto(id: "item-1", name: "Arrival", type: .movie))
+
+        await viewModel.start()
+
+        XCTAssertEqual(viewModel.displayTitle, viewModel.item?.railTitle)
+        XCTAssertEqual(viewModel.displayTitle, "Arrival")
     }
 
     /// `isExternal == true` subtitle streams (Jellyfin sidecar files) should

@@ -25,6 +25,18 @@ final class TVSeasonEpisodesModelTests: XCTestCase {
         return try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDtoQueryResult(items: items, totalRecordCount: items.count))
     }
 
+    /// The list carries each episode's trailers (#34), which Trailer's menu
+    /// reads for the episode Play starts.
+    func test_load_asksForTrailerFields() async throws {
+        MockURLProtocol.requestHandler = { request in try Self.episodesResponse(request, ["e1"]) }
+        await makeModel().load(seasonID: "s1")
+        let fields = MockURLProtocol.lastRequest?.url
+            .flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) }?
+            .queryItems?.first { $0.name == "Fields" }?.value ?? ""
+        let names = fields.split(separator: ",")
+        XCTAssertTrue(names.contains("LocalTrailerCount") && names.contains("RemoteTrailers"), fields)
+    }
+
     /// Watched and Favorite on a show's page act on the chosen episode, which
     /// only this model holds (Benjamin, 2026-10-25).
     func test_applyStatus_marksThatEpisodeAlone() async throws {

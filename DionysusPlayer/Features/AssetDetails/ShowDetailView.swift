@@ -152,6 +152,14 @@ struct ShowDetailView: View {
                             DetailTabsView(item: item, linkedTab: linkedTab)
                                 .detailTabsPanel()
                                 .id(DeepLinkPageAnchor.tabs)
+
+                            // The show's, the picked season's and an episode's
+                            // trailers, in that order (#34).
+                            let trailers = viewModel.trailerChoices(selectedSeasonID: selectedSeasonID)
+                            if !trailers.isEmpty {
+                                TrailerSection(choices: trailers, viewModel: viewModel) { playbackRequest = $0 }
+                                    .padding(.top, 8)
+                            }
                         }
                         .padding(.horizontal)
                         // Caps metadata, Play/Download and tabs to a readable
@@ -365,7 +373,8 @@ struct ShowDetailView: View {
                         versionChoice, request: PlaybackRequest(itemID: itemID, previousVersionLabel: previousVersionLabel)
                     )
                 },
-                linkOverrides: request.linkOverrides
+                linkOverrides: request.linkOverrides,
+                trailerTitle: request.trailerTitle
             )
         }
     }

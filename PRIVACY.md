@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**Last updated: November 26, 2026**
+**Last updated: December 4, 2026**
 
 Dionysus Player is a client for [Jellyfin](https://jellyfin.org) media
 servers. It has no backend of its own: everything the app does happens
@@ -65,8 +65,8 @@ storage, and is never sent anywhere except where noted:
 
 ### Data sent to your Jellyfin server
 
-The app communicates with the Jellyfin server you configure — and only
-that server — to sign in, browse and search your library, request and
+The app communicates with the Jellyfin server you configure — and, apart
+from trailers (below), only that server — to sign in, browse and search your library, request and
 report on playback, and download media for offline viewing. This includes
 your credentials (to authenticate), the device identifier above (standard
 client identification), and playback progress (so "continue watching" and
@@ -96,6 +96,17 @@ page shows, and one your server's administrator controls), and for the
 server's login-screen branding (its disclaimer text and background image, if
 it has them). These come from your server and are only displayed; nothing is
 sent in return, and none of it is stored.
+
+### Trailers
+
+When your server lists a YouTube trailer for a title, the title's page
+shows a still from that video, which the app loads from YouTube's image
+server (`i.ytimg.com`) as the page appears. Like any web request, this
+tells Google your IP address and which video's still was asked for; it
+carries nothing else about you, your account or your server. Choosing the
+trailer asks first, then opens it in the YouTube app or your browser,
+where YouTube's own privacy policy applies. A trailer stored on your
+server plays from your server, and involves nothing else.
 
 ## What We Don't Collect
 

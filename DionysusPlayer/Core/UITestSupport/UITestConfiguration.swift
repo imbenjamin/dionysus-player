@@ -222,6 +222,12 @@ enum UITestScenario: String {
     /// remembered account on the Apple TV can recover with a new code.
     case revokedSessions
 
+    /// `.standard`, but the show has trailers at three levels (#34): a
+    /// YouTube link on the series, a trailer file on Season 1 and a YouTube
+    /// link on S1:E2, the episode Play starts. iOS's show page lists the
+    /// first two; the Apple TV's Trailer menu all three, broadest first.
+    case showTrailers
+
     /// `.standard`, but `/Views` answers 500 for five seconds after it is
     /// first asked, as a server still starting up does: whatever loads the
     /// libraries at launch fails, and a later retry succeeds.
@@ -421,6 +427,11 @@ enum UITestConfiguration {
     /// The tvOS player's accessible transport, which otherwise needs
     /// VoiceOver or Switch Control running; XCUITest can run neither.
     static var forcesAccessibleTransport: Bool { flag("UITestAccessibleTransport") }
+
+    /// Trailers (#34): what `TrailerLauncher` reports under the harness, where
+    /// nothing is really opened. Both default to NO.
+    static var youTubeInstalled: Bool { flag("UITestYouTubeInstalled") }
+    static var appStoreLinkOpens: Bool { flag("UITestAppStoreLinkOpens") }
 
     /// Stand in `SystemCaptionStyle.uiTestStyle` for the Simulator's caption
     /// settings, which a test can't change.

@@ -447,6 +447,47 @@ arbitrary. The rule is `MediaVersionChoice`, the pure part, and
   episode. A download isn't a resume, so neither saves a playback preference.
   A collection's bulk download doesn't exist yet (#468).
 
+### Trailers (#34)
+
+**A trailer file on the server plays in the app; a YouTube trailer opens in
+YouTube, never in the app**, after saying so ("This trailer opens in
+YouTube."): embedding YouTube's player, or extracting its streams, is against
+its terms. Design: `docs/superpowers/specs/2026-12-03-trailers-design.md`.
+
+- **Every level's trailer is offered, broadest first**
+  (`AssetDetailViewModel.trailerChoices`): the show's, then the season's,
+  then an episode's (Benjamin, 2026-12-04); a movie is itself. On one item
+  a file (`LocalTrailerCount`) beats a link (`RemoteTrailers`)
+  (`TrailerChoice.resolve`). Only a
+  valid 11-character YouTube id counts as a link. Seasons ask for both
+  fields (`JellyfinAPIClient`'s season `Fields`). Jellyfin can hold a trailer
+  at every level (checked against its `BaseItem`), though shows usually have
+  one only at the top. A file is fetched only when chosen
+  (`/Items/{id}/LocalTrailers`); a stale count says "Couldn't Play Trailer".
+- **iOS shows a compact card below the tabs** (`TrailerCard`), not a button
+  in the play row, which Resume, Restart and Download already crowd
+  (Benjamin, 2026-12-04); several make a horizontal rail ("Trailers"), each
+  card led by whose it is, as the Apple TV's menu names it, then the link's
+  own name (`TrailerChoice.linkName`), and identified by its owner
+  (`A11yID.AssetDetail.trailerButton(_:)`). A YouTube trailer's still is YouTube's own
+  (`i.ytimg.com/vi/<id>/hqdefault.jpg`, the one size every video has),
+  loaded as the page appears, which `PRIVACY.md`'s "Trailers" covers.
+  **The Apple TV shows a film icon after Play and Restart**
+  (`TVTrailerButton`), a system `Menu` naming each when there are several,
+  as More Actions' Delete does (XCUITest reports no focus on it: journeys
+  press through it, as More's do). On a show's page it follows the episode
+  Play starts, read from the season's list, which asks for both trailer
+  fields (`TVShowDetailView.trailerSubject`; the resolved episode lacks
+  them). It asks with `TVConfirmation` pages: "Watch Trailer", or "Get
+  YouTube" when the YouTube app isn't installed, offering the App
+  Store when that link opens (`TrailerLauncher`, `LSApplicationQueriesSchemes`
+  lists `youtube`). iOS opens the web link, which the YouTube app takes if
+  it's installed.
+- **A trailer session is a `PlaybackRequest` with `trailerTitle`**: the
+  player is titled "Trailer - {title}" ("Trailer - The Last of Us S3" for a
+  season), Now Playing shows it, and it offers no next episode. It starts
+  from the beginning and doesn't touch the title's own resume point.
+
 ### Deleting a season
 
 **A season with no folder of its own can't be deleted as a unit, by anyone.**

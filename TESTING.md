@@ -289,6 +289,13 @@ Keychain as it's made.
   (twice the size, yellow, a window) in for the Simulator's caption settings,
   which a test can't change; the Subtitle Style journeys compare the
   cue's height with System and Dionysus.
+- Trailers (#34) never leave the app under the harness: `TrailerLauncher`
+  records the URL it was asked to open in a one-point probe
+  (`A11yID.UITest.openedURL`, its value), which `TrailerJourneyTests` read on
+  both platforms. `-UITestYouTubeInstalled` and `-UITestAppStoreLinkOpens`
+  stand in for `canOpenURL` (the Apple TV's "Get YouTube" branch). The
+  stub's movie 11 has a trailer file (`trailer-01`) and a link, movie 12 a
+  YouTube link only.
 - The hero's timer, the 3D tilt and the welcome (`-onboarding.welcomeCompleted
   YES`) are switched off through the app's own `@AppStorage` keys straight from
   the launch arguments. `UITestCase.launch` and `TVUITestCase.launch` skip the
@@ -367,6 +374,7 @@ JSON, so a DTO change is a compile error rather than silent rot.
 | `serverError` | Browse endpoints 500; sign-in still works |
 | `unauthorized` | Browse endpoints 401 once per path, then succeed (silent re-auth) |
 | `revokedSessions` | Password sign-in and a Quick Connect token's `/Users/Me` answer 401; Quick Connect still signs in |
+| `showTrailers` | The show has a YouTube trailer, Season 1 a trailer file and S1:E2 (where Play lands) a YouTube trailer (#34): iOS's show page lists the show's and the season's in its rail, the Apple TV all three in Trailer's menu, broadest first |
 | `offline` | Every request fails as unreachable |
 | `noDeletePermission` | `CanDelete: false` everywhere, `DELETE` refused |
 | `folderlessSeasons` | Made-up seasons, so Delete Season goes episode by episode |

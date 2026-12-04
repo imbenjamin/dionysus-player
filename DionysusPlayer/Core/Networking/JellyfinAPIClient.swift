@@ -414,7 +414,7 @@ actor JellyfinAPIClient {
     func seasons(seriesID: String, userID: String) async throws -> BaseItemDtoQueryResult {
         try await get("/Shows/\(seriesID)/Seasons", query: [
             .init(name: "userId", value: userID),
-            .init(name: "Fields", value: "CanDelete,RecursiveItemCount")
+            .init(name: "Fields", value: "CanDelete,RecursiveItemCount,LocalTrailerCount,RemoteTrailers")
         ])
     }
 
@@ -717,6 +717,11 @@ actor JellyfinAPIClient {
     func mediaSegments(itemID: String) async throws -> [MediaSegmentDto] {
         let result: MediaSegmentDtoQueryResult = try await get("/MediaSegments/\(itemID)")
         return result.items
+    }
+
+    /// The item's trailer files (#34), each playable like any item.
+    func localTrailers(userID: String, itemID: String) async throws -> [BaseItemDto] {
+        try await get("/Items/\(itemID)/LocalTrailers", query: [.init(name: "userId", value: userID)])
     }
 
     // MARK: - Playback

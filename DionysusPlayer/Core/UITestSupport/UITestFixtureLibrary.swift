@@ -101,8 +101,27 @@ enum UITestFixtureLibrary {
             item.mediaSources = mediaSources(for: item, scenario: UITestConfiguration.scenario)
             item.people = cast(seed: index)
             item.chapters = chapters(runtimeMinutes: 92 + index * 3)
+            switch item.id {
+            case UITestFixtureIdentity.trailerFileMovieID:
+                item.localTrailerCount = 1
+                item.remoteTrailers = [MediaUrl(url: UITestFixtureIdentity.youTubeTrailerURL, name: "Official Trailer")]
+            case UITestFixtureIdentity.youTubeTrailerMovieID:
+                item.remoteTrailers = [MediaUrl(url: UITestFixtureIdentity.youTubeTrailerURL, name: "Official Trailer")]
+            default:
+                break
+            }
             return item
         }
+    }()
+
+    /// The trailer-file movie's trailer: an extra, typed as Jellyfin types
+    /// one (`Unknown` here), never listed in a library.
+    static let trailerFile: BaseItemDto = {
+        let movie = movies.first { $0.id == UITestFixtureIdentity.trailerFileMovieID }!
+        var item = base(id: UITestFixtureIdentity.trailerFileID, name: movie.name, type: .unknown)
+        item.runTimeTicks = ticks(minutes: 2)
+        item.mediaSources = mediaSources(for: item, scenario: UITestConfiguration.scenario)
+        return item
     }()
 
     // MARK: - Series, seasons, episodes
@@ -118,6 +137,9 @@ enum UITestFixtureLibrary {
         item.studios = [NameGuidPair(name: "Northlight Studios", id: studioID("Northlight Studios"))]
         item.childCount = 2
         item.userData = UserItemDataDto(playbackPositionTicks: 0, playedPercentage: 0, played: false, isFavorite: false)
+        if UITestConfiguration.scenario == .showTrailers {
+            item.remoteTrailers = [MediaUrl(url: UITestFixtureIdentity.youTubeTrailerURL, name: "Official Trailer")]
+        }
         return item
     }()
 
@@ -129,6 +151,7 @@ enum UITestFixtureLibrary {
         item.childCount = 3
         item.recursiveItemCount = 3
         item.productionYear = 2019 + number
+        if UITestConfiguration.scenario == .showTrailers, number == 1 { item.localTrailerCount = 1 }
         item.userData = UserItemDataDto(playbackPositionTicks: 0, playedPercentage: 0, played: false, isFavorite: false)
         return item
     }
@@ -163,6 +186,10 @@ enum UITestFixtureLibrary {
                 isFavorite: false
             )
             item.mediaSources = mediaSources(for: item, scenario: UITestConfiguration.scenario)
+            // Play's episode under `.showTrailers` has a trailer of its own.
+            if UITestConfiguration.scenario == .showTrailers, seasonNumber == 1, number == 2 {
+                item.remoteTrailers = [MediaUrl(url: UITestFixtureIdentity.youTubeTrailerURL, name: "Episode Trailer")]
+            }
             item.chapters = chapters(runtimeMinutes: 48)
             return item
         }
@@ -247,7 +274,7 @@ enum UITestFixtureLibrary {
     /// Every addressable item by id, which `/Users/{id}/Items/{itemID}` resolves
     /// against.
     static let allItems: [String: BaseItemDto] = {
-        let everything = libraries + movies + [series] + seasons + episodes + [boxSet] + playlists
+        let everything = libraries + movies + [series] + seasons + episodes + [boxSet] + playlists + [trailerFile]
         return Dictionary(uniqueKeysWithValues: everything.map { ($0.id, $0) })
     }()
 

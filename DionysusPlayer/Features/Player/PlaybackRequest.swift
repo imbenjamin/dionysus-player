@@ -29,6 +29,9 @@ struct PlaybackRequest: Identifiable, Hashable {
     /// episode's ids differ). `nil` for everything a person starts, and after
     /// a title with only one version.
     var previousVersionLabel: String?
+    /// Set only for a trailer file (#34): the player's title ("Trailer -
+    /// A Grand Day Out"), and the mark that nothing follows it.
+    var trailerTitle: String?
     /// Include every field in the identity so a different action right after
     /// another (e.g. Restart tapped right after a Resume, picking a
     /// different version on a second Play, or tapping a *second* chapter
@@ -43,6 +46,7 @@ struct PlaybackRequest: Identifiable, Hashable {
         let start = startSeconds.map { String($0) } ?? ""
         let link = linkOverrides.map { String($0.hashValue) } ?? ""
         let previousVersion = previousVersionLabel ?? ""
-        return "\(itemID)-\(startFromBeginning)-\(mediaSourceID ?? "")-\(start)-\(link)-\(previousVersion)"
+        let trailer = trailerTitle ?? ""
+        return "\(itemID)-\(startFromBeginning)-\(mediaSourceID ?? "")-\(start)-\(link)-\(previousVersion)-\(trailer)"
     }
 }

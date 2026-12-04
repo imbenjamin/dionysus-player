@@ -158,6 +158,8 @@ If you are unsure, please use the App Store distribution, or the Stable Releases
   1080p, a Director's Cut) asks which to play, marking the one you played
   last, and which to download. Resuming plays the version you were watching
   without asking; the next episode carries your choice on by itself.
+- **Trailers** — a trailer stored on the server plays in the app; a YouTube
+  trailer opens in YouTube. Shows fall back from episode to season to show.
 - **Downloads** — see below; this is the differentiator.
 - **Spatial Audio** — TrueHD Atmos and DTS:X with their height channels;
   see below.

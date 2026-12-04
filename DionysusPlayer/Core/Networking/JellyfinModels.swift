@@ -206,6 +206,13 @@ struct BaseItemDto: Codable, Identifiable, Equatable {
     var parentThumbItemId: String?
     var parentThumbImageTag: String?
 
+    /// Trailer links from metadata; YouTube in practice (TMDB keeps only
+    /// YouTube trailers and teasers). Lists send it only via `Fields=RemoteTrailers`.
+    var remoteTrailers: [MediaUrl]?
+    /// How many trailer files the server holds for this item (`/LocalTrailers`
+    /// lists them). Lists send it only via `Fields=LocalTrailerCount`.
+    var localTrailerCount: Int?
+
     var userData: UserItemDataDto?
 
     /// Populated via `Fields=MediaSources`; drives the detail page's technical
@@ -232,6 +239,12 @@ struct BaseItemDto: Codable, Identifiable, Equatable {
     /// those. Reliable for leaf `Audio` items and for playlists, whose
     /// `MediaType` reflects their content.
     var mediaType: String?
+}
+
+/// One `RemoteTrailers` entry.
+struct MediaUrl: Codable, Equatable, Hashable {
+    var url: String?
+    var name: String?
 }
 
 /// The `CollectionType` values `/Users/{id}/Views` reports, as constants rather

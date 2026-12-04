@@ -610,7 +610,7 @@ final class UITestStubURLProtocol: URLProtocol, @unchecked Sendable {
              .slowLogoImage, .slowSubtitleFonts, .showWithoutEpisodes, .customHTTPPort,
              .quickConnectDisabled, .quickConnectExpiring, .quickConnectPending, .hiddenUsers, .slowScan,
              .slowVideoDownload, .slowPlaybackInfo, .slowBoxSet, .emptyBoxSet, .slowItems, .manyLibraries, .manyUsers,
-             .slowPublicUsers, .slowSignIn, .revokedSessions:
+             .slowPublicUsers, .slowSignIn, .revokedSessions, .showTrailers:
             return nil
         case .largeCast, .noBackdrop, .missingTileArtwork, .manyGenres, .failingLibrary, .failingHome, .thinDynamicRails, .skipIntro, .earlyCredits,
              .audioOffsetUnavailable, .transcode, .rebuffering, .slowSeek, .introBeforeResume,
@@ -868,6 +868,9 @@ final class UITestStubURLProtocol: URLProtocol, @unchecked Sendable {
 
         case path.contains("/Videos/"):
             return syntheticMP4(durationSeconds: runtimeSeconds(forVideoPath: path))
+
+        case path.hasSuffix("/LocalTrailers"):
+            return try encode(localTrailers(forPath: path))
 
         case path.hasSuffix("/PlaybackInfo"):
             return try encode(playbackInfo(
@@ -1164,6 +1167,13 @@ final class UITestStubURLProtocol: URLProtocol, @unchecked Sendable {
             playSessionId: "uitest-play-session",
             errorCode: nil
         )
+    }
+
+    /// `/Items/{id}/LocalTrailers`: the trailer file for its movie and for
+    /// Season 1 (whose count says it has one under `.showTrailers`), else none.
+    static func localTrailers(forPath path: String) -> [BaseItemDto] {
+        let owners = [UITestFixtureIdentity.trailerFileMovieID, "season-1"]
+        return owners.contains { path.hasSuffix("/Items/\($0)/LocalTrailers") } ? [UITestFixtureLibrary.trailerFile] : []
     }
 
     private static func encode(_ value: some Encodable) throws -> Data {

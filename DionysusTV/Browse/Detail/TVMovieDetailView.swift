@@ -20,8 +20,10 @@ struct TVMovieDetailView: View {
     /// Bumped by Menu below the header: the page scrolls back to its top.
     @State private var topRequest = 0
 
+    private var trailers: [TrailerChoice] { viewModel.trailerChoices(selectedSeasonID: nil) }
+
     private var focusIDs: [String] {
-        TVDetailActions.focusIDs(playTarget: item, hasMore: true)
+        TVDetailActions.focusIDs(playTarget: item, hasMore: true, hasTrailer: !trailers.isEmpty)
             + (item.hasDescription ? [TVDetailFocus.overview] : [])
             + item.cast.map { "cast.\($0.id)" }
             + viewModel.similar.map { "similar.\($0.id)" }
@@ -108,7 +110,8 @@ struct TVMovieDetailView: View {
                     }
                     TVDetailActions(
                         viewModel: viewModel, playTarget: item, statusTarget: item, isShow: false,
-                        moreTargets: AssetActionTargets(viewModel: viewModel, selectedSeasonID: nil), focus: $focus, play: play
+                        moreTargets: AssetActionTargets(viewModel: viewModel, selectedSeasonID: nil), trailers: trailers,
+                        focus: $focus, play: play
                     )
                         .padding(.top, 16)
                 }
