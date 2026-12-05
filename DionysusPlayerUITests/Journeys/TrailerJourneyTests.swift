@@ -71,7 +71,10 @@ final class TrailerJourneyTests: UITestCase {
         XCTAssertTrue(show.label.contains(UITestFixtureIdentity.seriesName), "the show's card names it: \(show.label)")
 
         for _ in 0..<5 where !show.isHittable && detail.synopsis.exists { detail.synopsis.swipeUp() }
-        for _ in 0..<3 where !season.isHittable { show.swipeLeft() }
+        // Until the whole card is on screen: iOS 18 calls a card hittable while
+        // its centre, where tap() lands, is still past the edge (iPad, portrait).
+        let screen = app.windows.firstMatch.frame
+        for _ in 0..<3 where !season.isHittable || season.frame.maxX > screen.maxX { show.swipeLeft() }
         season.tap()
         let player = PlayerScreen(app: app)
         player.awaitControls()
