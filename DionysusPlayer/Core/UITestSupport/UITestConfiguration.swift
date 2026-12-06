@@ -408,6 +408,13 @@ enum UITestConfiguration {
         isActive ? UserDefaults.standard.string(forKey: "UITestEarlyCreditsItem") : nil
     }
 
+    /// An item the stub marks watched as the app goes to the background, as
+    /// another device would while the app is away (#528,
+    /// `ForegroundRefreshBroadcaster`). Nil unless asked.
+    static var watchedWhileAwayItemID: String? {
+        isActive ? UserDefaults.standard.string(forKey: "UITestWatchedWhileAway") : nil
+    }
+
     /// Seconds after a player first opens at which the harness stands in for
     /// a schedule boundary, switching Night Mode the other way as the
     /// schedule would (`UITestHarness.scheduleNightModeSwitchIfAsked`): a

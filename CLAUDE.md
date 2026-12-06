@@ -395,6 +395,17 @@ exposes a `LoadState`-style enum (`idle`/`loading`/`loaded`/`failed`). **View
 models take an already-resolved `client` and `userID`** (see
 `HomeViewModel.init`), never `AppState`.
 
+**Every return from the background refreshes the pages in place** (#528;
+Benjamin, 2026-12-06: any time away, both apps), since progress made on
+another device is otherwise stale. Each app's scene-phase handler bumps
+`ForegroundRefreshBroadcaster`'s token on `.active` after `.background`,
+never while a player is up. iOS: Home's root (`softRefresh`), every mounted
+detail page (`refreshItem(pollSchedule: [0])`, one fetch: the commit poll's
+seven were for a write of ours) and every loaded library grid
+(`load(keepingContent:)`, no spinner, kept on failure, dropped if the sort
+changed meanwhile). Apple TV: the page on show, with the call it
+makes on coming back on show (a detail page's with one fetch). A new page that shows user data listens too.
+
 What Home's rails select is a placeholder per the view models' doc comments;
 don't over-invest in curation without checking whether it's being redesigned.
 The Recently Added rails ask `/Items/Latest` of the first Movies and TV Shows

@@ -1157,7 +1157,10 @@ final class AssetDetailViewModel {
     ///
     /// Polls `userDataCommitPollSchedule` until the returned userData differs
     /// from what we had, meaning the server caught up, or attempts run out.
-    func refreshItem() async {
+    /// - Parameter pollSchedule: the waits between fetches, the commit poll's
+    ///   by default. A return from the background (#528) passes `[0]`: there
+    ///   is no write of ours to wait for, and seven fetches a page added up.
+    func refreshItem(pollSchedule: [Double]? = nil) async {
         // `displayedItemID`, not `itemID`: identical except on a Season load,
         // where `item` was swapped to the Show's DTO and re-fetching `itemID`
         // would overwrite it with the tapped Season's.
@@ -1181,7 +1184,7 @@ final class AssetDetailViewModel {
         async let showPlaybackEpisodeUpdate: Void = refreshShowPlaybackEpisodeIfNeeded(isShowContent: isShowContent, images: images)
         async let nextEpisodeAdvance: Void = advanceToNextEpisodeIfCompleted(playedEpisodeID: playedEpisodeID)
 
-        for delay in Self.userDataCommitPollSchedule {
+        for delay in pollSchedule ?? Self.userDataCommitPollSchedule {
             try? await Task.sleep(for: .seconds(delay))
             // As in `refetchFavoriteWatchedTarget`, relying on
             // `cancelBackgroundWork()`.

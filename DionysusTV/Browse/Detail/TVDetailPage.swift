@@ -38,6 +38,10 @@ struct TVDetailPage: View {
         .onChange(of: isOnShow) { _, onShow in
             if onShow, viewModel.loadState == .loaded { Task { await viewModel.refreshItem() } }
         }
+        // And on the app's return from the background (#528).
+        .onChange(of: ForegroundRefreshBroadcaster.shared.token) {
+            if isOnShow, viewModel.loadState == .loaded { Task { await viewModel.refreshItem(pollSchedule: [0]) } }
+        }
     }
 
     @ViewBuilder

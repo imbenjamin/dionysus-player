@@ -39,6 +39,10 @@ struct DionysusPlayerApp: App {
     @State private var appState: AppState
     @AppStorage(themePreferenceStorageKey) private var themePreference: ThemePreference = .system
     @Environment(\.scenePhase) private var scenePhase
+    /// Set on `.background`, so `.active` can tell a return from the
+    /// background (pages refresh, `ForegroundRefreshBroadcaster`) from a
+    /// moment in `.inactive` (Control Center, a notification).
+    @State private var wasInBackground = false
 
     /// `AppState` is built here rather than as a property default purely for
     /// ordering: `AppState.init` constructs a `ServerSessionStore`, which
@@ -84,6 +88,11 @@ struct DionysusPlayerApp: App {
                     // and DOWNLOADS.md.
                     if newPhase != .active {
                         appState.downloadManager.releaseQueueForBackgroundExecution()
+                    }
+                    if newPhase == .background { wasInBackground = true }
+                    if newPhase == .active, wasInBackground {
+                        wasInBackground = false
+                        if !PlayerCloseRequest.shared.isPlayerUp { ForegroundRefreshBroadcaster.shared.record() }
                     }
                     // Cheap unauthenticated reachability probe on every
                     // foreground transition (covers both "resume" and

@@ -60,6 +60,13 @@ struct AssetDetailView: View {
                       shown != DeletedItemBroadcaster.shared.lastDeletedItemID else { return }
                 viewModel.track(Task { await viewModel.refreshItem() })
             }
+            // Back from the background, progress may have been made on another
+            // device (#528). Every mounted page refreshes, the ones beneath this
+            // too: it's a request each, and iOS doesn't say which is on show.
+            .onChange(of: ForegroundRefreshBroadcaster.shared.token) {
+                guard viewModel.loadState == .loaded else { return }
+                viewModel.track(Task { await viewModel.refreshItem(pollSchedule: [0]) })
+            }
     }
 
     /// Keyed on whether `viewModel.item` exists at all, not on `loadState`: a
