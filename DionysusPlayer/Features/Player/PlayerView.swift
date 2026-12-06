@@ -293,7 +293,8 @@ struct PlayerView: View {
                     onCancel: { viewModel.dismissNextUp() },
                     imageFileURL: viewModel.nextEpisodeImageFileURL,
                     onDeleteAndPlayNext: viewModel.offersDeleteAndPlayNext
-                        ? { Task { await advanceToNextItem(deletingFinished: true) } } : nil
+                        ? { Task { await advanceToNextItem(deletingFinished: true) } } : nil,
+                    chromeTop: bottomChromeTop
                 )
 
                 // The same bottom-trailing slot and always-mounted treatment as
@@ -322,7 +323,8 @@ struct PlayerView: View {
                     // buffer through.
                     onDismiss: { segment in
                         viewModel.dismissSkipSegment(segment)
-                    }
+                    },
+                    chromeTop: bottomChromeTop
                 )
 
                 // The schedule switching Night Mode mid-play (`NightModeNotice`):

@@ -324,8 +324,8 @@ final class PlayerJourneyTests: UITestCase {
     /// Opens S1:E1 from Continue Watching under `.earlyCredits`: it resumes
     /// at 12:00, inside credits that start at 0:05, so Next Up shows at once
     /// and counts down 10 s.
-    private func openEpisodeOneInItsCredits() -> PlayerScreen {
-        launch(scenario: "earlyCredits")
+    private func openEpisodeOneInItsCredits(extraArguments: [String] = []) -> PlayerScreen {
+        launch(scenario: "earlyCredits", extraArguments: extraArguments)
         let home = HomeScreen(app: app)
         home.awaitLoaded()
         home.openItem(UITestFixtureIdentity.episodeID(season: 1, episode: 1))
@@ -352,6 +352,21 @@ final class PlayerJourneyTests: UITestCase {
             poll(timeout: 15) { (self.position(player) ?? 999) < 20 && player.closeButton.exists },
             "S1:E2 plays from its start, in a player again"
         )
+    }
+
+    /// #494: at the largest accessibility text size the card sat over the
+    /// scrubber's time labels; it now ends above the whole bottom chrome.
+    func testNextUpCardClearsTheScrubberAtAccessibilitySizes() {
+        let player = openEpisodeOneInItsCredits(extraArguments: [
+            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"
+        ])
+        player.nextUpCard.awaitExistence("the Next Up card, in the credits")
+        let cardBottom = player.nextUpCard.frame.maxY
+        for (element, name) in [
+            (player.elapsedLabel, "elapsed time"), (player.remainingLabel, "remaining time"), (player.scrubber, "scrubber")
+        ] {
+            XCTAssertLessThanOrEqual(cardBottom, element.frame.minY, "The card ends above the \(name)")
+        }
     }
 
     /// Cancel hides the card, and the countdown it showed no longer advances.
