@@ -46,7 +46,8 @@ enum TVPlayerPresenter {
         let viewModel = PlayerViewModel(
             client: client, userID: userID, itemID: request.itemID, engine: engine,
             startFromBeginning: request.startFromBeginning, mediaSourceID: request.mediaSourceID,
-            playbackQueue: queue, linkOverrides: request.linkOverrides
+            playbackQueue: queue, linkOverrides: request.linkOverrides,
+            trailerTitle: request.trailerTitle
         )
         let host = TVPlayerHostController(viewModel: viewModel)
         host.onClose = onClose

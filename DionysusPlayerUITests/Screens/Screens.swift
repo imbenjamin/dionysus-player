@@ -600,6 +600,29 @@ struct AssetDetailScreen: Screen {
     }
     /// Only present for a part-watched item, alongside Resume.
     var restartButton: XCUIElement { app.buttons[A11yID.AssetDetail.restartButton] }
+    /// The trailer cards below the tabs (#34), broadest first; none without a
+    /// trailer. `trailerCard` is the first.
+    var trailerCards: XCUIElementQuery {
+        app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", A11yID.AssetDetail.trailerButtonPrefix))
+    }
+    var trailerCard: XCUIElement { trailerCards.firstMatch }
+    func trailerCard(ownerID: String) -> XCUIElement { app.buttons[A11yID.AssetDetail.trailerButton(ownerID)] }
+    /// The alert's buttons, scoped to it: the system lists its Cancel twice.
+    var trailerOpenYouTubeButton: XCUIElement { app.alerts.buttons[A11yID.AssetDetail.trailerOpenYouTubeButton].firstMatch }
+    var trailerCancelButton: XCUIElement { app.alerts.buttons[A11yID.AssetDetail.trailerCancelButton].firstMatch }
+    /// What `TrailerLauncher.open` was last asked for, under the harness.
+    var openedURL: String {
+        app.descendants(matching: .any)[A11yID.UITest.openedURL].value as? String ?? ""
+    }
+
+    /// Scrolls the trailer card on screen and taps it. The swipe is on the
+    /// synopsis, as `openTab` does (never `app.swipeUp()`).
+    func tapTrailer(file: StaticString = #filePath, line: UInt = #line) {
+        awaitLoaded(file: file, line: line)
+        trailerCard.awaitExistence("the trailer card", file: file, line: line)
+        for _ in 0..<5 where !trailerCard.isHittable && synopsis.exists { synopsis.swipeUp() }
+        trailerCard.tap()
+    }
     var favoriteButton: XCUIElement { app.buttons[A11yID.AssetDetail.favoriteButton] }
     var watchedButton: XCUIElement { app.buttons[A11yID.AssetDetail.watchedButton] }
     /// The About panel's synopsis text; see `A11yID.AssetDetail.synopsis`.
@@ -995,6 +1018,7 @@ struct PlayerScreen: Screen {
     /// button stands in: it exists only while the player is up, which is the
     /// same claim a root identifier would have made.
     var closeButton: XCUIElement { app.buttons[A11yID.Player.closeButton] }
+    var title: XCUIElement { app.descendants(matching: .any)[A11yID.Player.title] }
     var playPauseButton: XCUIElement { app.buttons[A11yID.Player.playPauseButton] }
     var skipForwardButton: XCUIElement { app.buttons[A11yID.Player.skipForwardButton] }
     var skipBackwardButton: XCUIElement { app.buttons[A11yID.Player.skipBackwardButton] }

@@ -206,6 +206,13 @@ struct BaseItemDto: Codable, Identifiable, Equatable {
     var parentThumbItemId: String?
     var parentThumbImageTag: String?
 
+    /// Trailer links from metadata; YouTube in practice (TMDB keeps only
+    /// YouTube trailers and teasers). Lists send it only via `Fields=RemoteTrailers`.
+    var remoteTrailers: [MediaUrl]?
+    /// How many trailer files the server holds for this item (`/LocalTrailers`
+    /// lists them). Lists send it only via `Fields=LocalTrailerCount`.
+    var localTrailerCount: Int?
+
     var userData: UserItemDataDto?
 
     /// Populated via `Fields=MediaSources`; drives the detail page's technical
@@ -234,6 +241,12 @@ struct BaseItemDto: Codable, Identifiable, Equatable {
     var mediaType: String?
 }
 
+/// One `RemoteTrailers` entry.
+struct MediaUrl: Codable, Equatable, Hashable {
+    var url: String?
+    var name: String?
+}
+
 /// The `CollectionType` values `/Users/{id}/Views` reports, as constants rather
 /// than string literals repeated at each call site.
 enum JellyfinCollectionType {
@@ -244,6 +257,9 @@ enum JellyfinCollectionType {
     // AUDIO SUPPRESSION: used only by `MediaItem.isAudioLibrary`, to hide a
     // Music library from Home. Delete once browsing one is supported.
     static let music = "music"
+    // LIVE TV SUPPRESSION: used only by `MediaItem.isLiveTVLibrary`, to hide a
+    // Live TV library. Delete once Live TV is supported.
+    static let liveTV = "livetv"
 }
 
 /// AUDIO SUPPRESSION: the single source of truth for content this app can't

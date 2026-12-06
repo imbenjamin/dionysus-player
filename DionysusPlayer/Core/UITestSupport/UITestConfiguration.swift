@@ -85,8 +85,10 @@ enum UITestScenario: String {
     /// fallback-text reveal without depending on real network timing.
     case slowLogoImage
 
-    /// `.standard`'s catalogue with the font-attachment route held open long
-    /// past any assertion's budget, every other endpoint answering as usual.
+    /// `.transcode`, with the font-attachment route held open long past any
+    /// assertion's budget, every other endpoint answering as usual. A
+    /// transcode because direct play never fetches fonts: the engine reads
+    /// them from the file itself (#511).
     ///
     /// Lets a test observe that an authored-ASS script is rendered while its
     /// faces are still downloading. The fonts deliberately do not gate the
@@ -219,6 +221,12 @@ enum UITestScenario: String {
     /// revoked device. Quick Connect itself still signs in, so a refused
     /// remembered account on the Apple TV can recover with a new code.
     case revokedSessions
+
+    /// `.standard`, but the show has trailers at three levels (#34): a
+    /// YouTube link on the series, a trailer file on Season 1 and a YouTube
+    /// link on S1:E2, the episode Play starts. iOS's show page lists the
+    /// first two; the Apple TV's Trailer menu all three, broadest first.
+    case showTrailers
 
     /// `.standard`, but `/Views` answers 500 for five seconds after it is
     /// first asked, as a server still starting up does: whatever loads the
@@ -419,6 +427,11 @@ enum UITestConfiguration {
     /// The tvOS player's accessible transport, which otherwise needs
     /// VoiceOver or Switch Control running; XCUITest can run neither.
     static var forcesAccessibleTransport: Bool { flag("UITestAccessibleTransport") }
+
+    /// Trailers (#34): what `TrailerLauncher` reports under the harness, where
+    /// nothing is really opened. Both default to NO.
+    static var youTubeInstalled: Bool { flag("UITestYouTubeInstalled") }
+    static var appStoreLinkOpens: Bool { flag("UITestAppStoreLinkOpens") }
 
     /// Stand in `SystemCaptionStyle.uiTestStyle` for the Simulator's caption
     /// settings, which a test can't change.

@@ -14,8 +14,8 @@ enum TVSidebarLayout {
     }
 
     static func libraries(_ libraries: [MediaItem]) -> Libraries {
-        // AUDIO SUPPRESSION: as Home's library rail.
-        let shown = libraries.filter { !$0.isAudioLibrary }
+        // AUDIO and LIVE TV SUPPRESSION: as Home's library rail.
+        let shown = libraries.filter { !$0.isAudioLibrary && !$0.isLiveTVLibrary }
         if shown.isEmpty { return .none }
         return shown.count > foldThreshold ? .folded(shown) : .inline(shown)
     }

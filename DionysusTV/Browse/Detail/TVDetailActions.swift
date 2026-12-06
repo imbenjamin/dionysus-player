@@ -3,6 +3,7 @@ import SwiftUI
 enum TVDetailFocus {
     static let play = "action.play"
     static let restart = "action.restart"
+    static let trailer = "action.trailer"
     static let watched = "action.watched"
     static let favorite = "action.favorite"
     static let more = "action.more"
@@ -29,6 +30,9 @@ struct TVDetailActions: View {
     var isResolving = false
     /// What More Actions offers; `nil` draws no More button.
     var moreTargets: AssetActionTargets?
+    /// The page's trailers (#34), broadest first, after Play and Restart:
+    /// one is a button, several a menu; none draws nothing.
+    var trailers: [TrailerChoice] = []
     /// Told once a favorite or watched write has succeeded, for a copy of the
     /// item the view model doesn't hold (an episode chosen from a show's rail).
     var statusWritten: ((_ itemID: String, _ favorite: Bool?, _ watched: Bool?) -> Void)?
@@ -43,8 +47,11 @@ struct TVDetailActions: View {
     }
 
     /// The ids in the order drawn, for the page's `tvClaimsFocus`.
-    static func focusIDs(playTarget: MediaItem?, isResolving: Bool = false, hasMore: Bool = false) -> [String] {
-        let status = [TVDetailFocus.watched, TVDetailFocus.favorite] + (hasMore ? [TVDetailFocus.more] : [])
+    static func focusIDs(
+        playTarget: MediaItem?, isResolving: Bool = false, hasMore: Bool = false, hasTrailer: Bool = false
+    ) -> [String] {
+        let status = (hasTrailer ? [TVDetailFocus.trailer] : [])
+            + [TVDetailFocus.watched, TVDetailFocus.favorite] + (hasMore ? [TVDetailFocus.more] : [])
         guard playTarget != nil || isResolving else { return status }
         return [TVDetailFocus.play] + (hasResume(playTarget) ? [TVDetailFocus.restart] : []) + status
     }
@@ -87,6 +94,10 @@ struct TVDetailActions: View {
                     .accessibilityLabel(String(localized: "Restart"))
                     .accessibilityIdentifier(A11yID.TV.Detail.restart)
                 }
+            }
+
+            if !trailers.isEmpty {
+                TVTrailerButton(choices: trailers, viewModel: viewModel, focus: focus, play: play)
             }
 
             Button {

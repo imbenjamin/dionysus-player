@@ -11,7 +11,8 @@ struct TVConfirmation: View {
     @Environment(\.dismiss) private var dismiss
     let title: Text
     let message: Text
-    let action: Text
+    /// `nil` asks nothing: the cover only tells, with one "OK" to close it.
+    let action: Text?
     let actionIdentifier: String
     /// A plain button when the action destroys nothing ("Add 6 Episodes").
     var isDestructive = true
@@ -26,15 +27,17 @@ struct TVConfirmation: View {
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 900)
             VStack(spacing: 24) {
-                Button(role: isDestructive ? .destructive : nil) {
-                    dismiss()
-                    onConfirm()
-                } label: {
-                    action.frame(width: 500)
+                if let action {
+                    Button(role: isDestructive ? .destructive : nil) {
+                        dismiss()
+                        onConfirm()
+                    } label: {
+                        action.frame(width: 500)
+                    }
+                    .accessibilityIdentifier(actionIdentifier)
                 }
-                .accessibilityIdentifier(actionIdentifier)
                 Button(role: .cancel) { dismiss() } label: {
-                    Text("Cancel").frame(width: 500)
+                    (action == nil ? Text("OK") : Text("Cancel")).frame(width: 500)
                 }
                 .focused($cancelFocused)
                 .accessibilityIdentifier(A11yID.TV.confirmationCancel)

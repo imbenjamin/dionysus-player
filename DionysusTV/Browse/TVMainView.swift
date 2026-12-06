@@ -128,6 +128,9 @@ struct TVMainView: View {
         // "That worked" for an action whose own UI has gone (adding to a
         // playlist), as on iOS: over every page, beneath the player.
         .overlay(alignment: .top) { ToastHost() }
+        #if DEBUG
+        .overlay(alignment: .bottomLeading) { UITestOpenedURLProbe() }
+        #endif
         // The Top Shelf's Play, asking which version over the title's page
         // (`apply(_:)`); decided before it's set, so `decide` is never asked.
         .tvVersionedPlayback(

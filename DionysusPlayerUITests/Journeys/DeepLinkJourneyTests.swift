@@ -116,6 +116,20 @@ final class DeepLinkJourneyTests: UITestCase {
         HomeScreen(app: app).awaitLoaded()
     }
 
+    /// A second item link over the first's page opens the second (#469):
+    /// the part-watched movie's Restart shows, and Back returns to Home.
+    func testItemLink_overAnotherItemsPage_opensTheNewPage() {
+        launchAtHome()
+        openLink(link("item/\(UITestFixtureIdentity.primaryMovieID)"))
+        let page = AssetDetailScreen(app: app)
+        page.playButton.awaitExistence("the first linked title's Play button")
+        XCTAssertFalse(page.restartButton.exists, "The first title has no resume point")
+        openLink(link("item/\(UITestFixtureIdentity.partWatchedMovieID)"))
+        page.restartButton.awaitExistence("the second linked title's Restart button")
+        app.navigationBackButton.tap()
+        HomeScreen(app: app).awaitLoaded()
+    }
+
     /// The show opens on the linked season: its episodes are listed.
     func testItemLink_opensAShowOnTheLinkedSeason() {
         launchAtHome()

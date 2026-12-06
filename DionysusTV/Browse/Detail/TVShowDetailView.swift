@@ -58,6 +58,15 @@ struct TVShowDetailView: View {
         episode ?? playTarget ?? loaded
     }
 
+    /// Whose trailers Trailer offers (#34), with its season's and the
+    /// show's: the episode Play starts, as Watched and More Actions act on,
+    /// read from the season's list, which carries its trailer fields (the
+    /// view model resolves it without them); with nothing to play, the page.
+    static func trailerSubject(playTarget: MediaItem?, loadedEpisodes: [MediaItem], page: MediaItem) -> MediaItem {
+        guard let playTarget else { return page }
+        return loadedEpisodes.first { $0.id == playTarget.id } ?? playTarget
+    }
+
     private var artItem: MediaItem {
         Self.artItem(episode: isEpisode ? item : nil, playTarget: badgeSource, loaded: loadedItem)
     }
@@ -105,11 +114,17 @@ struct TVShowDetailView: View {
             canDeleteSeason: viewModel.canDelete(season:)
         )
     }
+    /// The show's, the season's and the episode's (#34), for the episode
+    /// Play starts; the season on show when there's nothing to play.
+    private var trailers: [TrailerChoice] {
+        let subject = Self.trailerSubject(playTarget: playTarget, loadedEpisodes: loadedEpisodes, page: item)
+        return viewModel.trailerChoices(selectedSeasonID: seasonID, on: subject)
+    }
     private var seasonEpisodes: [MediaItem] { seasonID.flatMap { episodes?.episodes[$0] } ?? [] }
     private var showsSeasonTabs: Bool { viewModel.seasons.count > 1 }
 
     private var focusIDs: [String] {
-        TVDetailActions.focusIDs(playTarget: playTarget, isResolving: isResolving, hasMore: true)
+        TVDetailActions.focusIDs(playTarget: playTarget, isResolving: isResolving, hasMore: true, hasTrailer: !trailers.isEmpty)
             + (item.hasDescription ? [TVDetailFocus.overview] : [])
             + (showsSeasonTabs ? viewModel.seasons.map { "season.\($0.id)" } : [])
             + seasonEpisodes.map { "episode.\($0.id)" }
@@ -181,6 +196,7 @@ struct TVShowDetailView: View {
                         statusTarget: statusTarget,
                         isShow: true, isResolving: isResolving,
                         moreTargets: moreTargets,
+                        trailers: trailers,
                         // The rail's copy, which the chosen episode is read
                         // from: the view model holds only its own episodes.
                         statusWritten: { id, favorite, watched in episodes?.applyStatus(itemID: id, favorite: favorite, watched: watched) },
