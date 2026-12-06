@@ -133,11 +133,16 @@ struct ServerSetupScreen: Screen {
     var certificateTrustReason: XCUIElement { app.descendants(matching: .any)[A11yID.ServerSetup.certificateTrustReason] }
     var certificateTrustFingerprint: XCUIElement { app.descendants(matching: .any)[A11yID.ServerSetup.certificateTrustFingerprint] }
 
+    private static let trustEvaluationTimeout: TimeInterval = 120
+
     /// Taps the stub's HTTPS server and waits for its trust offer.
     func openCertificateTrustOffer(file: StaticString = #filePath, line: UInt = #line) {
         scanForStubServer(file: file, line: line)
         discoveredServer(UITestFixtureIdentity.serverSystemID).tap()
-        certificateTrustSheet.awaitExistence("the trust offer", file: file, line: line)
+        // The offer waits on SecTrust evaluations, which a freshly booted
+        // Simulator's trustd can take well over 15s to answer: the first
+        // journey of a CI shard on iOS 18.6 timed out on both attempts (#531).
+        certificateTrustSheet.awaitExistence("the trust offer", timeout: Self.trustEvaluationTimeout, file: file, line: line)
         certificateTrustButton.awaitExistence("the trust offer's Trust button", file: file, line: line)
     }
 
