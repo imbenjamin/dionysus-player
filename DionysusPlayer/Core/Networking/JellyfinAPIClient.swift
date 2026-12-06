@@ -37,11 +37,21 @@ actor JellyfinAPIClient {
     /// immediate, so index 0 precedes the second attempt. Bounded so a revoked
     /// credential surfaces `.notAuthenticated` and returns the user to login.
     private static let reauthBackoffSchedule: [Double] = [0.5, 1.0, 2.0, 4.0]
+    /// Told the new token and its user after a mid-session re-authentication
+    /// (#501), so `AppState` can save it: otherwise the next launch, and the
+    /// Top Shelf's mirrored session, keep the token the server revoked.
+    private let onReauthenticated: (@Sendable @MainActor (_ accessToken: String, _ userID: String) -> Void)?
 
-    init(baseURL: URL, accessToken: String? = nil, session: URLSession = .shared) {
+    init(
+        baseURL: URL,
+        accessToken: String? = nil,
+        session: URLSession = .shared,
+        onReauthenticated: (@Sendable @MainActor (_ accessToken: String, _ userID: String) -> Void)? = nil
+    ) {
         self.baseURL = baseURL
         self.accessToken = accessToken
         self.session = session
+        self.onReauthenticated = onReauthenticated
         self.trustDelegate = ServerTrustDelegate.forTasks(on: session)
     }
 
@@ -1324,7 +1334,8 @@ actor JellyfinAPIClient {
                 let delay = Self.reauthBackoffSchedule[min(attempt, Self.reauthBackoffSchedule.count) - 1]
                 try await Task.sleep(for: .seconds(delay))
             }
-            _ = try await self.sendAuthentication(username: credentials.username, password: credentials.password)
+            let result = try await self.sendAuthentication(username: credentials.username, password: credentials.password)
+            await self.onReauthenticated?(result.accessToken, result.user.id)
         }
         inFlightReauth = task
         defer { if inFlightReauth == task { inFlightReauth = nil } }

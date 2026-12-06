@@ -109,7 +109,7 @@ final class AppState {
         if !isRelaunch, let current = apiClient, await current.baseURL == server.baseURL {
             client = current
         } else {
-            client = JellyfinAPIClient(baseURL: server.baseURL)
+            client = makeClient(baseURL: server.baseURL)
             apiClient = client
         }
 
@@ -211,8 +211,25 @@ final class AppState {
         // takes the in-memory candidates with it.
         trustRegistry.configure(server: configuration)
         trustRegistry.clearCandidates()
-        apiClient = JellyfinAPIClient(baseURL: configuration.baseURL)
+        apiClient = makeClient(baseURL: configuration.baseURL)
         phase = .login
+    }
+
+    private func makeClient(baseURL: URL) -> JellyfinAPIClient {
+        JellyfinAPIClient(baseURL: baseURL) { [weak self] accessToken, userID in
+            self?.saveReauthenticatedToken(accessToken, userID: userID)
+        }
+    }
+
+    /// A 401 mid-session signed in again (`JellyfinAPIClient.sendRaw`): keeps
+    /// the stored session on the new token, so the next launch doesn't start
+    /// from a revoked one and, on tvOS, the Top Shelf's mirror (which follows
+    /// `credentials.accessToken`) moves to it too (#501). Only for the user
+    /// still signed in: after a sign-out there's nothing to update.
+    private func saveReauthenticatedToken(_ accessToken: String, userID: String) {
+        guard var credentials = sessionStore.credentials, credentials.userID == userID else { return }
+        credentials.accessToken = accessToken
+        sessionStore.saveCredentials(credentials)
     }
 
     @discardableResult
