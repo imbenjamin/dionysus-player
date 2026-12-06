@@ -1467,6 +1467,9 @@
     "Night Mode ending as scheduled" : {
 
     },
+    "Night Mode evens out loud scenes, caps the volume and dims the picture, by schedule or with one switch." : {
+
+    },
     "Night Mode On" : {
 
     },
@@ -1699,6 +1702,9 @@
 
     },
     "Quick Connect is off on this server." : {
+
+    },
+    "Quiet when the house is asleep" : {
 
     },
     "Quiets and dims playback, by hand or on a schedule." : {
