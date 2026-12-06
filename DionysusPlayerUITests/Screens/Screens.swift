@@ -1034,6 +1034,7 @@ struct PlayerScreen: Screen {
     var nextUpDeleteAndPlayNext: XCUIElement { app.buttons[A11yID.Player.nextUpDeleteAndPlayNext] }
     var scrubber: XCUIElement { app.descendants(matching: .any)[A11yID.Player.scrubber] }
     var elapsedLabel: XCUIElement { app.descendants(matching: .any)[A11yID.Player.elapsedLabel] }
+    var remainingLabel: XCUIElement { app.descendants(matching: .any)[A11yID.Player.remainingLabel] }
     var tracksButton: XCUIElement { app.buttons[A11yID.Player.tracksButton] }
     var chaptersButton: XCUIElement { app.buttons[A11yID.Player.chaptersButton] }
     var chapterPicker: XCUIElement { app.descendants(matching: .any)[A11yID.Player.chapterPicker] }

@@ -87,6 +87,11 @@ has closed and saved progress. The rule, what a download records for it and
 the page's side are in `DOWNLOADS.md`, "Up Next offline". The card's buttons
 stack at accessibility text sizes, where the thumbnail is also capped.
 
+**The card (and Skip Intro's pill) sits above the scrubber's measured top**
+(`BottomChromeTopKey`, never lower than 110pt), and the card's text is capped
+at `accessibility1` (#494): at AX XXXL it was as tall as the space above the
+scrubber and covered the transport wherever it sat.
+
 ## Reporting a stop
 
 **A stop is reported only after a start** (`PlayerViewModel.stop()`).
