@@ -1203,6 +1203,23 @@ final class AssetDetailViewModelTests: XCTestCase {
     /// the change — `userDataCommitPollSchedule`'s whole reason for
     /// existing — pinning that `refreshItem()` actually keeps polling
     /// rather than giving up after the first miss.
+    /// #528: a return from the background fetches once, even when nothing
+    /// changed, rather than running the commit poll's seven attempts.
+    func test_refreshItem_withASingleStepSchedule_fetchesOnce() async {
+        let viewModel = makeViewModel(itemID: "movie-1")
+        var fetches = 0
+        MockURLProtocol.requestHandler = { request in
+            if request.url?.path == "/Users/user-1/Items/movie-1" { fetches += 1 }
+            return try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDto(id: "movie-1", name: "Arrival", type: .movie))
+        }
+        await viewModel.load()
+        fetches = 0
+
+        await viewModel.refreshItem(pollSchedule: [0])
+
+        XCTAssertEqual(fetches, 1)
+    }
+
     func test_refreshItem_serverConfirmsOnALaterAttempt_stillPicksUpTheChange() async {
         let staleTicks: Int64 = 10_000_000_000 // 1000s / ~16.7min
         let updatedTicks: Int64 = 90_000_000_000 // 9000s / 150min

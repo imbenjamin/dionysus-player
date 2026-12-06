@@ -257,6 +257,11 @@ Keychain as it's made.
   episode near its end. One item only, so the item advanced to doesn't
   advance again mid-assertion (the Apple TV's auto-advance version
   journeys, #289).
+- `-UITestWatchedWhileAway <itemID>` marks that item watched in the stub as
+  the app goes to the background, as another device would while it's away
+  (`UITestConfiguration.watchedWhileAwayItemID`, #528). A journey pressing
+  Home waits for the app to leave the foreground before `activate()`, or it
+  never left.
 - `-UITestNightModeScheduledSwitchAfter <seconds>` switches Night Mode the
   other way that long after the first player opens, as a schedule boundary
   would (`UITestHarness.scheduleNightModeSwitchIfAsked`, once a launch), so

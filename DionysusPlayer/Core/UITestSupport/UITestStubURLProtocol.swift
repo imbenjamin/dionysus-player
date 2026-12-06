@@ -404,7 +404,8 @@ final class UITestStubURLProtocol: URLProtocol, @unchecked Sendable {
     /// back, and the Apple TV journey for that had nothing to see.
     nonisolated(unsafe) private static var watchedOverrides: [String: Bool] = [:]
 
-    private static func setWatched(_ watched: Bool, itemID: String) {
+    /// Also `UITestHarness`'s, for `-UITestWatchedWhileAway`.
+    static func setWatched(_ watched: Bool, itemID: String) {
         lock.lock()
         defer { lock.unlock() }
         watchedOverrides[itemID] = watched

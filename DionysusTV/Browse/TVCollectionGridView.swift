@@ -55,6 +55,10 @@ struct TVCollectionGridView: View {
         .onChange(of: isOnShow) { _, onShow in
             if onShow { Task { await viewModel.load() } }
         }
+        // And on the app's return from the background (#528).
+        .onChange(of: ForegroundRefreshBroadcaster.shared.token) {
+            if isOnShow { Task { await viewModel.load() } }
+        }
     }
 
     private var header: some View {

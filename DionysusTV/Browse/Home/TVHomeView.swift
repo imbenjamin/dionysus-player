@@ -109,6 +109,10 @@ struct TVHomeView: View {
         .onChange(of: isOnShow) { _, onShow in
             if onShow { Task { await viewModel.softRefresh() } }
         }
+        // And on the app's return from the background (#528).
+        .onChange(of: ForegroundRefreshBroadcaster.shared.token) {
+            if isOnShow { Task { await viewModel.softRefresh() } }
+        }
         // Restarted whenever the item changes, so each gets a full interval.
         .task(id: "\(timerRuns)-\(pager.index)") {
             guard timerRuns else { return }

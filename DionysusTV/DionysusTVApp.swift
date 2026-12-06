@@ -43,6 +43,9 @@ struct DionysusTVApp: App {
 struct TVRootView: View {
     @Environment(AppState.self) private var appState
     @Environment(\.scenePhase) private var scenePhase
+    /// Set on `.background`, so `.active` refreshes the page on show only on a
+    /// return from the background (`ForegroundRefreshBroadcaster`).
+    @State private var wasInBackground = false
     /// A `dionysus://` link (the Top Shelf's, M6, or one opened for
     /// debugging, #406), held until the session can take it, through
     /// sign-in if need be.
@@ -126,10 +129,17 @@ struct TVRootView: View {
         // (`WhoIsWatchingPolicy`), closing the player first.
         .onChange(of: scenePhase) { _, phase in
             switch phase {
-            case .background: appState.didEnterBackground()
+            case .background:
+                appState.didEnterBackground()
+                wasInBackground = true
             case .active:
+                let returning = wasInBackground
+                wasInBackground = false
                 guard appState.asksWhoIsWatching(returningAt: Date()) else {
                     mirrorSessionForTopShelf()
+                    // Progress made on another device since (#528); the
+                    // player's own page refreshes as it closes.
+                    if returning, !TVPlayerActivity.shared.isPlayerUp { ForegroundRefreshBroadcaster.shared.record() }
                     return
                 }
                 TVPlayerPresenter.dismissPlayer()
