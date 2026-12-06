@@ -340,6 +340,34 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(requestCount, 1, "no reauth credentials should remain after sign-out, so this shouldn't retry")
     }
 
+    /// #501: a mid-session 401 signs in again on the client, and the new
+    /// token must reach the stored session too, or the next launch (and the
+    /// Top Shelf's mirror, which follows it) starts from the revoked one.
+    func test_midSessionReauthentication_savesTheNewToken() async throws {
+        let appState = makeAppState()
+        appState.completeServerSetup(exampleServer)
+        MockURLProtocol.requestHandler = Self.authenticateByNameHandler
+        _ = try await appState.signIn(username: "ben", password: "hunter2")
+        let client = try XCTUnwrap(appState.apiClient)
+
+        MockURLProtocol.requestHandler = { request in
+            if request.url?.path.hasSuffix("/Users/AuthenticateByName") == true {
+                return try MockURLProtocol.encodedJSONResponse(
+                    for: request,
+                    value: AuthenticationResult(user: UserDto(id: "user-1", name: "ben"), accessToken: "tok2", serverId: nil)
+                )
+            }
+            if request.value(forHTTPHeaderField: "Authorization")?.contains(#"Token="tok""#) == true {
+                return MockURLProtocol.jsonResponse(for: request, status: 401, body: Data())
+            }
+            return try MockURLProtocol.encodedJSONResponse(for: request, value: UserDto(id: "user-1", name: "ben"))
+        }
+        _ = try await client.currentUser()
+
+        XCTAssertEqual(appState.sessionStore.credentials?.accessToken, "tok2")
+        XCTAssertEqual(appState.sessionStore.credentials?.password, "hunter2")
+    }
+
     func test_changeServer_clearsServerCredentialsAndClient() {
         let appState = makeAppState()
         appState.completeServerSetup(exampleServer)
