@@ -33,6 +33,7 @@ final class SubtitleOverlayLayoutTests: XCTestCase {
         )
     }
 
+    #if os(iOS) // `NextUpOverlay` is iOS's; the Apple TV's tests share this file.
     /// #494: the Up Next card clears the chrome's measured top once it grows
     /// past the default 110pt, and never sits lower than that.
     func test_nextUpClearance_followsTheChromeAboveTheDefault() {
@@ -40,6 +41,7 @@ final class SubtitleOverlayLayoutTests: XCTestCase {
         XCTAssertEqual(NextUpOverlay.bottomClearance(chromeTop: 600, overlayMaxY: 840), 240)
         XCTAssertEqual(NextUpOverlay.bottomClearance(chromeTop: .infinity, overlayMaxY: 840), 110)
     }
+    #endif
 }
 
 /// `SubtitleOverlayView.pictureRect` and `imageCueFrame`: cues are placed
