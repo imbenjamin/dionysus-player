@@ -68,7 +68,7 @@ final class AssetDetailJourneyTests: UITestCase {
     /// once read Play.
     /// #528: a title marked watched on another device while the app was in
     /// the background shows as watched on return, with no navigation.
-    func testReturningFromTheBackgroundRefreshesThePage() {
+    func testReturningFromTheBackgroundRefreshesThePage() throws {
         launch(extraArguments: ["-UITestWatchedWhileAway", UITestFixtureIdentity.primaryMovieID])
         let home = HomeScreen(app: app)
         home.awaitLoaded()
@@ -82,6 +82,12 @@ final class AssetDetailJourneyTests: UITestCase {
         // app never left.
         let deadline = Date().addingTimeInterval(10)
         while app.state == .runningForeground, Date() < deadline { RunLoop.current.run(until: Date().addingTimeInterval(0.2)) }
+        // On the iPhone Duo Simulator (CI, iOS 27.1, every pose so far) a Home
+        // press leaves the app in the foreground for good, so there's no
+        // return to test (beta.3's full run, 2026-12-06).
+        if app.state == .runningForeground {
+            throw XCTSkip("The Home press didn't send the app to the background (the iPhone Duo Simulator).")
+        }
         app.activate()
         let refreshed = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "label == %@", "Mark as Unwatched"), object: detail.watchedButton

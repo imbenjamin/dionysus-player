@@ -261,7 +261,8 @@ Keychain as it's made.
   the app goes to the background, as another device would while it's away
   (`UITestConfiguration.watchedWhileAwayItemID`, #528). A journey pressing
   Home waits for the app to leave the foreground before `activate()`, or it
-  never left.
+  never left, and skips where it doesn't: on the iPhone Duo Simulator (CI,
+  iOS 27.1) a Home press leaves the app in the foreground.
 - `-UITestNightModeScheduledSwitchAfter <seconds>` switches Night Mode the
   other way that long after the first player opens, as a schedule boundary
   would (`UITestHarness.scheduleNightModeSwitchIfAsked`, once a launch), so
