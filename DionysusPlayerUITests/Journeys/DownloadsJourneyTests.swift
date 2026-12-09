@@ -469,6 +469,79 @@ final class DownloadsJourneyTests: UITestCase {
         assertDownloadedVersion("1080p")
     }
 
+    // MARK: - The questions' colours (#537)
+
+    /// In dark mode the download questions' options are drawn in the label
+    /// colour, white, not the stack's brand tint: magenta labels sat on the
+    /// popover's glass, which glows magenta over the Play button, at about
+    /// 1.3:1. Read from the pixels, since a colour isn't in the accessibility
+    /// tree: a magenta label has no near-white pixel at all, a white one
+    /// thousands, whichever row the glow falls behind.
+    func test_downloadQuestions_drawTheirOptionsInTheLabelColour_inDarkMode() {
+        useDarkMode()
+        let detail = openQuietAscent()
+        detail.downloadButton.tap()
+
+        let version = detail.versionOption("\(quietAscent)-1080p")
+        version.awaitExistence("the version question")
+        assertDrawnInTheLabelColour(version, "the version question's 1080p")
+        assertDrawnInTheLabelColour(detail.versionOption("\(quietAscent)-4k"), "the version question's 4K HDR10")
+        version.tap()
+
+        let audio = app.buttons["ENG EAC3"]
+        audio.awaitExistence("the audio-track prompt")
+        assertDrawnInTheLabelColour(audio, "the audio-track prompt's ENG EAC3")
+        assertDrawnInTheLabelColour(app.buttons["FRA AAC"], "the audio-track prompt's FRA AAC")
+    }
+
+    /// As the movie's questions, for the season's single version question.
+    func test_seasonDownloadQuestion_drawsItsOptionsInTheLabelColour_inDarkMode() {
+        useDarkMode()
+        let detail = openShowWithVersions()
+        detail.seasonDownloadButton.awaitExistence("the season's download button").tap()
+
+        let option = detail.bulkVersionOption(0)
+        option.awaitExistence("the season's version question")
+        assertDrawnInTheLabelColour(option, "the season question's first version")
+        assertDrawnInTheLabelColour(detail.bulkVersionOption(1), "the season question's second version")
+    }
+
+    private func useDarkMode() {
+        let device = XCUIDevice.shared
+        let appearance = device.appearance
+        addTeardownBlock { @MainActor in device.appearance = appearance }
+        device.appearance = .dark
+    }
+
+    private func assertDrawnInTheLabelColour(
+        _ option: XCUIElement, _ what: String, file: StaticString = #filePath, line: UInt = #line
+    ) {
+        XCTAssertGreaterThan(
+            Self.nearWhitePixelCount(in: option.screenshot().image), 100,
+            "\(what) should be drawn in white, the label colour, not the brand tint", file: file, line: line
+        )
+    }
+
+    /// Pixels whose every channel is at least 235 of 255.
+    private static func nearWhitePixelCount(in image: UIImage) -> Int {
+        guard let cgImage = image.cgImage else { return 0 }
+        let width = cgImage.width, height = cgImage.height
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(
+                data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8,
+                bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) else { return false }
+            context.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
+            return true
+        }
+        guard drawn else { return 0 }
+        return stride(from: 0, to: pixels.count, by: 4).filter {
+            pixels[$0] >= 235 && pixels[$0 + 1] >= 235 && pixels[$0 + 2] >= 235
+        }.count
+    }
+
     // MARK: - Season versions (#289)
 
     /// Under `multipleVersions`, the show's Season 1 episodes are each a 4K
