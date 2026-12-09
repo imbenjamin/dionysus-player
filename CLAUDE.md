@@ -490,6 +490,18 @@ gone**, not as a notification channel: only a tap or its timer dismisses it,
 and a second post replaces the first. A haptic may go with it, never instead
 of it. Posting also makes a VoiceOver announcement.
 
+### Alerts and confirmation dialogs (#537)
+
+**An `.alert` or `.confirmationDialog` inside a tab attaches through
+`labelTintedPopups { host in host.alert(…) }`** (`TabBarTint.swift`). A
+popup's buttons take the tint where it is attached, never a button's own
+`.tint`, and each tab's stack is tinted `dionysusPrimary`: in dark mode that
+drew magenta labels on the popups' grey glass at about 1.8:1. The helper hosts
+them on a clear background tinted `.primary`, so the view keeps its own tint
+and a popover still points at it. Destructive-only dialogs are red by role and
+don't need it; onboarding isn't in a tab. `DownloadsJourneyTests` checks the
+download questions' colour from the pixels.
+
 ### Playlist editing, and what Jellyfin actually gates
 
 The app adds items to a playlist (`AssetActionsButton` →

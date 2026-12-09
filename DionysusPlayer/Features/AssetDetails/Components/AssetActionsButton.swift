@@ -104,14 +104,16 @@ struct AssetActionsButton: View {
                 } message: { request in
                     Text(request.confirmationMessage)
                 }
-                .alert(
-                    "Couldn't delete",
-                    isPresented: .init(get: { errorMessage != nil }, set: { if !$0 { errorDismissed() } })
-                ) {
-                    Button("OK", role: .cancel) {}
-                        .accessibilityIdentifier(A11yID.AssetDetail.deleteErrorOKButton)
-                } message: {
-                    Text(errorMessage ?? "")
+                .labelTintedPopups { host in
+                    host.alert(
+                        "Couldn't delete",
+                        isPresented: .init(get: { errorMessage != nil }, set: { if !$0 { errorDismissed() } })
+                    ) {
+                        Button("OK", role: .cancel) {}
+                            .accessibilityIdentifier(A11yID.AssetDetail.deleteErrorOKButton)
+                    } message: {
+                        Text(errorMessage ?? "")
+                    }
                 }
         }
     }
