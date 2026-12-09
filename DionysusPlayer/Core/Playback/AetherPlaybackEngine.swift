@@ -164,7 +164,7 @@ final class AetherPlaybackEngine: PlaybackEngine {
             sourceColorFormat: Self.describeColorFormat(
                 engine.sourceVideoFormat, dvProfile: engine.sourceDVProfile, conversion: engine.dolbyVisionConversion
             ),
-            displayColorFormat: Self.describeColorFormat(engine.videoFormat, dvProfile: nil),
+            displayColorFormat: Self.describeDisplayedColor(engine.dynamicRangeState),
             // AetherEngine leaves this nil on a server transcode, where AVPlayer
             // decodes the server's HLS and the engine never sees a frame. Its
             // 7.21.0 notes ask a panel to name AVPlayer there rather than show
@@ -435,10 +435,13 @@ final class AetherPlaybackEngine: PlaybackEngine {
             }
             .store(in: &cancellables)
 
-        engine.$videoFormat
+        // The mounted route's range, not `$videoFormat`, the load's clamp: a
+        // Dolby Vision 8.2 served as its SDR base, or a fallback off the HDR
+        // master to the base layer, still read Dolby Vision there (AE#1227).
+        engine.$dynamicRangeState
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] format in
-                let description = Self.describe(format)
+            .sink { [weak self] state in
+                let description = Self.describe(state)
                 MainActor.assumeIsolated {
                     self?.videoFormatDescription = description
                 }
@@ -1343,7 +1346,24 @@ final class AetherPlaybackEngine: PlaybackEngine {
         )
     }
 
-    private static func describe(_ format: VideoFormat) -> String? {
+    /// The chip's label: only a range the panel has confirmed, so a tvOS
+    /// panel that hasn't yet proven HDR shows nothing rather than a guess, as
+    /// `videoFormat` did (DionysusTV/CLAUDE.md, "HDR and audio").
+    nonisolated static func describe(_ state: VideoDynamicRangeState) -> String? {
+        guard case .confirmed(let format) = state else { return nil }
+        return describe(format)
+    }
+
+    /// Playback Stats' Displayed Color: what the route puts on the display,
+    /// and whether the panel has confirmed it yet.
+    nonisolated static func describeDisplayedColor(_ state: VideoDynamicRangeState) -> String {
+        switch state {
+        case .confirmed(let format): return describeColorFormat(format, dvProfile: nil)
+        case .unconfirmedSent(let format): return "\(describeColorFormat(format, dvProfile: nil)) (unconfirmed)"
+        }
+    }
+
+    private nonisolated static func describe(_ format: VideoFormat) -> String? {
         switch format {
         case .sdr: return nil
         case .hdr10: return "HDR10"
@@ -1361,7 +1381,7 @@ final class AetherPlaybackEngine: PlaybackEngine {
     /// (Profile 7 → 8.1)": `sourceDVProfile` keeps 7, and the rewrite discards
     /// the enhancement layer, which is worth seeing next to the Enhancement
     /// Layer row.
-    private static func describeColorFormat(
+    private nonisolated static func describeColorFormat(
         _ format: VideoFormat, dvProfile: Int?, conversion: DolbyVisionConversion? = nil
     ) -> String {
         switch format {
