@@ -159,10 +159,12 @@ struct DownloadedPlayResumeButtonRow: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .alert("Couldn't Retry Download", isPresented: $isShowingRetryError) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(retryErrorMessage)
+        .labelTintedPopups { host in
+            host.alert("Couldn't Retry Download", isPresented: $isShowingRetryError) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(retryErrorMessage)
+            }
         }
     }
 

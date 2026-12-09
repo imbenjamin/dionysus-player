@@ -80,13 +80,15 @@ struct PlaylistItemList: View {
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { availableWidth = $0 }
-        .alert(
-            "Couldn't remove item",
-            isPresented: .init(get: { removalErrorMessage != nil }, set: { if !$0 { removalErrorMessage = nil } })
-        ) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(removalErrorMessage ?? "")
+        .labelTintedPopups { host in
+            host.alert(
+                "Couldn't remove item",
+                isPresented: .init(get: { removalErrorMessage != nil }, set: { if !$0 { removalErrorMessage = nil } })
+            ) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(removalErrorMessage ?? "")
+            }
         }
     }
 
