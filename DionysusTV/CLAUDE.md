@@ -1235,8 +1235,12 @@ was served, or EDR headroom above 1.00, which reads a flat 1.00 here. So it
 can read SDR on an HDR picture for the first half second, after a fallback to
 the media playlist, on the software route, and on a server transcode. **Trust
 the TV's own info banner**, not `displayColorFormat` or EDR headroom. The
-chip shows only while the engine reports HDR and says nothing rather than
-SDR. `DisplayContext` passes the real Match Content setting and asserts
+chip and Displayed Color read `dynamicRangeState` (AetherEngine 7.80.0,
+AE#1227), the mounted route's range, since `videoFormat` is the load's clamp
+and named Dolby Vision for a Profile 8.2 served as its SDR base or a fallback
+to the HDR10 base layer. The chip shows only a `.confirmed` HDR range and says
+nothing rather than SDR; Stats shows an `.unconfirmedSent` one as
+"(unconfirmed)". `DisplayContext` passes the real Match Content setting and asserts
 nothing about the panel's HDR state.
 
 Measured on the Bedroom Apple TV (HDR10-only Hisense, AetherEngine 7.27.2,
