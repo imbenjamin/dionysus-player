@@ -109,6 +109,10 @@ struct TVHomeView: View {
         .onChange(of: isOnShow) { _, onShow in
             if onShow { Task { await viewModel.softRefresh() } }
         }
+        // And on the app's return from the background (#528).
+        .onChange(of: ForegroundRefreshBroadcaster.shared.token) {
+            if isOnShow { Task { await viewModel.softRefresh() } }
+        }
         // Restarted whenever the item changes, so each gets a full interval.
         .task(id: "\(timerRuns)-\(pager.index)") {
             guard timerRuns else { return }
@@ -149,6 +153,14 @@ struct TVHomeView: View {
             if let heroItem, !isBelowHero {
                 TVDetailBackdrop(item: heroItem)
                     .transition(.opacity)
+                #if DEBUG
+                if UITestConfiguration.isActive {
+                    Color.clear
+                        .frame(width: 1, height: 1)
+                        .accessibilityElement()
+                        .accessibilityIdentifier(A11yID.TV.Main.heroBackdrop)
+                }
+                #endif
             }
         }
         .animation(.easeInOut(duration: 0.4), value: isBelowHero)

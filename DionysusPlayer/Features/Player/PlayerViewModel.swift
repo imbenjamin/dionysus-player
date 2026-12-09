@@ -13,6 +13,11 @@ final class PlayerViewModel {
     private(set) var currentTime: TimeInterval = 0
     private(set) var duration: TimeInterval = 0
     private(set) var item: MediaItem?
+    /// Set only when this session plays a trailer file (#34): its title, in
+    /// place of the item's, and the mark that nothing follows it.
+    let trailerTitle: String?
+    /// What the player and Now Playing call this session.
+    var displayTitle: String { trailerTitle ?? item?.railTitle ?? "" }
     /// The offline path's local-file logo, set only by `startOffline`.
     /// `item.logoImageURL` is structurally `nil` there — the synthetic
     /// `BaseItemDto` carries no `imageTags` — so `PlayerControlsOverlay.titleRow`
@@ -574,8 +579,10 @@ final class PlayerViewModel {
         versionPreferenceStore: MediaVersionPreferenceStore = MediaVersionPreferenceStore(),
         nightMode: NightModeController = .shared,
         playbackQueue: [MediaItem] = [],
-        linkOverrides: PlaybackLinkOverrides? = nil
+        linkOverrides: PlaybackLinkOverrides? = nil,
+        trailerTitle: String? = nil
     ) {
+        self.trailerTitle = trailerTitle
         self.client = client
         self.nightMode = nightMode
         self.spatialAudioStore = spatialAudioStore
@@ -640,6 +647,13 @@ final class PlayerViewModel {
         engine.onPictureInPicturePossibleChange = { [weak self] possible in self?.isPictureInPicturePossible = possible }
         engine.onPictureInPictureActiveChange = { [weak self] active in self?.isPictureInPictureActive = active }
         engine.onSubtitleTrackChange = { [weak self] id in self?.handleSubtitleTrackChange(id) }
+        // The engine's own fonts land after the first frame (AE#1129), usually
+        // after the script: re-render in them, as fetched fonts do. An empty
+        // list is a reload in place re-reading them, so the faces loaded stay.
+        engine.onFontAttachmentsChange = { [weak self] in
+            guard let self, !self.engine.fontAttachments.isEmpty else { return }
+            self.applyPendingASSScript()
+        }
         engine.onAudioOffsetAvailabilityChange = { [weak self] available in self?.audioOffset.isAvailable = available }
         audioOffset.isAvailable = engine.isAudioOffsetAvailable
         engine.onNightAudioStateChange = { [weak self] state in self?.nightAudioState = state }
@@ -664,7 +678,8 @@ final class PlayerViewModel {
         downloadStore: DownloadStore?,
         nightMode: NightModeController = .shared,
         playbackQueue: [MediaItem] = [],
-        linkOverrides: PlaybackLinkOverrides? = nil
+        linkOverrides: PlaybackLinkOverrides? = nil,
+        trailerTitle: String? = nil
     ) {
         self.init(
             client: client, userID: userID, itemID: itemID, engine: engine,
@@ -676,7 +691,8 @@ final class PlayerViewModel {
             spatialAudioStore: spatialAudioStore,
             nightMode: nightMode,
             playbackQueue: playbackQueue,
-            linkOverrides: linkOverrides
+            linkOverrides: linkOverrides,
+            trailerTitle: trailerTitle
         )
         self.downloadedItem = downloadedItem
         self.downloadStore = downloadStore
@@ -737,7 +753,8 @@ final class PlayerViewModel {
             // Title and subtitle land immediately so the lock screen has
             // something; artwork trails in via `loadNowPlayingArtwork(for:)`
             // rather than blocking this.
-            engine.setNowPlayingInfo(title: mediaItem.railTitle, subtitle: mediaItem.railSubtitle, artwork: nil)
+            let text = nowPlayingText(for: mediaItem)
+            engine.setNowPlayingInfo(title: text.title, subtitle: text.subtitle, artwork: nil)
             loadNowPlayingArtwork(for: mediaItem)
             loadNextUpItem(for: mediaItem, images: images)
             loadMediaSegments(for: mediaItem)
@@ -928,7 +945,8 @@ final class PlayerViewModel {
         // The same `logoImagePath` to file-URL resolution
         // `DownloadedAssetDetailView` uses; `nil` when this download has no logo.
         offlineLogoURL = downloadedItem.logoImagePath.map(DownloadFileStore.url(forRelativePath:))
-        engine.setNowPlayingInfo(title: mediaItem.railTitle, subtitle: mediaItem.railSubtitle, artwork: nil)
+        let text = nowPlayingText(for: mediaItem)
+        engine.setNowPlayingInfo(title: text.title, subtitle: text.subtitle, artwork: nil)
 
         activeMediaSourceID = downloadedItem.mediaSourceID
         mediaSegments = PlaybackSegment.merged(downloadedItem.segments.map(PlaybackSegment.init(downloaded:)))
@@ -1066,8 +1084,15 @@ final class PlayerViewModel {
         guard let artworkURL = item.primaryImageURL else { return }
         Task { [weak self] in
             guard let image = try? await RemoteImageLoader.shared.image(for: artworkURL) else { return }
-            self?.engine.setNowPlayingInfo(title: item.railTitle, subtitle: item.railSubtitle, artwork: image)
+            guard let self else { return }
+            let text = self.nowPlayingText(for: item)
+            self.engine.setNowPlayingInfo(title: text.title, subtitle: text.subtitle, artwork: image)
         }
+    }
+
+    /// Now Playing's lines; a trailer gets its own title and no year or runtime.
+    private func nowPlayingText(for item: MediaItem) -> (title: String, subtitle: String?) {
+        trailerTitle.map { ($0, nil) } ?? (item.railTitle, item.railSubtitle)
     }
 
     /// Resolves `nextEpisode` for the Up Next prompt, in the two modes that
@@ -1084,6 +1109,7 @@ final class PlayerViewModel {
     /// content or an episode DTO missing `seriesId`/`seasonId`; a failed fetch
     /// leaves `nextEpisode` `nil`.
     private func loadNextUpItem(for item: MediaItem, images: ImageURLBuilder) {
+        guard trailerTitle == nil else { return }
         if !playbackQueue.isEmpty {
             guard let index = playbackQueue.firstIndex(where: { $0.id == item.id }),
                   index + 1 < playbackQueue.count else { return }
@@ -1252,17 +1278,18 @@ final class PlayerViewModel {
             }
             self.applyASSRenderTime()
 
-            // Fonts follow the script rather than gating it. On the common
-            // (direct-play) path the engine already has them and the load
-            // above already used them, so this returns without suspending and
-            // nothing is loaded twice. Only a route with no local demux
+            // Fonts follow the script rather than gating it. On direct play
+            // the engine reads them itself, after the first frame, and
+            // `onFontAttachmentsChange` re-renders in them; the server holds
+            // the same faces, so nothing is fetched there, even while the
+            // engine's read is pending. Only a route with no local demux
             // reaches a fetch, and there a script whose faces are still
             // downloading is better rendered now in a fallback face and
             // re-rendered in its own when they land than withheld for as long
             // as the fonts take — which, for a CJK release shipping several
             // megabytes of faces over a slow link, is a long time to show
             // nothing.
-            guard self.engine.fontAttachments.isEmpty else { return }
+            guard self.engine.fontAttachments.isEmpty, !self.engineReadsTheContainer else { return }
             let fonts = await self.resolveFetchedASSFonts()
             guard !fonts.isEmpty, !Task.isCancelled, self.loadedASSTrackID == id else { return }
             Self.assLog.debug("ass fonts resolved for track \(id): \(fonts.count)")
@@ -1313,6 +1340,15 @@ final class PlayerViewModel {
     private func applyPendingASSScript() {
         guard let assScript, let assGeometry else { return }
         assRenderSession.load(script: assScript, fonts: assFonts, geometry: assGeometry)
+    }
+
+    /// Whether AetherEngine demuxes the original container, and so reads its
+    /// fonts itself: every route but a server transcode and offline playback.
+    private var engineReadsTheContainer: Bool {
+        #if DOWNLOADS
+        if downloadedItem != nil { return false }
+        #endif
+        return !isRemoteHLSSession
     }
 
     /// The fonts to render the current script in.

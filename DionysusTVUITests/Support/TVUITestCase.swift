@@ -11,6 +11,21 @@ class TVUITestCase: XCTestCase {
         continueAfterFailure = false
     }
 
+    /// Whether this class's journeys run on tvOS 26. There XCUITest reads a
+    /// stale tree (sidebar rows Disabled, opened pages absent) while the app
+    /// is right, so a journey that moves through the sidebar or opens a page
+    /// fails whatever the app does (TESTING.md, "Not tvOS 26.5"; #319).
+    /// Only those that don't, and have passed on the nightly's tvOS 26.5
+    /// floor smoke, say `true`.
+    class var runsOnTVOS26: Bool { false }
+
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        if #unavailable(tvOS 27), !Self.runsOnTVOS26 {
+            throw XCTSkip("XCUITest reads a stale tree on tvOS 26 (#319); checked by hand there.")
+        }
+    }
+
     @discardableResult
     func launch(
         scenario: String = "standard",

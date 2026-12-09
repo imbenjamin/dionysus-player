@@ -1203,6 +1203,23 @@ final class AssetDetailViewModelTests: XCTestCase {
     /// the change — `userDataCommitPollSchedule`'s whole reason for
     /// existing — pinning that `refreshItem()` actually keeps polling
     /// rather than giving up after the first miss.
+    /// #528: a return from the background fetches once, even when nothing
+    /// changed, rather than running the commit poll's seven attempts.
+    func test_refreshItem_withASingleStepSchedule_fetchesOnce() async {
+        let viewModel = makeViewModel(itemID: "movie-1")
+        var fetches = 0
+        MockURLProtocol.requestHandler = { request in
+            if request.url?.path == "/Users/user-1/Items/movie-1" { fetches += 1 }
+            return try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDto(id: "movie-1", name: "Arrival", type: .movie))
+        }
+        await viewModel.load()
+        fetches = 0
+
+        await viewModel.refreshItem(pollSchedule: [0])
+
+        XCTAssertEqual(fetches, 1)
+    }
+
     func test_refreshItem_serverConfirmsOnALaterAttempt_stillPicksUpTheChange() async {
         let staleTicks: Int64 = 10_000_000_000 // 1000s / ~16.7min
         let updatedTicks: Int64 = 90_000_000_000 // 9000s / 150min
@@ -2766,6 +2783,149 @@ final class AssetDetailViewModelTests: XCTestCase {
 
     private func mediaItem(_ dto: BaseItemDto) -> MediaItem {
         MediaItem(dto: dto, images: ImageURLBuilder(baseURL: baseURL, accessToken: "tok"))
+    }
+
+    // MARK: - Trailers (#34)
+
+    /// A show whose series has a YouTube link, season 1 a file and season 2
+    /// nothing; `trailers` answers `/LocalTrailers` for any item.
+    private func loadedTrailerShow(itemID: String = "series-1", trailers: [BaseItemDto] = []) async -> AssetDetailViewModel {
+        var series = BaseItemDto(id: "series-1", name: "The Last of Us", type: .series)
+        series.remoteTrailers = [MediaUrl(url: "https://www.youtube.com/watch?v=Kv6apbWxb5M", name: "Trailer")]
+        var season1 = BaseItemDto(id: "s1", name: "Season 1", type: .season, seriesName: "The Last of Us", indexNumber: 1)
+        season1.localTrailerCount = 1
+        let season2 = BaseItemDto(id: "s2", name: "Season 2", type: .season, seriesName: "The Last of Us", indexNumber: 2)
+        let episode = BaseItemDto(id: "ep-1", name: "Pilot", type: .episode, seriesId: "series-1", seasonId: "s2")
+        let viewModel = makeViewModel(itemID: itemID)
+        MockURLProtocol.requestHandler = { request in
+            let path = request.url?.path ?? ""
+            switch path {
+            case "/Users/user-1/Items/series-1":
+                return try MockURLProtocol.encodedJSONResponse(for: request, value: series)
+            case "/Users/user-1/Items/ep-1":
+                return try MockURLProtocol.encodedJSONResponse(for: request, value: episode)
+            case "/Shows/series-1/Seasons":
+                return try MockURLProtocol.encodedJSONResponse(
+                    for: request, value: BaseItemDtoQueryResult(items: [season1, season2], totalRecordCount: 2))
+            case _ where path.hasSuffix("/LocalTrailers"):
+                return try MockURLProtocol.encodedJSONResponse(for: request, value: trailers)
+            default:
+                return try MockURLProtocol.encodedJSONResponse(
+                    for: request, value: BaseItemDtoQueryResult(items: [], totalRecordCount: 0))
+            }
+        }
+        await viewModel.load()
+        return viewModel
+    }
+
+    /// iOS's rail and the Apple TV's menu list every level's own trailer,
+    /// broadest first: the show's, then the season's (Benjamin, 2026-12-04),
+    /// each a file or a link as that item has.
+    func test_trailerChoices_listsTheShowThenTheSeason() async {
+        let viewModel = await loadedTrailerShow()
+        let series = viewModel.seriesItem!
+        let season1 = viewModel.seasons.first { $0.id == "s1" }!
+        XCTAssertEqual(
+            viewModel.trailerChoices(selectedSeasonID: "s1"),
+            [.youTube(videoID: "Kv6apbWxb5M", owner: series), .serverFile(owner: season1)])
+        XCTAssertEqual(viewModel.trailerChoices(selectedSeasonID: "s2").map(\.owner.id), ["series-1"])
+    }
+
+    /// An episode page with no trailer of its own, in a season without one,
+    /// lists the show's.
+    func test_trailerChoices_onAnEpisodePageWithoutOwn() async {
+        let viewModel = await loadedTrailerShow(itemID: "ep-1")
+        XCTAssertEqual(viewModel.item?.kind, .episode)
+        XCTAssertEqual(viewModel.trailerChoices(selectedSeasonID: nil).map(\.owner.id), ["series-1"])
+    }
+
+    /// An episode's own trailer comes last, after its season's and the show's.
+    func test_trailerChoices_onAnEpisodeEndsWithItsOwn() async {
+        let viewModel = await loadedTrailerShow()
+        var own = BaseItemDto(id: "ep-3", name: "Third", type: .episode, seriesId: "series-1", seasonId: "s1")
+        own.localTrailerCount = 1
+        XCTAssertEqual(
+            viewModel.trailerChoices(selectedSeasonID: nil, on: mediaItem(own)).map(\.owner.id), ["series-1", "s1", "ep-3"]
+        )
+    }
+
+    func test_trailerChoices_movieUsesItself() async {
+        var movie = BaseItemDto(id: "movie-1", name: "A Grand Day Out", type: .movie)
+        movie.localTrailerCount = 1
+        let viewModel = makeViewModel(itemID: "movie-1")
+        MockURLProtocol.requestHandler = { request in
+            if request.url?.path == "/Users/user-1/Items/movie-1" {
+                return try MockURLProtocol.encodedJSONResponse(for: request, value: movie)
+            }
+            return try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDtoQueryResult(items: [], totalRecordCount: 0))
+        }
+        await viewModel.load()
+        XCTAssertEqual(viewModel.trailerChoices(selectedSeasonID: nil), [.serverFile(owner: viewModel.item!)])
+    }
+
+    func test_trailerFileRequest_carriesTheTitle() async throws {
+        let viewModel = await loadedTrailerShow(trailers: [BaseItemDto(id: "trailer-1", name: "Trailer", type: .unknown)])
+        let season3 = mediaItem(BaseItemDto(id: "s3", name: "Season 3", type: .season, seriesName: "The Last of Us", indexNumber: 3))
+        let request = try await viewModel.trailerFileRequest(for: season3)
+        XCTAssertEqual(request?.itemID, "trailer-1")
+        XCTAssertEqual(request?.startFromBeginning, true)
+        XCTAssertEqual(request?.trailerTitle, "Trailer - The Last of Us S3")
+    }
+
+    /// Review Focus 2: the count says one, the file has gone.
+    func test_trailerFileRequest_staleCountGivesNoRequest() async throws {
+        let viewModel = await loadedTrailerShow(trailers: [])
+        let request = try await viewModel.trailerFileRequest(for: viewModel.seasons[0])
+        XCTAssertNil(request)
+    }
+
+    /// Review Focus 1: closing the trailer's player hands back its own outcome.
+    func test_trailersOutcome_leavesTheTitlesProgressAlone() async {
+        let viewModel = makeViewModel(itemID: "movie-1")
+        MockURLProtocol.requestHandler = { request in
+            try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDto(
+                id: "movie-1", name: "A Grand Day Out", type: .movie, runTimeTicks: 100 * 10_000_000,
+                userData: UserItemDataDto(playbackPositionTicks: 10 * 10_000_000, playedPercentage: 10, played: false)
+            ))
+        }
+        await viewModel.load()
+        let before = viewModel.item?.dto.userData
+        viewModel.applyOptimisticPlaybackPosition(PlaybackSessionOutcome(itemID: "trailer-1", positionSeconds: 40, durationSeconds: 40))
+        XCTAssertEqual(viewModel.item?.dto.userData, before)
+    }
+
+    /// Final review (#34): Jellyfin marks a short trailer played after a few
+    /// seconds, and taken as "the episode just played" that moved a show's
+    /// page to Next Up. A trailer's outcome is not the page's.
+    func test_trailersOutcome_neverAdvancesAShowPage() async {
+        let viewModel = await loadedEpisodeViewModel()
+        viewModel.applyOptimisticPlaybackPosition(
+            PlaybackSessionOutcome(itemID: "trailer-1", positionSeconds: 20, durationSeconds: 90, isTrailer: true))
+        MockURLProtocol.requestHandler = { request in
+            switch request.url?.path {
+            case "/Users/user-1/Items/trailer-1":
+                return try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDto(
+                    id: "trailer-1", name: "Trailer", type: .unknown,
+                    userData: UserItemDataDto(playbackPositionTicks: 0, playedPercentage: 100, played: true)))
+            case "/Shows/NextUp":
+                return try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDtoQueryResult(
+                    items: [BaseItemDto(id: "ep-6", name: "Ep 6", type: .episode, seriesId: "series-1", seasonId: "season-2")],
+                    totalRecordCount: 1))
+            case "/Users/user-1/Items/ep-6":
+                return try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDto(
+                    id: "ep-6", name: "Ep 6", type: .episode, seriesId: "series-1", seasonId: "season-2"))
+            default:
+                return try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDtoQueryResult(items: [], totalRecordCount: 0))
+            }
+        }
+        await viewModel.refreshItem()
+        XCTAssertEqual(viewModel.item?.id, "ep-5", "the page stays on its episode")
+    }
+
+    func test_playbackRequest_trailerTitleIsPartOfItsIdentity() {
+        XCTAssertNotEqual(
+            PlaybackRequest(itemID: "t", startFromBeginning: true).id,
+            PlaybackRequest(itemID: "t", startFromBeginning: true, trailerTitle: "Trailer - X").id)
     }
 
     // MARK: - What a play link plays (#406)

@@ -31,6 +31,9 @@ struct SkipSegmentOverlay: View {
     /// this slot, or the next one renders pre-shifted from the last gesture. See
     /// the `onChange` below.
     @State private var dragOffset: CGFloat = 0
+    /// As `NextUpOverlay.chromeTop`.
+    var chromeTop: CGFloat = .infinity
+    @State private var overlayMaxY: CGFloat = .infinity
 
     /// How far right a drag must travel to count as a dismiss rather than spring
     /// back — generous enough that a small correction while reaching for the
@@ -52,10 +55,11 @@ struct SkipSegmentOverlay: View {
                     .padding(.trailing, 20)
                     // Same bottom clearance as `NextUpOverlay`'s card; see that
                     // view for why it must clear the transport row.
-                    .padding(.bottom, 110)
+                    .padding(.bottom, NextUpOverlay.bottomClearance(chromeTop: chromeTop, overlayMaxY: overlayMaxY))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { overlayMaxY = $0 }
         .opacity(isVisible ? 1 : 0)
         .allowsHitTesting(isVisible)
         .accessibilityHidden(!isVisible)

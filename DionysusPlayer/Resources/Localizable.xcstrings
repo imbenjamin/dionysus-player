@@ -128,7 +128,13 @@
     "Couldn't connect to %@, even trusting its certificate. Check the address and try again." : {
 
     },
+    "Couldn't Play Trailer" : {
+
+    },
     "Expires" : {
+
+    },
+    "Get YouTube" : {
 
     },
     "Issued By" : {
@@ -1461,6 +1467,9 @@
     "Night Mode ending as scheduled" : {
 
     },
+    "Night Mode evens out loud scenes, caps the volume and dims the picture, by schedule or with one switch." : {
+
+    },
     "Night Mode On" : {
 
     },
@@ -1548,10 +1557,16 @@
     "Only a show has seasons." : {
 
     },
+    "Open App Store" : {
+
+    },
     "Open Dionysus Player on GitHub" : {
 
     },
     "Open Settings" : {
+
+    },
+    "Open YouTube" : {
 
     },
     "Order" : {
@@ -1687,6 +1702,9 @@
 
     },
     "Quick Connect is off on this server." : {
+
+    },
+    "Quiet when the house is asleep" : {
 
     },
     "Quiets and dims playback, by hand or on a schedule." : {
@@ -2136,6 +2154,9 @@
     "The start time is past the end." : {
 
     },
+    "The trailer couldn't be loaded from the server." : {
+
+    },
     "Theme" : {
 
     },
@@ -2315,13 +2336,28 @@
     "This title's default subtitle track can't be included in offline downloads. The download will have no subtitles unless you choose one manually later." : {
 
     },
+    "This trailer opens in YouTube." : {
+
+    },
     "Title" : {
+
+    },
+    "To watch this trailer, install the YouTube app from the App Store." : {
 
     },
     "Total duration: %@" : {
 
     },
     "Track %lld" : {
+
+    },
+    "Trailer" : {
+
+    },
+    "Trailer - %@" : {
+
+    },
+    "Trailers" : {
 
     },
     "Trust" : {
@@ -2430,6 +2466,9 @@
 
     },
     "Waiting for approval…" : {
+
+    },
+    "Watch Trailer" : {
 
     },
     "Watched" : {

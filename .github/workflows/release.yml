@@ -82,8 +82,8 @@ jobs:
       shards: 2
 
   tv-ui-tests:
-    # The Apple TV app's full UI suite on tvOS 27.0, as ui-tests runs the
-    # full iOS plan (see tv-ui-tests.yml for why only 27.0). Gates
+    # The Apple TV app's full UI suite on tvOS 27.2, as ui-tests runs the
+    # full iOS plan (see tv-ui-tests.yml for why only 27.2). Gates
     # tvos-release as ui-tests gates ios-release. A prerelease tag on develop
     # has otherwise only had the smoke plan on its PRs.
     #
@@ -427,16 +427,16 @@ jobs:
       - name: Download the tvOS runtime if the image lacks it
         run: |
           if xcrun simctl list runtimes available -j \
-            | jq -e '.runtimes[] | select(.platform == "tvOS" and .version == "27.0")' > /dev/null; then
-            echo "tvOS 27.0 is on the image"
+            | jq -e '.runtimes[] | select(.platform == "tvOS" and .version == "27.2")' > /dev/null; then
+            echo "tvOS 27.2 is on the image"
           else
-            xcodebuild -downloadPlatform tvOS -buildVersion 27.0
+            xcodebuild -downloadPlatform tvOS -buildVersion 27.2
           fi
 
       - name: Build and test (tvOS)
         # The same step as pr-checks.yml's "tvOS build and unit tests".
         # Through the shared action, which finds or creates exactly this
-        # device type on exactly tvOS 27.0. A destination by name alone broke
+        # device type on exactly tvOS 27.2. A destination by name alone broke
         # on image 20261104.0337.1 (2026-11-05), which carries the tvOS 27.0
         # runtime but no Apple TV 4K (3rd generation) on it.
         uses: ./.github/actions/build-and-test
@@ -445,7 +445,7 @@ jobs:
           test-plan: TVUnitTests
           platform: tvOS
           device-type: Apple TV 4K (3rd generation)
-          ios-version: "27.0"
+          ios-version: "27.2"
           result-bundle-path: .build/TVTestResults.xcresult
 
       - name: Upload test results

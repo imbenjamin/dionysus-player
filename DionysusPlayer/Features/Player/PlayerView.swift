@@ -63,6 +63,8 @@ struct PlayerView: View {
     /// What a `dionysus://play` link asked of this session (#406); see
     /// `PlaybackLinkOverrides`.
     var linkOverrides: PlaybackLinkOverrides? = nil
+    /// Set only for a trailer file (#34): the player's title, and nothing after it.
+    var trailerTitle: String? = nil
 
     @Environment(AppState.self) private var appState
     @Environment(\.dismiss) private var dismiss
@@ -291,7 +293,8 @@ struct PlayerView: View {
                     onCancel: { viewModel.dismissNextUp() },
                     imageFileURL: viewModel.nextEpisodeImageFileURL,
                     onDeleteAndPlayNext: viewModel.offersDeleteAndPlayNext
-                        ? { Task { await advanceToNextItem(deletingFinished: true) } } : nil
+                        ? { Task { await advanceToNextItem(deletingFinished: true) } } : nil,
+                    chromeTop: bottomChromeTop
                 )
 
                 // The same bottom-trailing slot and always-mounted treatment as
@@ -320,7 +323,8 @@ struct PlayerView: View {
                     // buffer through.
                     onDismiss: { segment in
                         viewModel.dismissSkipSegment(segment)
-                    }
+                    },
+                    chromeTop: bottomChromeTop
                 )
 
                 // The schedule switching Night Mode mid-play (`NightModeNotice`):
@@ -672,7 +676,8 @@ struct PlayerView: View {
             startFromBeginning: startFromBeginning || startSeconds != nil, mediaSourceID: mediaSourceID,
             downloadedItem: downloadedItem, downloadStore: downloadedItem != nil ? appState.downloadManager.store : nil,
             playbackQueue: playbackQueue,
-            linkOverrides: linkOverrides
+            linkOverrides: linkOverrides,
+            trailerTitle: trailerTitle
         )
         viewModel = newViewModel
         if newViewModel.linkShowsStats { showPlaybackStats = true }
@@ -726,7 +731,8 @@ struct PlayerView: View {
         // time its `.fullScreenCover(onDismiss:)` fires.
         if let viewModel {
             let outcome = PlaybackSessionOutcome(
-                itemID: itemID, positionSeconds: viewModel.currentTime, durationSeconds: viewModel.duration
+                itemID: itemID, positionSeconds: viewModel.currentTime, durationSeconds: viewModel.duration,
+                isTrailer: viewModel.trailerTitle != nil
             )
             onPlaybackEnded?(outcome)
             // Broadcast unconditionally, not only when a presenter passes

@@ -54,6 +54,13 @@ struct CollectionGridView: View {
             guard let itemID = DeletedItemBroadcaster.shared.lastDeletedItemID else { return }
             viewModel?.removeDeletedItem(itemID: itemID)
         }
+        // Back from the background: watched and favourite badges may have
+        // changed on another device (#528). No spinner, the grid stays.
+        .onChange(of: ForegroundRefreshBroadcaster.shared.token) {
+            // A first load still under way will bring today's data itself.
+            guard viewModel?.loadState == .loaded else { return }
+            Task { await viewModel?.load(keepingContent: true) }
+        }
     }
 
     /// Jumps to a uniformly-random item from whatever is currently filtered into

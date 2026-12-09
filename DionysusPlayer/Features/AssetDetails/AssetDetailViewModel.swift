@@ -188,6 +188,34 @@ final class AssetDetailViewModel {
         return await playbackDecision(for: target, isResume: target.canResume)
     }
 
+    /// Every level's own trailer (#34), broadest first: the show's, then the
+    /// season's, then an episode's (iOS's rail, the Apple TV's menu;
+    /// Benjamin, 2026-12-04); a movie is itself. On a show's page the season
+    /// is the picked one (`selectedSeasonID`, else `initialSeasonID`). `page`
+    /// is what the page is on when that isn't `item`: the Apple TV's show
+    /// page passes the episode Play starts.
+    func trailerChoices(selectedSeasonID: String?, on page: MediaItem? = nil) -> [TrailerChoice] {
+        guard let item = page ?? item else { return [] }
+        let season = { (id: String?) in self.seasons.first { $0.id == id } }
+        let levels: [MediaItem?]
+        if item.kind == .episode {
+            levels = [seriesItem, season(item.dto.seasonId), item]
+        } else if seriesID != nil {
+            levels = [seriesItem ?? item, season(selectedSeasonID ?? initialSeasonID)]
+        } else {
+            levels = [item]
+        }
+        return levels.compactMap { $0.flatMap(TrailerChoice.resolve) }
+    }
+
+    /// The session that plays `owner`'s trailer file from the start, titled
+    /// for it; nil when the server lists none (a stale `LocalTrailerCount`).
+    func trailerFileRequest(for owner: MediaItem) async throws -> PlaybackRequest? {
+        guard let trailer = try await client.localTrailers(userID: userID, itemID: owner.id).first else { return nil }
+        return PlaybackRequest(
+            itemID: trailer.id, startFromBeginning: true, trailerTitle: TrailerChoice.playerTitle(for: owner))
+    }
+
     /// The id `refreshItem()` re-fetches to keep `item` current: `itemID` itself
     /// for a Movie, Series or Episode load, but the Series' id for a Season load,
     /// where `item` was swapped to the Series' DTO.
@@ -1069,7 +1097,9 @@ final class AssetDetailViewModel {
     /// comment for why `refreshItem()` needs it: without it, the very poll
     /// this method is meant to be ahead of ends up undoing it.
     func applyOptimisticPlaybackPosition(_ outcome: PlaybackSessionOutcome) {
-        guard outcome.durationSeconds > 0 else { return }
+        // A trailer isn't the page's playback: Jellyfin marks a short one
+        // played in seconds, which `refreshItem()` read as "advance to Next Up".
+        guard outcome.durationSeconds > 0, !outcome.isTrailer else { return }
         optimisticPlaybackTarget = (
             itemID: outcome.itemID, ticks: Int64(outcome.positionSeconds * 10_000_000)
         )
@@ -1127,7 +1157,10 @@ final class AssetDetailViewModel {
     ///
     /// Polls `userDataCommitPollSchedule` until the returned userData differs
     /// from what we had, meaning the server caught up, or attempts run out.
-    func refreshItem() async {
+    /// - Parameter pollSchedule: the waits between fetches, the commit poll's
+    ///   by default. A return from the background (#528) passes `[0]`: there
+    ///   is no write of ours to wait for, and seven fetches a page added up.
+    func refreshItem(pollSchedule: [Double]? = nil) async {
         // `displayedItemID`, not `itemID`: identical except on a Season load,
         // where `item` was swapped to the Show's DTO and re-fetching `itemID`
         // would overwrite it with the tapped Season's.
@@ -1151,7 +1184,7 @@ final class AssetDetailViewModel {
         async let showPlaybackEpisodeUpdate: Void = refreshShowPlaybackEpisodeIfNeeded(isShowContent: isShowContent, images: images)
         async let nextEpisodeAdvance: Void = advanceToNextEpisodeIfCompleted(playedEpisodeID: playedEpisodeID)
 
-        for delay in Self.userDataCommitPollSchedule {
+        for delay in pollSchedule ?? Self.userDataCommitPollSchedule {
             try? await Task.sleep(for: .seconds(delay))
             // As in `refetchFavoriteWatchedTarget`, relying on
             // `cancelBackgroundWork()`.

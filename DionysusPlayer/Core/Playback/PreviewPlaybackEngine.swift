@@ -17,6 +17,7 @@ final class PreviewPlaybackEngine: PlaybackEngine {
     var onSourceTimeUpdate: ((TimeInterval) -> Void)?
     var onSubtitleTrackChange: ((Int?) -> Void)?
     var fontAttachments: [ASSFontAttachment] = []
+    var onFontAttachmentsChange: (() -> Void)?
     var onPictureInPicturePossibleChange: ((Bool) -> Void)?
     var onPictureInPictureActiveChange: ((Bool) -> Void)?
     var onSourceTimeFollowsPictureChange: ((Bool) -> Void)?

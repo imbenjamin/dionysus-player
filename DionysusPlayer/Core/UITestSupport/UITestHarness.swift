@@ -40,6 +40,12 @@ enum UITestHarness {
         if UITestConfiguration.disablesAnimations {
             UIView.setAnimationsEnabled(false)
         }
+
+        if let itemID = UITestConfiguration.watchedWhileAwayItemID {
+            NotificationCenter.default.addObserver(
+                forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
+            ) { _ in UITestStubURLProtocol.setWatched(true, itemID: itemID) }
+        }
     }
 
     /// Inserts the stub into a session configuration the app builds itself.

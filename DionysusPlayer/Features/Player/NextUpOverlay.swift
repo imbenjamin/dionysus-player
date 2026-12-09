@@ -40,6 +40,11 @@ struct NextUpOverlay: View {
     /// Now's place, so the card keeps two actions. To play on without
     /// deleting, the viewer lets the countdown run (Benjamin, 2026-11-20).
     var onDeleteAndPlayNext: (() -> Void)? = nil
+    /// Global y of the top of the player's bottom chrome (`BottomChromeTopKey`),
+    /// which the card sits above.
+    var chromeTop: CGFloat = .infinity
+    /// Global y of this overlay's bottom edge, to turn `chromeTop` into padding.
+    @State private var overlayMaxY: CGFloat = .infinity
 
     /// The thumbnail (and the countdown ring centered over it) is sized to
     /// match the episode-label/title text block next to it, rather than a
@@ -61,6 +66,16 @@ struct NextUpOverlay: View {
 
     private var isVisible: Bool { nextEpisode != nil && secondsRemaining != nil }
 
+    /// Bottom padding for a card in the player's bottom-trailing slot (this one
+    /// and `SkipSegmentOverlay`'s). 110pt clears the chrome at the default text
+    /// size; at accessibility sizes the chrome grows past it and the card sat
+    /// over the scrubber (#494), so its measured top wins when higher. That top
+    /// already carries the controls' own 16pt padding, so no gap is added.
+    static func bottomClearance(chromeTop: CGFloat, overlayMaxY: CGFloat) -> CGFloat {
+        guard chromeTop.isFinite, overlayMaxY.isFinite else { return 110 }
+        return max(110, overlayMaxY - chromeTop)
+    }
+
     /// Fraction of the countdown still remaining, for the ring's trim — `1`
     /// (a full circle) right as the countdown starts, shrinking to `0` as
     /// `secondsRemaining` counts down. `nil` (drawn as an empty ring) when
@@ -76,15 +91,21 @@ struct NextUpOverlay: View {
             HStack {
                 Spacer()
                 card
+                    // Capped like an overlay on video: at AX XXXL the card was
+                    // as tall as the gap above the scrubber and covered the
+                    // transport whatever its position (#494, Benjamin,
+                    // 2026-12-06). Buttons still stack (`stacksButtons`).
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility1)
                     .padding(.trailing, 20)
-                    // Clears the transport row (scrubber/buttons), which
-                    // spans the full width near the bottom edge — see this
-                    // view's doc comment on why the two need to coexist
-                    // rather than one hiding the other.
-                    .padding(.bottom, 110)
+                    // Clears the scrubber and the row beneath it, which span
+                    // the full width near the bottom edge — see this view's
+                    // doc comment on why the two need to coexist rather than
+                    // one hiding the other.
+                    .padding(.bottom, Self.bottomClearance(chromeTop: chromeTop, overlayMaxY: overlayMaxY))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { overlayMaxY = $0 }
         .opacity(isVisible ? 1 : 0)
         .allowsHitTesting(isVisible)
         .accessibilityHidden(!isVisible)

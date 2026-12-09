@@ -1410,7 +1410,10 @@ struct PlayerControlsOverlay: View {
             ZStack(alignment: .topLeading) {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        if let logoURL = viewModel.offlineLogoURL ?? item.logoImageURL {
+                        // A trailer (#34) names itself: "Trailer - A Grand Day Out".
+                        if let trailerTitle = viewModel.trailerTitle {
+                            titleText(trailerTitle)
+                        } else if let logoURL = viewModel.offlineLogoURL ?? item.logoImageURL {
                             if logoURL.isFileURL {
                                 LocalFileImage(url: logoURL, contentMode: .fit)
                                     .frame(maxWidth: 240, maxHeight: 60, alignment: .leading)
@@ -1446,7 +1449,8 @@ struct PlayerControlsOverlay: View {
                 // a VoiceOver user no name for what is playing, the one thing
                 // this row exists to say. `AccessibilityAuditTests` catches it.
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(item.accessibilityDescription)
+                .accessibilityLabel(viewModel.trailerTitle ?? item.accessibilityDescription)
+                .accessibilityIdentifier(A11yID.Player.title)
 
                 #if DEBUG
                 // Test-only, and a sibling of the `.ignore`-collapsed `HStack`

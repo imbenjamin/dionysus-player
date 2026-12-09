@@ -100,6 +100,12 @@ struct HomeView: View {
             guard !oldPath.isEmpty, newPath.isEmpty else { return }
             Task { await viewModel?.softRefresh() }
         }
+        // Soft refresh on the app's return from the background (#528), while
+        // Home's root is on show: a pushed page refreshes itself.
+        .onChange(of: ForegroundRefreshBroadcaster.shared.token) {
+            guard isActiveTab, path.wrappedValue.isEmpty else { return }
+            Task { await viewModel?.softRefresh() }
+        }
         // Measured on this view's own frame, not inside the scrolled content:
         // safe area insets don't change as content scrolls, so this doesn't
         // reheat the geometry cost `ScrollBottomObserver` describes. See

@@ -62,6 +62,25 @@ final class DetailJourneyTests: TVUITestCase {
         XCTAssertEqual(XCTWaiter().wait(for: [changed], timeout: 5), .completed)
     }
 
+    /// #528: a title marked watched on another Apple TV while this one slept
+    /// shows as watched when the app comes back, on the page left open.
+    func test_returningFromTheBackground_refreshesThePageOnShow() {
+        let movie = UITestFixtureIdentity.primaryMovieID
+        let app = launch(seedSession: true, extraArguments: ["-UITestWatchedWhileAway", movie])
+        XCTAssertTrue(app.buttons[A11yID.TV.Main.heroPlay].waitForExistence(timeout: 10), "Home's hero shows Play")
+        app.open(URL(string: "dionysus://item/\(movie)")!)
+        let watched = app.buttons[A11yID.TV.Detail.watched]
+        XCTAssertTrue(watched.waitForExistence(timeout: 10))
+        let before = watched.label
+
+        XCUIRemote.shared.press(.home)
+        // tvOS takes a moment to move the app to the background; brought
+        // back before then, it never left.
+        XCTAssertTrue(poll(timeout: 10) { app.state == .runningBackground || app.state == .runningBackgroundSuspended }, "The app went to the background")
+        app.activate()
+        XCTAssertTrue(poll(timeout: 10) { watched.label != before }, "The page refreshed on return and shows the title watched")
+    }
+
     /// Review Focus 2. Six pages deep is past the cap (four live pages), so
     /// the first detail pages are torn down and rebuilt on the way back.
     func test_moreLikeThisChain_pastTheCap_unwindsToTheRootTile() {

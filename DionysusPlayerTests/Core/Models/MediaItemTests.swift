@@ -1234,6 +1234,13 @@ final class MediaItemTests: XCTestCase {
         XCTAssertFalse(makeLibrary(collectionType: nil).isAudioLibrary)
     }
 
+    func test_isLiveTVLibrary_trueOnlyForLiveTVCollectionType() {
+        XCTAssertTrue(makeLibrary(collectionType: "livetv").isLiveTVLibrary)
+        XCTAssertFalse(makeLibrary(collectionType: "music").isLiveTVLibrary)
+        XCTAssertFalse(makeLibrary(collectionType: "tvshows").isLiveTVLibrary)
+        XCTAssertFalse(makeLibrary(collectionType: nil).isLiveTVLibrary)
+    }
+
     // MARK: studios / decade — CollectionGridView's Studios/Decade filters
 
     func test_studios_mapsNameGuidPairsToJustTheNames() {

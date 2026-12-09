@@ -1,8 +1,8 @@
 name: tvOS UI tests
 
 # The Apple TV app's UI tests (DionysusTVUITests), the tvOS counterpart of
-# ui-tests.yml. Called by pr-checks.yml (smoke plan, tvOS 27.0) and
-# nightly-ui-tests.yml (full plan on tvOS 27.0, smoke plan on tvOS 26.5).
+# ui-tests.yml. Called by pr-checks.yml (smoke plan, tvOS 27.2) and
+# nightly-ui-tests.yml (full plan on tvOS 27.2, smoke plan on tvOS 26.5).
 #
 # An Apple TV 4K (3rd generation), on GitHub's `xcode-27` image (macOS 27),
 # which every job has used since 2026-10-20; tvOS moved first. On tvOS
@@ -13,6 +13,15 @@ name: tvOS UI tests
 # tvOS 27.0 passes (#319). tvOS 26.5 passed on a Mac until 2026-11-18 (#488).
 # Every Apple TV the app supports has the same 1920×1080pt screen.
 #
+# tvOS 27.2, pinned (the version is in the required check names). It was
+# 27.0 until 2026-12-02: from image 20261104 on, the tvOS 27.0 runtime (a
+# cryptex mount, as is watchOS 27.0's) dropped off the runner mid-job, often
+# about 8 minutes after boot, so the Simulator shut down mid-plan ("Test
+# crashed with signal term."), the rerun found no device, or boot failed
+# with "cannot determine the runtime bundle" (#445). No 27.2 runtime was
+# seen to go, iOS's included; 27.2 carries the same Apple TV 4K (3rd
+# generation), and Xcode 27.1 runs it as it runs iOS 27.2 (ui-tests.yml).
+#
 # tvOS 26.5, the deployment floor's major, isn't on the image and is
 # downloaded (3.76 GB, about five minutes). Until it passes in CI it runs
 # nightly only, as an allowed failure, so it neither gates a PR nor turns
@@ -21,8 +30,8 @@ name: tvOS UI tests
 # alike in CI, and since 2026-11-18 a Mac fails every time too (#488;
 # TESTING.md, "Not tvOS 26.5").
 #
-# On tvOS 27.0 the same stale tree still shows up now and then: about 5% of
-# test attempts in CI see a page or a focus change late or never, spread
+# On tvOS 27.0 the same stale tree still showed up now and then: about 5% of
+# test attempts in CI saw a page or a focus change late or never, spread
 # across every journey, against about 1.5% on a Mac (measured over seven
 # full runs, 2026-10-15). A retry relaunches the app and passes, so
 # `retry-tests-on-failure` gives each failing test up to five attempts.
@@ -54,7 +63,7 @@ on:
           (and so each check's) carries its version.
         required: false
         type: string
-        default: '["27.0"]'
+        default: '["27.2"]'
       allow-failure:
         description: >-
           Let the jobs fail without failing the calling workflow, for a leg
@@ -201,7 +210,7 @@ jobs:
 
   tv-ui-tests:
     # ⚠️ This name is half of each check's context, "<caller job name> /
-    # <this name>", e.g. "tvOS UI smoke tests / Apple TV 4K, tvOS 27.0". If a
+    # <this name>", e.g. "tvOS UI smoke tests / Apple TV 4K, tvOS 27.2". If a
     # ruleset requires it, renaming this or changing a version means
     # updating the ruleset in the same breath.
     #

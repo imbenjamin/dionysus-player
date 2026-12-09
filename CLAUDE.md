@@ -24,7 +24,7 @@ its release notes, which have disagreed with it.
 image) **and with Xcode 27.2 (27B52) on the Mac.** Locally the iOS
 Simulators run iOS 27.2 (the iPhone Duo has its own 27.2 runtime) and 18.6,
 the Apple TV ones tvOS 27.2 and 26.5; CI's are iOS 27.2, the Duo's 27.1,
-18.6, tvOS 27.0 and (nightly smoke, allowed to fail) tvOS 26.5. So a break
+18.6, tvOS 27.2 and (nightly smoke, allowed to fail) tvOS 26.5. So a break
 that shows only in CI may be 27.1-only: CI is the gate. CI's OS versions
 are pinned, never "the newest": the required check names carry them, so
 changing one means updating both rulesets in the same change. AetherEngine
@@ -295,7 +295,10 @@ remembers the last credentials that succeeded and, on a 401, signs in again
 and retries with backoff (`reauthBackoffSchedule`) before giving up as
 `.notAuthenticated`; a shared server can invalidate a token for reasons
 outside the app. Concurrent 401s share one re-authentication, and a 401 on a
-token another request has already replaced retries with the new one. A wrong
+token another request has already replaced retries with the new one. The new
+token is saved to the stored session (`onReauthenticated`, set by
+`AppState.makeClient`), so the next launch and the Top Shelf's mirror don't
+keep the revoked one (#501). A wrong
 password at first sign-in isn't affected (`authenticate` is sent with
 `requiresAuth: false`). `AppState.signOut()` clears the remembered
 credentials, so a request still in flight can't sign the signed-out user back
@@ -392,6 +395,17 @@ exposes a `LoadState`-style enum (`idle`/`loading`/`loaded`/`failed`). **View
 models take an already-resolved `client` and `userID`** (see
 `HomeViewModel.init`), never `AppState`.
 
+**Every return from the background refreshes the pages in place** (#528;
+Benjamin, 2026-12-06: any time away, both apps), since progress made on
+another device is otherwise stale. Each app's scene-phase handler bumps
+`ForegroundRefreshBroadcaster`'s token on `.active` after `.background`,
+never while a player is up. iOS: Home's root (`softRefresh`), every mounted
+detail page (`refreshItem(pollSchedule: [0])`, one fetch: the commit poll's
+seven were for a write of ours) and every loaded library grid
+(`load(keepingContent:)`, no spinner, kept on failure, dropped if the sort
+changed meanwhile). Apple TV: the page on show, with the call it
+makes on coming back on show (a detail page's with one fetch). A new page that shows user data listens too.
+
 What Home's rails select is a placeholder per the view models' doc comments;
 don't over-invest in curation without checking whether it's being redesigned.
 The Recently Added rails ask `/Items/Latest` of the first Movies and TV Shows
@@ -446,6 +460,47 @@ arbitrary. The rule is `MediaVersionChoice`, the pure part, and
   every episode first and asks once if they share the same versions, else per
   episode. A download isn't a resume, so neither saves a playback preference.
   A collection's bulk download doesn't exist yet (#468).
+
+### Trailers (#34)
+
+**A trailer file on the server plays in the app; a YouTube trailer opens in
+YouTube, never in the app**, after saying so ("This trailer opens in
+YouTube."): embedding YouTube's player, or extracting its streams, is against
+its terms. Design: `docs/superpowers/specs/2026-12-03-trailers-design.md`.
+
+- **Every level's trailer is offered, broadest first**
+  (`AssetDetailViewModel.trailerChoices`): the show's, then the season's,
+  then an episode's (Benjamin, 2026-12-04); a movie is itself. On one item
+  a file (`LocalTrailerCount`) beats a link (`RemoteTrailers`)
+  (`TrailerChoice.resolve`). Only a
+  valid 11-character YouTube id counts as a link. Seasons ask for both
+  fields (`JellyfinAPIClient`'s season `Fields`). Jellyfin can hold a trailer
+  at every level (checked against its `BaseItem`), though shows usually have
+  one only at the top. A file is fetched only when chosen
+  (`/Items/{id}/LocalTrailers`); a stale count says "Couldn't Play Trailer".
+- **iOS shows a compact card below the tabs** (`TrailerCard`), not a button
+  in the play row, which Resume, Restart and Download already crowd
+  (Benjamin, 2026-12-04); several make a horizontal rail ("Trailers"), each
+  card led by whose it is, as the Apple TV's menu names it, then the link's
+  own name (`TrailerChoice.linkName`), and identified by its owner
+  (`A11yID.AssetDetail.trailerButton(_:)`). A YouTube trailer's still is YouTube's own
+  (`i.ytimg.com/vi/<id>/hqdefault.jpg`, the one size every video has),
+  loaded as the page appears, which `PRIVACY.md`'s "Trailers" covers.
+  **The Apple TV shows a film icon after Play and Restart**
+  (`TVTrailerButton`), a system `Menu` naming each when there are several,
+  as More Actions' Delete does (XCUITest reports no focus on it: journeys
+  press through it, as More's do). On a show's page it follows the episode
+  Play starts, read from the season's list, which asks for both trailer
+  fields (`TVShowDetailView.trailerSubject`; the resolved episode lacks
+  them). It asks with `TVConfirmation` pages: "Watch Trailer", or "Get
+  YouTube" when the YouTube app isn't installed, offering the App
+  Store when that link opens (`TrailerLauncher`, `LSApplicationQueriesSchemes`
+  lists `youtube`). iOS opens the web link, which the YouTube app takes if
+  it's installed.
+- **A trailer session is a `PlaybackRequest` with `trailerTitle`**: the
+  player is titled "Trailer - {title}" ("Trailer - The Last of Us S3" for a
+  season), Now Playing shows it, and it offers no next episode. It starts
+  from the beginning and doesn't touch the title's own resume point.
 
 ### Deleting a season
 

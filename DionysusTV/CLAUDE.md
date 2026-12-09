@@ -144,11 +144,17 @@ model, which the shell keeps per path entry.
   it until it holds (`tvPageIsOnShow`). Search does the same by hand.
 - **A hidden page claims nothing and remembers nothing** (the `tvPageIsOnShow`
   guards), or it would answer for the page above it. A page refreshes its data
-  when it comes back on show, without tearing down its views.
+  when it comes back on show, without tearing down its views, **and when the
+  app returns from the background** (#528: the Apple TV woken after progress
+  made on another), unless a player is up or Who's Watching? takes over
+  (`ForegroundRefreshBroadcaster`, root `CLAUDE.md`, "Features").
 - **A page coming back on show ignores tvOS's focus on its header for a
   moment** (`TVDetailLanding.settling`): tvOS focuses Play before the page
   restores its tile, and taken at its word that scrolled to the top and cut
-  off a Continue Watching tile (Benjamin, 2026-10-07).
+  off a Continue Watching tile (Benjamin, 2026-10-07). Where focus is once
+  the moment ends counts: back on Home's hero by its sidebar row, the move
+  to Play fell inside it, and the backdrop stayed hidden until focus moved
+  again (2026-12-02).
 
 **Away from its landing view, Menu first takes a page back to it**
 (Benjamin, 2026-10-07; `tvMenuReturnsToLanding`): to the top with focus on

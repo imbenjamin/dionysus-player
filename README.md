@@ -17,6 +17,9 @@
   <a href="https://testflight.apple.com/join/sHQMQtjM"><img src="https://img.shields.io/badge/TestFlight-Beta%20Releases-blue?logo=appstore" alt="TestFlight Beta Releases"></a>
   <a href="https://testflight.apple.com/join/2Apu47vM"><img src="https://img.shields.io/badge/TestFlight-Stable%20Releases-blue?logo=appstore" alt="TestFlight Beta Releases"></a>
 </p>
+<p align="center">
+  <a href="https://apps.apple.com/us/app/dionysus-player/id6803951723"><img alt="Download on the App Store" src="https://appure.io/badges/appstore/black/en.svg" height="40" /></a>
+</p>
 
 ## About Dionysus
 
@@ -89,14 +92,13 @@ The App Store's own sets are captured against a separate server (see
 
 ## Downloading Dionysus
 
-Dionysus Player v1.2.0 is on the App Store for Apple TV; the iPhone and iPad
-version is still in Apple's review. The App Store link will be added to this
-page once it's approved.
+<a href="https://apps.apple.com/us/app/dionysus-player/id6803951723">Dionysus Player is on the App Store for iOS, iPadOS and Apple TV.</a>
 
-In the meantime, please use the TestFlight links for installing both iOS and
-tvOS releases to your device. There are different links for releases.
+For the most cutting edge versions before they hit the App Store, please use 
+the TestFlight links for installing both iOS and tvOS releases to your 
+device. There are different links for releases.
 
-If you are unsure, please use the Stable Releases link.
+If you are unsure, please use the App Store distribution, or the Stable Releases TestFlight link.
 
 - **[Alpha Releases](https://testflight.apple.com/join/M6cu7Afs)** - 
   unstable, cutting-edge, first view of features.
@@ -156,6 +158,8 @@ If you are unsure, please use the Stable Releases link.
   1080p, a Director's Cut) asks which to play, marking the one you played
   last, and which to download. Resuming plays the version you were watching
   without asking; the next episode carries your choice on by itself.
+- **Trailers** — a trailer stored on the server plays in the app; a YouTube
+  trailer opens in YouTube. Shows fall back from episode to season to show.
 - **Downloads** — see below; this is the differentiator.
 - **Spatial Audio** — TrueHD Atmos and DTS:X with their height channels;
   see below.

@@ -13,8 +13,8 @@ comment); "Where each thing is tested" at the end says where to look.
 | `DionysusPlayerUITests` | `UITests-Smoke` | Seven iOS journeys (first-run sign-in, a seeded session, Home and a grid to a detail page, the player, Search, Profile's Spatial Audio settings) and the keychain-reset check | Every PR into `develop`: iPhone and iPad on iOS 27.2, the Duo closed and open on 27.1 |
 | | `UITests-Full` | Every iOS journey and audit | Nightly, PRs into `stable`, releases; iPhone and iPad on every supported iOS |
 | `DionysusTVTests` | `TVUnitTests` | The Apple TV app's own tests, plus the shared ones run on tvOS | Every PR |
-| `DionysusTVUITests` | `TVUITests-Smoke` | Seven Apple TV journeys: first launch to sign-in, Home, a detail page from Home and from a library, Search, the player | Every PR, tvOS 27.0; nightly on tvOS 26.5 as an allowed failure |
-| | `TVUITests` | Every Apple TV journey and audit | Nightly and PRs into `stable`, tvOS 27.0 |
+| `DionysusTVUITests` | `TVUITests-Smoke` | Seven Apple TV journeys: first launch to sign-in, Home, a detail page from Home and from a library, Search, the player | Every PR, tvOS 27.2; nightly on tvOS 26.5 as an allowed failure |
+| | `TVUITests` | Every Apple TV journey and audit | Nightly and PRs into `stable`, tvOS 27.2 |
 | `Scripts/ci/test_*.py` | none (`unittest`) | The CI's own scripts: the UI-test rerun and its failure classifier | Every PR, `CI scripts` job, on Linux |
 
 Unit tests run in-process with no real network and take seconds. UI tests
@@ -48,7 +48,8 @@ python3 -m unittest discover -s Scripts/ci -v
 Use whatever `xcrun simctl list devices available` shows. Check Apple TV
 changes on a tvOS 26 Simulator as well as 27: 26.0 is the floor and focus
 behaves differently there. That check is by hand (idb, or the remote), not
-by journey: XCUITest reads a stale tree on tvOS 26.5 ("Not tvOS 26.5",
+by journey: XCUITest reads a stale tree on tvOS 26.5, so the journeys that
+move through the sidebar or open a page skip there ("Not tvOS 26.5",
 below).
 
 The Apple TV commands name the 4th generation, on tvOS 27.2: Xcode 27.2 on the
@@ -256,6 +257,12 @@ Keychain as it's made.
   episode near its end. One item only, so the item advanced to doesn't
   advance again mid-assertion (the Apple TV's auto-advance version
   journeys, #289).
+- `-UITestWatchedWhileAway <itemID>` marks that item watched in the stub as
+  the app goes to the background, as another device would while it's away
+  (`UITestConfiguration.watchedWhileAwayItemID`, #528). A journey pressing
+  Home waits for the app to leave the foreground before `activate()`, or it
+  never left, and skips where it doesn't: on the iPhone Duo Simulator (CI,
+  iOS 27.1) a Home press leaves the app in the foreground.
 - `-UITestNightModeScheduledSwitchAfter <seconds>` switches Night Mode the
   other way that long after the first player opens, as a schedule boundary
   would (`UITestHarness.scheduleNightModeSwitchIfAsked`, once a launch), so
@@ -288,6 +295,13 @@ Keychain as it's made.
   (twice the size, yellow, a window) in for the Simulator's caption settings,
   which a test can't change; the Subtitle Style journeys compare the
   cue's height with System and Dionysus.
+- Trailers (#34) never leave the app under the harness: `TrailerLauncher`
+  records the URL it was asked to open in a one-point probe
+  (`A11yID.UITest.openedURL`, its value), which `TrailerJourneyTests` read on
+  both platforms. `-UITestYouTubeInstalled` and `-UITestAppStoreLinkOpens`
+  stand in for `canOpenURL` (the Apple TV's "Get YouTube" branch). The
+  stub's movie 11 has a trailer file (`trailer-01`) and a link, movie 12 a
+  YouTube link only.
 - The hero's timer, the 3D tilt and the welcome (`-onboarding.welcomeCompleted
   YES`) are switched off through the app's own `@AppStorage` keys straight from
   the launch arguments. `UITestCase.launch` and `TVUITestCase.launch` skip the
@@ -366,6 +380,7 @@ JSON, so a DTO change is a compile error rather than silent rot.
 | `serverError` | Browse endpoints 500; sign-in still works |
 | `unauthorized` | Browse endpoints 401 once per path, then succeed (silent re-auth) |
 | `revokedSessions` | Password sign-in and a Quick Connect token's `/Users/Me` answer 401; Quick Connect still signs in |
+| `showTrailers` | The show has a YouTube trailer, Season 1 a trailer file and S1:E2 (where Play lands) a YouTube trailer (#34): iOS's show page lists the show's and the season's in its rail, the Apple TV all three in Trailer's menu, broadest first |
 | `offline` | Every request fails as unreachable |
 | `noDeletePermission` | `CanDelete: false` everywhere, `DELETE` refused |
 | `folderlessSeasons` | Made-up seasons, so Delete Season goes episode by episode |
@@ -374,7 +389,7 @@ JSON, so a DTO change is a compile error rather than silent rot.
 | `multipleVersions` | Several versions of some titles (movie 1 in 4K HDR10 and 1080p, movie 2 as Original and Director's Cut, Season 1 in 4K and 1080p, Season 2 mixed); `/PlaybackInfo` filters by `MediaSourceId` |
 | `noPlaylistEditPermission` | Every playlist's permission lookup 404s; adds and removals 403 |
 | `slowLogoImage` | Every logo held 18s from its own request, never cached or shared between views, so the watched view shows its fallback |
-| `slowSubtitleFonts` | The font attachments held, to prove fonts don't gate the script |
+| `slowSubtitleFonts` | A server transcode with its font attachments held, to prove fonts don't gate the script |
 | `showWithoutEpisodes` | The show's seasons with no episodes and no Next Up |
 | `customHTTPPort` | Nothing answers on 8096, so the HTTP fallback asks for the port |
 | `quickConnectDisabled` / `quickConnectExpiring` / `quickConnectPending` | Quick Connect off; the first code expires; no code is ever approved |
@@ -606,7 +621,8 @@ it; everything in the modal is still audited.
    button was. The helper waits for the keyboard first, then a still frame.
    The iPad's number pad is a popover from 27.2, whose first outside tap only
    closes it, so a screen typed into on it submits by itself (the Quick
-   Connect approval code) or the audit closes it first. Closing it leaves
+   Connect approval code), asks the iPad for the docked keyboard's number
+   layer instead (the HTTP-port alert, #438), or the audit closes it first. Closing it leaves
    the field focused, and the pad comes back with the next dialog, eating
    that dialog's tap too: a button that opens a dialog over a field drops
    its focus first (`DownloadsQualityLadderView`'s Reset All).
@@ -786,15 +802,15 @@ it), and held wide a detail page's book spread replaces the hero
 
 **Apple TV** has its own reusable workflow, `.github/workflows/tv-ui-tests.yml`:
 an Apple TV 4K (3rd generation) with Xcode 27.1 on GitHub's `xcode-27` image,
-one job per tvOS version. `TVUITests-Smoke` runs on tvOS 27.0 on PRs into `develop`;
-`TVUITests` on 27.0 nightly, on PRs into `stable`, and in `release.yml` before
+one job per tvOS version. `TVUITests-Smoke` runs on tvOS 27.2 on PRs into `develop`;
+`TVUITests` on 27.2 nightly, on PRs into `stable`, and in `release.yml` before
 `tvos-release` archives anything. The tvOS unit tests and `tvos-release` use
 the same Xcode and image, so what's tested is what ships: built with Xcode
 26.6, the app got tvOS 26's focus rendering on tvOS 27, light labels on a
 focused button's white platter. `pr-checks.yml`'s Release build compiles the
 Apple TV app and its extension as well as iOS, with the same Xcode 27.1. Every
 tvOS job picks its Simulator through `.github/actions/build-and-test` (that
-device type on exactly tvOS 27.0, created when the image has none), never by
+device type on exactly tvOS 27.2, created when the image has none), never by
 name: image 20261104.0337.1 (2026-11-05) carries tvOS 27.0 but no Apple TV 4K
 (3rd generation) on it, and `pr-checks.yml`'s and `release.yml`'s tvOS unit
 tests, then named by destination, failed there. A failed job uploads
@@ -820,7 +836,7 @@ resolve cold until the next nightly. Every `xcodebuild` call passes
 
 **The nightly unit flake hunt** (`Unit flake hunt / iOS` and `/ tvOS` in
 `nightly-ui-tests.yml`) runs the unit suites on an iPhone 16
-(iOS 27.2) and an Apple TV 4K (tvOS 27.0), five times over with
+(iOS 27.2) and an Apple TV 4K (tvOS 27.2), five times over with
 `-run-tests-until-failure`, in random order. xcodebuild has no
 `-test-execution-ordering` flag, so the order comes from `UnitTests-Random`
 and `TVUnitTests-Random`: copies of the unit plans with
@@ -843,7 +859,15 @@ fails when a pair differs in anything but the order and the configuration's id
   inside a launch brings it back, so journeys can't wait it out. It isn't the
   app, Xcode, the runtime build or the host; it's settled as a limitation,
   not chased further. So 26.5 runs nightly only, as `tvOS floor smoke tests`
-  with `allow-failure`, and floor checks are by hand: the remote through idb
+  with `allow-failure`, and **since 2026-12-03 a journey skips on tvOS 26
+  unless its class says `runsOnTVOS26`** (`TVUITestCase`): only launch, Home
+  and onboarding do, the smoke journeys that never moved through the
+  sidebar or opened a page and passed on every 26.5 nightly. Before that the
+  stale tree failed journeys on seven of the eight red nights from
+  2026-11-23 to 12-01, which said nothing; now red means the app failed on
+  the floor (or the runtime went, #515).
+  A new journey skips there by default. Floor checks of navigation are by
+  hand: the remote through idb
   (`idb ui key --udid <udid> <code>`: up 82, down 81, left 80, right 79,
   Select 40, Menu 41), `idb ui describe-point` on the focused item, and
   `xcrun simctl io <udid> screenshot`. A journey's own launch arguments
@@ -912,7 +936,10 @@ fails when a pair differs in anything but the order and the configuration's id
   rest of the plan, but neither it nor the plan's retry runs that test again,
   so each shard failed on a random test. Not reproduced on this Mac (a tvOS
   27.0 Simulator idle for 14 minutes under Xcode 27.2), nor seen in the iOS
-  jobs. **A test past its time allowance is lost the same way** (2026-11-29,
+  jobs. The cause turned out to be the tvOS 27.0 runtime itself dropping off
+  the runner (devices read `runtime: (null)`, the rerun found no device), so
+  tvOS moved to 27.2 on 2026-12-02 (#445; `tv-ui-tests.yml`'s header); the
+  rerun stays for the next shutdown. **A test past its time allowance is lost the same way** (2026-11-29,
   iPhone, iOS 27.2: `app.launch()` never returned while the app sat idle,
   the runner stuck in XCTest's accessibility bring-up): xcodebuild restarts
   the runner and goes on, but runs none of the test's retries. When a plan
@@ -932,6 +959,26 @@ fails when a pair differs in anything but the order and the configuration's id
   under "Rerun after the Simulator shut down or a test hung", each with a
   `::warning title=Rerun after a crash::` saying which, so the job is green
   but the crash or hang is never hidden.
+- **The whole plan reruns when the Simulator's runtime goes mid-plan**
+  (#515). On the image of 2026-11-11 the tvOS 26.5 floor job lost its runtime
+  part-way through the plan in four of eight failed nightlies (2026-11-23 to
+  12-01): xcodebuild couldn't install the app for the next test (`Unable to
+  boot device because we cannot determine the runtime bundle`, or `Unable to
+  locate launchd_sim` in the runtime's cryptex mount on tvOS 27.0), recorded
+  that test as `Test crashed with signal term.` and the runner's error as
+  `Failed to prepare device …`, and **stopped, so the tests after it never
+  ran**. When every failure is of that kind (`crashed_tests.py` ignores the
+  runner's error as it does a failed relaunch) and the log holds one of those
+  two messages, the step treats it like a runner that died before any test:
+  `::warning::Infrastructure failure (<message>); …`, a reboot and the whole
+  plan once more, never a third time. A real failure beside it still fails,
+  and did in some of those four nightlies.
+  **Before either rerun, a Simulator that won't boot is shut down and tried
+  once more after `xcrun simctl list runtimes`**, which makes CoreSimulator
+  look for the runtime again, as "Wait for the simulator" does: there it
+  brought a 26.5 Simulator back after this same error (nightly, 2026-12-01).
+  The rest of those failures are real `XCTAssertTrue` failures in four tvOS
+  26.5 journeys (grid, detail, player, search), which this doesn't touch.
 - **Every job that runs the action has a summary listing its failed and
   retried tests.** The action's last step, "Summarize results" (`if: always()`, never fails the job), reads
   the result bundle with `xcresulttool get test-results tests` and
@@ -990,16 +1037,22 @@ fails when a pair differs in anything but the order and the configuration's id
   multi-step journey failing all three of xcodebuild's default attempts, and
   one job of the full plan took about an hour of test time, leaving the
   90-minute limit no room for retries (`v1.2.0-alpha.3` ran out).
+  tvOS 27.2 does the same (#492, nightly of 2026-12-02): the rail's Search
+  row and a detail page's Play were on screen in the recordings while the
+  tree still showed the collapsed rail and Home. It reads as a flaky
+  `TVShellJourney` step, so every assertion there names the step it waits
+  for; retime its presses only for a failure whose recording shows the app
+  wrong too.
 
 **Required checks.** Both branches require the iOS build and unit tests, the
 Release compile, GitGuardian and `tvOS build and unit tests`. `develop` adds
 the smoke checks: `UI smoke tests / iPhone, iOS 27.2` and `/ iPad, iOS 27.2`,
 `UI smoke tests / iPhone Duo closed, iOS 27.1` and `/ iPhone Duo open, iOS
-27.1`, and `tvOS UI smoke tests / Apple TV 4K, tvOS 27.0`. `stable` adds
+27.1`, and `tvOS UI smoke tests / Apple TV 4K, tvOS 27.2`. `stable` adds
 CodeQL's `Analyze (actions)` (`Analyze (swift)` is paused and off the
 ruleset, see `codeql.yml`), the eight `Full UI tests / …` checks (iPhone and
 iPad on iOS 27.2 and 18.6, and `iPhone Duo <pose>, iOS 27.1` for closed,
-open, book and tabletop) and `Full tvOS UI tests / Apple TV 4K, tvOS 27.0`,
+open, book and tabletop) and `Full tvOS UI tests / Apple TV 4K, tvOS 27.2`,
 which is why a PR into `stable` runs both full plans (`pr-checks.yml`'s
 `ui-full` and `tv-ui-full` jobs, named to match) and no smoke. A smoke job
 skipped on a `stable` PR reports no per-device check, so `stable` mustn't
@@ -1014,6 +1067,21 @@ on a branch (`gh workflow run nightly-ui-tests.yml --ref <branch>`) is a dry
 run of a release's UI stage. When CI moves to a new Xcode, the Xcode version
 (`setup-ios-project`), runner labels and `ui-tests.yml`'s version list change
 together. The iOS matrix is the latest pinned version plus the 18.6 floor.
+
+**Coverage of the floor's older branches (#456).** The nightly passes
+`floor-coverage: true`, so the iOS 18.6 jobs build and test with
+`-enableCodeCoverage YES` (`build-and-test`'s `code-coverage` input) and
+upload their bundles even when green. The PR gate and releases leave it off.
+To see whether a test reaches the older branch of an `#available` check,
+download a floor bundle and read the file's line counts:
+`xcrun xccov view --archive --file-list <bundle>` gives the path, and
+`xcrun xccov view --archive --file <path> <bundle>` the hits per line.
+Measured once on 2026-12-01, the full plan on iPhone 16 / iOS 18.6 (64 min
+locally with coverage on, 290 tests): every one of the 27 `#available(iOS 26…`
+and `27.x` checks in `DionysusPlayer/` ran its older side (the `else`, or
+the code past a `guard` or a `ToolbarSpacer` check), and none of their newer
+sides ran, so no older branch is untested. A new check is covered when a
+journey opens its screen.
 
 Pipe `xcodebuild` through `xcbeautify` only with `pipefail` set: without it
 the nightly reported success for weeks while the iPad audits failed (#258).

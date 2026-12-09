@@ -36,12 +36,13 @@ final class TVSidebarLayoutTests: XCTestCase {
         XCTAssertEqual(TVSidebarLayout.libraries(six), .folded(six))
     }
 
-    /// Five video libraries and a Music one: the Music one is dropped first,
+    /// Five video libraries plus Music and Live TV: both are dropped first,
     /// so five remain and nothing folds.
-    func test_musicLibrary_isDroppedBeforeCounting() {
+    func test_unsupportedLibraries_areDroppedBeforeCounting() {
         let five = (1...5).map { library("l\($0)", "movies") }
         let music = library("music", JellyfinCollectionType.music)
-        XCTAssertEqual(TVSidebarLayout.libraries(five + [music]), .inline(five))
+        let liveTV = library("livetv", JellyfinCollectionType.liveTV)
+        XCTAssertEqual(TVSidebarLayout.libraries(five + [music, liveTV]), .inline(five))
     }
 
     func test_symbols_coverEveryKnownCollectionType_andFallBack() {

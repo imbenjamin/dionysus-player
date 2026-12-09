@@ -209,6 +209,13 @@ enum A11yID {
         /// (`DetailBookSpread`), shown instead of the hero.
         static let bookSpreadPoster = "assetDetail.bookSpreadPoster"
         static let restartButton = "assetDetail.restartButton"
+        /// Trailers (#34): each card, named by its trailer's owner (show,
+        /// season, episode or movie), and the YouTube confirmation's two.
+        /// `trailerButtonPrefix` matches any card.
+        static let trailerButtonPrefix = "assetDetail.trailerButton."
+        static func trailerButton(_ ownerID: String) -> String { trailerButtonPrefix + ownerID }
+        static let trailerOpenYouTubeButton = "assetDetail.trailerOpenYouTube"
+        static let trailerCancelButton = "assetDetail.trailerCancel"
         static let favoriteButton = "assetDetail.favoriteButton"
         static let watchedButton = "assetDetail.watchedButton"
         static let unsupportedAudioMessage = "assetDetail.unsupportedAudioMessage"
@@ -366,6 +373,8 @@ enum A11yID {
     }
 
     enum Player {
+        /// The title row (logo or name; "Trailer - …" for a trailer, #34).
+        static let title = "player.title"
         /// The composited libass bitmap, present only while an authored
         /// ASS/SSA track is being rendered by it. Its accessibility LABEL
         /// carries the cue text, which is the only way a test — or VoiceOver —
@@ -697,6 +706,9 @@ enum A11yID {
         /// The still the scrub bubble last showed, as
         /// `UITestTrickplay.describe` puts it (`scrubThumbnails` only).
         static let lastScrubPreview = "uitest.lastScrubPreview"
+        /// `UITestOpenedURLProbe`: its value is the last URL
+        /// `TrailerLauncher.open` was given.
+        static let openedURL = "uitest.openedURL"
     }
 
     /// The Apple TV app's identifiers. Never on a screen-root container (see the
@@ -756,6 +768,9 @@ enum A11yID {
             static let heroInfo = "tv.main.hero.info"
             static let heroTitle = "tv.main.hero.title"
             static let heroDots = "tv.main.hero.dots"
+            /// Test-only: present while Home draws the hero's backdrop, which
+            /// is hidden from accessibility.
+            static let heroBackdrop = "tv.main.hero.backdrop"
             static func seeAll(_ title: String) -> String { "tv.main.seeAll.\(title)" }
             /// A rail as one container named for its heading (not a screen
             /// root, so its tiles keep their identifiers).
@@ -840,6 +855,15 @@ enum A11yID {
             static let headerArt = "tv.detail.headerArt"
             /// More Actions, after Favorite.
             static let more = "tv.detail.more"
+            /// Trailers (#34): the button, YouTube's question's action and
+            /// the App Store action of "Get YouTube" (Cancel and OK are
+            /// `TV.confirmationCancel`).
+            static let trailer = "tv.detail.trailer"
+            static let trailerOpenYouTube = "tv.detail.trailerOpenYouTube"
+            static let trailerOpenAppStore = "tv.detail.trailerOpenAppStore"
+            /// A row of the trailer menu, shown when a show has several: the
+            /// trailer's owner (show, season or episode).
+            static func trailerRow(_ ownerID: String) -> String { "tv.detail.trailer.\(ownerID)" }
         }
         /// A detail page's More Actions: its menu's rows, the playlist
         /// picker and the new-playlist form.

@@ -74,6 +74,14 @@ struct MovieDetailView: View {
                             DetailTabsView(item: item, linkedTab: linkedTab)
                                 .detailTabsPanel()
                                 .id(DeepLinkPageAnchor.tabs)
+
+                            // The trailer, below the tabs (#34; Benjamin chose a
+                            // card over a button in the crowded play row).
+                            let trailers = viewModel.trailerChoices(selectedSeasonID: nil)
+                            if !trailers.isEmpty {
+                                TrailerSection(choices: trailers, viewModel: viewModel) { playbackRequest = $0 }
+                                    .padding(.top, 8)
+                            }
                         }
                         .padding(.horizontal)
                         // Caps metadata, Play/Download and tabs to a readable measure
@@ -175,7 +183,8 @@ struct MovieDetailView: View {
                 itemID: request.itemID, startFromBeginning: request.startFromBeginning, mediaSourceID: request.mediaSourceID,
                 startSeconds: request.startSeconds,
                 onPlaybackEnded: { viewModel.applyOptimisticPlaybackPosition($0) },
-                linkOverrides: request.linkOverrides
+                linkOverrides: request.linkOverrides,
+                trailerTitle: request.trailerTitle
             )
         }
     }
