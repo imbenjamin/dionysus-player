@@ -1,14 +1,14 @@
 import XCTest
 @testable import Dionysus
 
-/// `DownloadManager.delete(itemID:)`'s own logic — the real download engine
-/// (background `URLSessionDownloadTask`/`AppDelegate` relaunch wiring) is
-/// explicitly not unit-tested here, per the offline-downloads plan's
-/// Testing section — Simulator background-session behavior diverges from
-/// device and `MockURLProtocol` doesn't intercept delegate-based download
-/// tasks. This exercises delete's own file-cleanup/row-survival rules
-/// directly against a real `DownloadFileStore` (cleaned up in `tearDown`)
-/// and an in-memory `DownloadStore`.
+/// `DownloadManager.delete(itemID:)`'s own logic. The real background
+/// session isn't used here: its transfers run in `nsurlsessiond`, out of
+/// `MockURLProtocol`'s reach. Relaunch adoption and background events run
+/// over an in-process session in `DownloadManagerBackgroundTests`; the OS's
+/// side stays a device check (`TESTING.md`). This exercises delete's own
+/// file-cleanup/row-survival rules directly against a real
+/// `DownloadFileStore` (cleaned up in `tearDown`) and an in-memory
+/// `DownloadStore`.
 @MainActor
 final class DownloadManagerTests: XCTestCase {
     private var touchedRelativePaths: [String] = []
@@ -214,6 +214,241 @@ final class DownloadManagerTests: XCTestCase {
         }
 
         XCTAssertNil(store.item(itemID: "track-1"))
+    }
+
+    // MARK: enqueue(...) and retry(...) — the version a download is (#289)
+
+    /// A manager whose video transfer is stubbed out and whose side fetches
+    /// answer from `MockURLProtocol`, as `DownloadManagerExtrasTests` does, so
+    /// `enqueue` runs to the end. `answer` gets each request; anything it
+    /// returns `nil` for gets a 404.
+    private func makeRunnableManager(
+        store: DownloadStore, answer: @escaping @Sendable (URLRequest) throws -> (HTTPURLResponse, Data)?
+    ) -> DownloadManager {
+        MockURLProtocol.requestHandler = { request in
+            try answer(request) ?? MockURLProtocol.jsonResponse(for: request, status: 404, body: Data())
+        }
+        return DownloadManager(store: store, startVideoDownloadOverride: { _, _, _ in }, fetchSession: MockURLProtocol.makeSession())
+    }
+
+    private func source(_ id: String, width: Int) -> MediaSourceInfo {
+        MediaSourceInfo(id: id, mediaStreams: [MediaStream(index: 0, type: "Video", codec: "h264", width: width, height: width * 9 / 16)])
+    }
+
+    func test_enqueue_storesVersionLabel() async throws {
+        let store = DownloadTestHelpers.makeInMemoryStore()
+        let manager = makeRunnableManager(store: store) { _ in nil }
+        defer { manager.delete(itemID: "movie-v") }
+        let item = MediaItem(
+            dto: BaseItemDto(id: "movie-v", name: "Versions", type: .movie),
+            images: ImageURLBuilder(baseURL: baseURL, accessToken: "tok")
+        )
+
+        try await manager.enqueue(
+            item: item, mediaSource: source("movie-v-1080p", width: 1920), versionLabel: "1080p",
+            audioTrack: nil, subtitleTracks: [], resolution: .hd1080p, preset: .normal, client: makeClient(), userID: "user-1"
+        )
+
+        let row = try XCTUnwrap(store.item(itemID: "movie-v"))
+        XCTAssertEqual(row.mediaSourceID, "movie-v-1080p")
+        XCTAssertEqual(row.versionLabel, "1080p")
+    }
+
+    /// A single-version title records no label: there was nothing to choose,
+    /// and its Details shows no Version row.
+    func test_enqueue_withoutAVersionLabel_storesNil() async throws {
+        let store = DownloadTestHelpers.makeInMemoryStore()
+        let manager = makeRunnableManager(store: store) { _ in nil }
+        defer { manager.delete(itemID: "movie-v") }
+        let item = MediaItem(
+            dto: BaseItemDto(id: "movie-v", name: "One Version", type: .movie),
+            images: ImageURLBuilder(baseURL: baseURL, accessToken: "tok")
+        )
+
+        try await manager.enqueue(
+            item: item, mediaSource: source("src-1", width: 1920),
+            audioTrack: nil, subtitleTracks: [], resolution: .hd1080p, preset: .normal, client: makeClient(), userID: "user-1"
+        )
+
+        XCTAssertNil(try XCTUnwrap(store.item(itemID: "movie-v")).versionLabel)
+    }
+
+    // MARK: enqueue(...) — the next episode, recorded for offline Up Next (#274)
+
+    /// A show of two seasons: S1 is E1–E3, S2 is E1–E2. Answers the two
+    /// listings `JellyfinAPIClient.nextEpisode` makes; `failEpisodes` makes the
+    /// episode listing answer 500.
+    private func showAnswer(failEpisodes: Bool = false) -> @Sendable (URLRequest) throws -> (HTTPURLResponse, Data)? {
+        { request in
+            guard let url = request.url, url.path.hasPrefix("/Shows/series-1/") else { return nil }
+            if url.path.hasSuffix("/Seasons") {
+                let body = #"{"Items":[{"Id":"season-1","Name":"Season 1","Type":"Season","IndexNumber":1},{"Id":"season-2","Name":"Season 2","Type":"Season","IndexNumber":2}],"TotalRecordCount":2}"#
+                return MockURLProtocol.jsonResponse(for: request, body: Data(body.utf8))
+            }
+            if url.path.hasSuffix("/Episodes") {
+                if failEpisodes { return MockURLProtocol.jsonResponse(for: request, status: 500, body: Data()) }
+                let seasonID = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+                    .queryItems?.first { $0.name == "seasonId" }?.value
+                let count = seasonID == "season-2" ? 2 : 3
+                let season = seasonID == "season-2" ? 2 : 1
+                let items = (1...count).map {
+                    #"{"Id":"s\#(season)e\#($0)","Name":"Episode \#($0)","Type":"Episode","IndexNumber":\#($0),"ParentIndexNumber":\#(season)}"#
+                }
+                let body = #"{"Items":[\#(items.joined(separator: ","))],"TotalRecordCount":\#(count)}"#
+                return MockURLProtocol.jsonResponse(for: request, body: Data(body.utf8))
+            }
+            return nil
+        }
+    }
+
+    private func enqueueEpisode(
+        _ manager: DownloadManager, season: Int, episode: Int, episodeEnd: Int? = nil
+    ) async throws {
+        let item = MediaItem(
+            dto: BaseItemDto(
+                id: "s\(season)e\(episode)", name: "Episode \(episode)", type: .episode,
+                seriesId: "series-1", seriesName: "Show", seasonId: "season-\(season)",
+                indexNumber: episode, parentIndexNumber: season, indexNumberEnd: episodeEnd
+            ),
+            images: ImageURLBuilder(baseURL: baseURL, accessToken: "tok")
+        )
+        try await manager.enqueue(
+            item: item, mediaSource: source("src-s\(season)e\(episode)", width: 1920),
+            audioTrack: nil, subtitleTracks: [], resolution: .hd1080p, preset: .normal, client: makeClient(), userID: "user-1"
+        )
+    }
+
+    func test_enqueue_episode_recordsTheServersNextEpisode() async throws {
+        let store = DownloadTestHelpers.makeInMemoryStore()
+        let manager = makeRunnableManager(store: store, answer: showAnswer())
+        defer { manager.delete(itemID: "s1e2") }
+
+        try await enqueueEpisode(manager, season: 1, episode: 2)
+
+        let row = try XCTUnwrap(store.item(itemID: "s1e2"))
+        XCTAssertEqual(row.hasNextEpisodeRecord, true)
+        XCTAssertEqual(row.nextEpisodeSeasonNumber, 1)
+        XCTAssertEqual(row.nextEpisodeNumber, 3)
+    }
+
+    func test_enqueue_seasonFinale_recordsNextSeasonsFirstEpisode() async throws {
+        let store = DownloadTestHelpers.makeInMemoryStore()
+        let manager = makeRunnableManager(store: store, answer: showAnswer())
+        defer { manager.delete(itemID: "s1e3") }
+
+        try await enqueueEpisode(manager, season: 1, episode: 3)
+
+        let row = try XCTUnwrap(store.item(itemID: "s1e3"))
+        XCTAssertEqual(row.hasNextEpisodeRecord, true)
+        XCTAssertEqual(row.nextEpisodeSeasonNumber, 2)
+        XCTAssertEqual(row.nextEpisodeNumber, 1)
+    }
+
+    func test_enqueue_seriesFinale_recordsNoNextEpisode() async throws {
+        let store = DownloadTestHelpers.makeInMemoryStore()
+        let manager = makeRunnableManager(store: store, answer: showAnswer())
+        defer { manager.delete(itemID: "s2e2") }
+
+        try await enqueueEpisode(manager, season: 2, episode: 2)
+
+        let row = try XCTUnwrap(store.item(itemID: "s2e2"))
+        XCTAssertEqual(row.hasNextEpisodeRecord, true, "The series ends here: a record of nothing next")
+        XCTAssertNil(row.nextEpisodeSeasonNumber)
+        XCTAssertNil(row.nextEpisodeNumber)
+    }
+
+    func test_enqueue_whenLookupFails_stillDownloads_withoutARecord() async throws {
+        let store = DownloadTestHelpers.makeInMemoryStore()
+        let manager = makeRunnableManager(store: store, answer: showAnswer(failEpisodes: true))
+        defer { manager.delete(itemID: "s1e2") }
+
+        try await enqueueEpisode(manager, season: 1, episode: 2)
+
+        let row = try XCTUnwrap(store.item(itemID: "s1e2"), "A failed lookup never fails the download")
+        XCTAssertNotEqual(row.hasNextEpisodeRecord, true)
+    }
+
+    func test_enqueue_doubleEpisode_storesItsLastNumber() async throws {
+        let store = DownloadTestHelpers.makeInMemoryStore()
+        let manager = makeRunnableManager(store: store, answer: showAnswer())
+        defer { manager.delete(itemID: "s1e1") }
+
+        try await enqueueEpisode(manager, season: 1, episode: 1, episodeEnd: 2)
+
+        XCTAssertEqual(try XCTUnwrap(store.item(itemID: "s1e1")).episodeNumberEnd, 2)
+    }
+
+    func test_enqueue_movie_makesNoLookup() async throws {
+        let store = DownloadTestHelpers.makeInMemoryStore()
+        let manager = makeRunnableManager(store: store) { request in
+            XCTAssertFalse(request.url?.path.hasPrefix("/Shows/") ?? false, "A movie has no next episode to look up")
+            return nil
+        }
+        defer { manager.delete(itemID: "movie-n") }
+        let item = MediaItem(
+            dto: BaseItemDto(id: "movie-n", name: "Movie", type: .movie),
+            images: ImageURLBuilder(baseURL: baseURL, accessToken: "tok")
+        )
+
+        try await manager.enqueue(
+            item: item, mediaSource: source("src-m", width: 1920),
+            audioTrack: nil, subtitleTracks: [], resolution: .hd1080p, preset: .normal, client: makeClient(), userID: "user-1"
+        )
+
+        XCTAssertNotEqual(try XCTUnwrap(store.item(itemID: "movie-n")).hasNextEpisodeRecord, true)
+    }
+
+    /// A retry redownloads the version the row was, and keeps saying which:
+    /// `enqueue` replaces the row, so the label has to be carried across.
+    func test_retry_keepsSourceAndLabel() async throws {
+        let store = DownloadTestHelpers.makeInMemoryStore()
+        let failed = DownloadTestHelpers.makeItem(itemID: "item-1", status: .failed)
+        failed.mediaSourceID = "item-1-1080p"
+        failed.versionLabel = "1080p"
+        store.insert(failed)
+        let dto = BaseItemDto(id: "item-1", name: "Test Movie", type: .movie)
+        let info = PlaybackInfoResponse(mediaSources: [source("item-1-4k", width: 3840), source("item-1-1080p", width: 1920)])
+        let manager = makeRunnableManager(store: store) { request in
+            switch request.url?.path {
+            case "/Items/item-1/PlaybackInfo": try MockURLProtocol.encodedJSONResponse(for: request, value: info)
+            case "/Users/user-1/Items/item-1": try MockURLProtocol.encodedJSONResponse(for: request, value: dto)
+            default: nil
+            }
+        }
+        defer { manager.delete(itemID: "item-1") }
+
+        try await manager.retry(itemID: "item-1", client: makeClient())
+
+        let row = try XCTUnwrap(store.item(itemID: "item-1"))
+        XCTAssertNotEqual(row.status, .failed, "The retry ran to a fresh row")
+        XCTAssertEqual(row.mediaSourceID, "item-1-1080p", "The same version, not the server's first")
+        XCTAssertEqual(row.versionLabel, "1080p")
+    }
+
+    /// The version is gone from the server, so the retry falls back to the
+    /// first source, which the old label doesn't describe.
+    func test_retry_versionGone_fallsBackWithoutTheLabel() async throws {
+        let store = DownloadTestHelpers.makeInMemoryStore()
+        let failed = DownloadTestHelpers.makeItem(itemID: "item-1", status: .failed)
+        failed.mediaSourceID = "item-1-1080p"
+        failed.versionLabel = "1080p"
+        store.insert(failed)
+        let dto = BaseItemDto(id: "item-1", name: "Test Movie", type: .movie)
+        let info = PlaybackInfoResponse(mediaSources: [source("item-1-4k", width: 3840)])
+        let manager = makeRunnableManager(store: store) { request in
+            switch request.url?.path {
+            case "/Items/item-1/PlaybackInfo": try MockURLProtocol.encodedJSONResponse(for: request, value: info)
+            case "/Users/user-1/Items/item-1": try MockURLProtocol.encodedJSONResponse(for: request, value: dto)
+            default: nil
+            }
+        }
+        defer { manager.delete(itemID: "item-1") }
+
+        try await manager.retry(itemID: "item-1", client: makeClient())
+
+        let row = try XCTUnwrap(store.item(itemID: "item-1"))
+        XCTAssertEqual(row.mediaSourceID, "item-1-4k")
+        XCTAssertNil(row.versionLabel, "\"1080p\" would describe a file this isn't")
     }
 
     // MARK: retry(itemID:client:) — the one-tap "redownload a failed item"
@@ -651,7 +886,7 @@ final class DownloadManagerTests: XCTestCase {
         XCTAssertTrue(message.contains("Try downloading again."))
     }
 
-    func test_retryableFailure_reArmsTheRowWithoutFailingIt() async {
+    func test_retryableFailure_reArmsTheRowWithoutFailingIt() async throws {
         let store = DownloadTestHelpers.makeInMemoryStore()
         var startedOrder: [String] = []
         let manager = makeManagerWithFakeStarter(store: store, maxConcurrentDownloads: 1) { startedOrder.append($0) }
@@ -662,13 +897,13 @@ final class DownloadManagerTests: XCTestCase {
 
         XCTAssertEqual(store.item(itemID: "item-1")?.status, .queued, "a transport failure must not surface as a failed download")
         XCTAssertNil(store.item(itemID: "item-1")?.errorMessage)
-        await waitForRetry()
+        try await waitUntil { startedOrder.count == 2 }
         XCTAssertEqual(startedOrder, ["item-1", "item-1"], "the transfer must be re-armed from the URL the row still carries")
     }
 
     /// Once the budget is spent the row does fail — visibly, and with real
     /// wording rather than the raw system string.
-    func test_retryableFailure_exhaustedBudget_failsWithAWrittenMessage() async {
+    func test_retryableFailure_exhaustedBudget_failsWithAWrittenMessage() async throws {
         let store = DownloadTestHelpers.makeInMemoryStore()
         let manager = makeManagerWithFakeStarter(store: store, maxConcurrentDownloads: 1)
         store.insert(DownloadTestHelpers.makeItem(itemID: "item-1", status: .queued, pendingDownloadURLString: "https://example.com/1"))
@@ -676,9 +911,12 @@ final class DownloadManagerTests: XCTestCase {
 
         // Two backoff steps are injected by `makeManagerWithFakeStarter`, so
         // the third failure is the one past the budget.
-        for _ in 0..<3 {
+        for attempt in 0..<3 {
             manager.test_simulateDownloadFailed(itemID: "item-1", error: URLError(.backgroundSessionWasDisconnected))
-            await waitForRetry()
+            // A retried failure is re-armed (back to `.downloading`) by its
+            // scheduled task; the one past the budget fails at once.
+            let expected: DownloadStatus = attempt < 2 ? .downloading : .failed
+            try await waitUntil { store.item(itemID: "item-1")?.status == expected }
         }
 
         XCTAssertEqual(store.item(itemID: "item-1")?.status, .failed)
@@ -688,7 +926,7 @@ final class DownloadManagerTests: XCTestCase {
         XCTAssertFalse(message.contains("background transfer service"))
     }
 
-    func test_cancelledFailure_failsImmediatelyWithoutRetrying() async {
+    func test_cancelledFailure_failsImmediatelyWithoutRetrying() async throws {
         let store = DownloadTestHelpers.makeInMemoryStore()
         var startedOrder: [String] = []
         let manager = makeManagerWithFakeStarter(store: store, maxConcurrentDownloads: 1) { startedOrder.append($0) }
@@ -696,15 +934,15 @@ final class DownloadManagerTests: XCTestCase {
         manager.queueVideoDownload(itemID: "item-1")
 
         manager.test_simulateDownloadFailed(itemID: "item-1", error: URLError(.cancelled))
-        await waitForRetry()
+        try await waitUntil { store.item(itemID: "item-1")?.status == .failed }
 
-        XCTAssertEqual(store.item(itemID: "item-1")?.status, .failed)
+        XCTAssertFalse(manager.test_hasPendingRetry(itemID: "item-1"), "a genuine cancellation schedules no retry at all")
         XCTAssertEqual(startedOrder, ["item-1"], "a genuine cancellation must not be re-armed")
     }
 
     /// The re-arm must not hold its concurrency slot across the backoff, or
     /// a queue behind it stalls for the whole window.
-    func test_retryableFailure_freesTheSlotForTheNextQueuedItem() async {
+    func test_retryableFailure_freesTheSlotForTheNextQueuedItem() async throws {
         let store = DownloadTestHelpers.makeInMemoryStore()
         var startedOrder: [String] = []
         let manager = makeManagerWithFakeStarter(store: store, maxConcurrentDownloads: 1) { startedOrder.append($0) }
@@ -716,11 +954,12 @@ final class DownloadManagerTests: XCTestCase {
         manager.test_simulateDownloadFailed(itemID: "item-1", error: URLError(.networkConnectionLost))
 
         XCTAssertEqual(startedOrder, ["item-1", "item-2"], "the freed slot must go to the next queued item immediately")
-        await waitForRetry()
+        // The zero-backoff retry fires and finds the slot taken.
+        try await waitUntil { !manager.test_hasPendingRetry(itemID: "item-1") }
         XCTAssertEqual(store.item(itemID: "item-1")?.status, .queued, "item-1 waits its turn behind item-2 rather than jumping the queue")
     }
 
-    func test_deleteDuringBackoff_cancelsTheScheduledRetry() async {
+    func test_deleteDuringBackoff_cancelsTheScheduledRetry() {
         let store = DownloadTestHelpers.makeInMemoryStore()
         var startedOrder: [String] = []
         let manager = makeManagerWithFakeStarter(store: store, maxConcurrentDownloads: 1) { startedOrder.append($0) }
@@ -729,8 +968,8 @@ final class DownloadManagerTests: XCTestCase {
         manager.test_simulateDownloadFailed(itemID: "item-1", error: URLError(.backgroundSessionWasDisconnected))
 
         manager.delete(itemID: "item-1")
-        await waitForRetry()
 
+        XCTAssertFalse(manager.test_hasPendingRetry(itemID: "item-1"), "delete cancels the scheduled retry")
         XCTAssertNil(store.item(itemID: "item-1"))
         XCTAssertEqual(startedOrder, ["item-1"], "a deleted row must not be re-armed by a retry already in flight")
     }
@@ -765,11 +1004,6 @@ final class DownloadManagerTests: XCTestCase {
         let item = DownloadTestHelpers.makeItem(itemID: "item-1")
 
         XCTAssertEqual(item.videoFilePath, DownloadFileStore.videoRelativePath(itemID: "item-1"))
-    }
-
-    /// Lets a scheduled retry `Task` (zero backoff, injected below) run.
-    private func waitForRetry() async {
-        for _ in 0..<10 { await Task.yield() }
     }
 
     // MARK: ad-hoc fetch requests (Wi-Fi Only enforcement, per request)

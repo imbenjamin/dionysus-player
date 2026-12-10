@@ -11,6 +11,7 @@ struct TVHomeView: View {
     @Environment(\.tvOpenRoute) private var open
     @Environment(\.tvOpenDetailBeneathPlayer) private var openDetailBeneathPlayer
     @Environment(\.tvPageIsOnShow) private var isOnShow
+    @Environment(\.tvFocusPageDefault) private var focusPageDefault
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(heroAutoCarouselEnabledStorageKey) private var autoCarousel = true
     @FocusState private var focus: String?
@@ -21,6 +22,10 @@ struct TVHomeView: View {
     @State private var isBelowHero = false
     /// Bumped by Menu below the hero: the page scrolls back to its top.
     @State private var topRequest = 0
+    /// The hero's Play, waiting on its version (`tvVersionedPlayback`), and
+    /// the hero title it was pressed on, whose page opens beneath the player.
+    @State private var heroStart: TVVersionedStart?
+    @State private var heroStartTitle: MediaItem?
 
     private var heroItem: MediaItem? {
         viewModel.heroItems.indices.contains(pager.index) ? viewModel.heroItems[pager.index] : viewModel.heroItems.first
@@ -67,7 +72,10 @@ struct TVHomeView: View {
                 content
             } else if case .failed(let message) = viewModel.loadState {
                 TVPageMessage(title: String(localized: "Couldn't Load Home"), message: message, actionTitle: "Try Again", actionIdentifier: A11yID.TV.Main.retry) {
-                    Task { await viewModel.load() }
+                    // Through the retry loop, as iOS's Try Again: a bare
+                    // `load()` during its backoff is clobbered by its next
+                    // attempt (`retryLoadIfNeeded`).
+                    Task { await viewModel.retryLoadIfNeeded() }
                 }
             } else {
                 // Takes focus, so the sidebar doesn't open over it (see
@@ -76,6 +84,22 @@ struct TVHomeView: View {
             }
         }
         .task { await viewModel.loadIfNeeded() }
+        // Back online, as iOS's Home does: retries what failed while the
+        // server couldn't be reached, or while its certificate was refused
+        // until the user trusted it (#466), which leaves the app offline
+        // until the restart's first answer.
+        // A Home that had failed hands focus to its hero's Play once it
+        // loads, through the shell's hand-off: focus was on Try Again, or on
+        // the warning's page, and tvOS gave it to the sidebar.
+        .onChange(of: ConnectivityMonitor.shared.isOffline) { wasOffline, isOffline in
+            guard wasOffline, !isOffline else { return }
+            let hadFailed = if case .failed = viewModel.loadState { true } else { false }
+            Task {
+                await viewModel.retryLoadIfNeeded()
+                await viewModel.retryDynamicRailCandidatesIfNeeded()
+                if hadFailed, isOnShow, case .loaded = viewModel.loadState { focusPageDefault() }
+            }
+        }
         .onChange(of: viewModel.heroItems.count, initial: true) { _, count in pager.setCount(count) }
         .onChange(of: heroHasFocus) { _, has in
             if !has { pager.heroLostFocus() }
@@ -84,6 +108,10 @@ struct TVHomeView: View {
         // watched state may have changed.
         .onChange(of: isOnShow) { _, onShow in
             if onShow { Task { await viewModel.softRefresh() } }
+        }
+        // And on the app's return from the background (#528).
+        .onChange(of: ForegroundRefreshBroadcaster.shared.token) {
+            if isOnShow { Task { await viewModel.softRefresh() } }
         }
         // Restarted whenever the item changes, so each gets a full interval.
         .task(id: "\(timerRuns)-\(pager.index)") {
@@ -98,6 +126,21 @@ struct TVHomeView: View {
         .tvMenuReturnsToLanding($focus, landing: heroItem == nil ? nil : TVHeroView.playFocus, isAway: isBelowHero) {
             topRequest += 1
         }
+        // The hero's Play asks which version as a detail page's does (#289,
+        // D1). Home has no detail view model, so it decides through the
+        // resolver both share.
+        .tvVersionedPlayback(
+            $heroStart,
+            decide: { [client, userID] item, isResume in
+                await MediaVersionResolver(client: client, userID: userID, preferences: MediaVersionPreferenceStore())
+                    .decision(for: item, isResume: isResume)
+            },
+            remember: { [userID] mediaSourceID, itemID in
+                MediaVersionPreferenceStore().setPreferredMediaSourceID(mediaSourceID, forItem: itemID, userID: userID)
+            },
+            focus: $focus,
+            play: presentHero
+        )
     }
 
     @ViewBuilder
@@ -110,6 +153,14 @@ struct TVHomeView: View {
             if let heroItem, !isBelowHero {
                 TVDetailBackdrop(item: heroItem)
                     .transition(.opacity)
+                #if DEBUG
+                if UITestConfiguration.isActive {
+                    Color.clear
+                        .frame(width: 1, height: 1)
+                        .accessibilityElement()
+                        .accessibilityIdentifier(A11yID.TV.Main.heroBackdrop)
+                }
+                #endif
             }
         }
         .animation(.easeInOut(duration: 0.4), value: isBelowHero)
@@ -210,15 +261,25 @@ struct TVHomeView: View {
                 open(.assetDetail(itemID: item.id, preloadedItem: item))
                 return
             }
-            // Leaving the player lands on the title's page, over Home
-            // (Benjamin, 2026-10-04). Home refreshes when Menu brings it back.
-            // Pushed only once the player is up: the page counts as covered
-            // until the player closes.
-            var detailPlaybackEnded: (@MainActor (PlaybackSessionOutcome) -> Void)?
-            let presented = TVPlayerPresenter.present(PlaybackRequest(itemID: target), client: client, userID: userID) { outcome in
-                detailPlaybackEnded?(outcome)
-            }
-            if presented { detailPlaybackEnded = openDetailBeneathPlayer(item) }
+            heroStartTitle = item
+            heroStart = TVVersionedStart(
+                item: target, request: PlaybackRequest(itemID: target.id), returnFocus: TVHeroView.playFocus
+            )
         }
+    }
+
+    /// The hero's Play, its version known.
+    private func presentHero(_ request: PlaybackRequest) {
+        guard let item = heroStartTitle else { return }
+        heroStartTitle = nil
+        // Leaving the player lands on the title's page, over Home
+        // (Benjamin, 2026-10-04). Home refreshes when Menu brings it back.
+        // Pushed only once the player is up: the page counts as covered
+        // until the player closes.
+        var detailPlaybackEnded: (@MainActor (PlaybackSessionOutcome) -> Void)?
+        let presented = TVPlayerPresenter.present(request, client: client, userID: userID) { outcome in
+            detailPlaybackEnded?(outcome)
+        }
+        if presented { detailPlaybackEnded = openDetailBeneathPlayer(item) }
     }
 }

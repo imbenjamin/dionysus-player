@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// The first-run welcome: iOS's feature lines, with Downloads (absent on
-/// Apple TV) replaced by one about Apple TV users. Shown once, as on iOS
+/// The first-run welcome: iOS's first feature line, then Night Mode in place
+/// of the library line (Benjamin, 2026-12-06), and one about Apple TV users
+/// in place of Downloads (absent on Apple TV). Shown once, as on iOS
 /// (`ServerSessionStore.hasCompletedWelcome`); a second Apple TV user never
 /// sees it, since the server they share already counts as set up.
 ///
@@ -25,9 +26,9 @@ struct TVWelcomeView: View {
             detail: "Dolby Vision, HDR10 and surround sound, straight from your server, with the TV switched to match every frame rate and range."
         ),
         Feature(
-            id: "library", systemImage: "rectangle.stack",
-            title: "Your whole library, beautifully",
-            detail: "Artwork-first browsing, Continue Watching, collections and playlists."
+            id: "night", systemImage: "moon",
+            title: "Quiet when the house is asleep",
+            detail: "Night Mode evens out loud scenes, caps the volume and dims the picture, by schedule or with one switch."
         ),
         Feature(
             id: "profiles", systemImage: "person.2",

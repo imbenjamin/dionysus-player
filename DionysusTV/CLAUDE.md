@@ -7,6 +7,15 @@ and CI. Design, decisions and milestones:
 done, 2026-10-18). Facts marked with a tvOS version were measured there; tvOS
 26 and 27 behave differently, and 26.0 is the floor.
 
+**Reach a screen by `dionysus://` link, not by remote presses**: on the
+Apple TV Simulator `Scripts/deeplink.sh '<link>' <udid>` chooses the
+sidebar row as a press would and opens a page, a library's filtered grid, a
+Profile page, a show's season or a section's first item focused, or
+playback at a time with Playback Stats showing, in one step; a journey uses
+`app.open(url)`. Every link is in `TESTING.md`, "Deep links for debugging
+and tests"; what the Apple TV does with each is under "Top Shelf" below.
+Downloads and chapters aren't on the Apple TV, and those links say so.
+
 **The icon can't be `dionysus.icon`**: actool compiles no tvOS icon from an
 Icon Composer file and wants an "App Icon & Top Shelf Image" brand-assets set.
 `DionysusTV/Resources/TVAssets.xcassets` is rendered from `dionysus.icon`'s
@@ -105,7 +114,8 @@ first screen came back at the top.
   Home, the hero's Play, however far down focus had been). The shell bumps it
   when focus leaves without a row chosen; the page takes what it had when the
   rail opened, since tvOS's own move lands first and is remembered.
-- **The app is built with Xcode 27.1 (the tvOS 27 SDK), in CI as here.**
+- **The app is built with the tvOS 27 SDK: Xcode 27.1 in CI and the release
+  archive, Xcode 27.2 on the Mac (since 2026-11-03).**
   Built with Xcode 26.6, as `release.yml` archived v1.2.0-alpha.4 and alpha.5,
   it ran on tvOS 27 with tvOS 26's focus rendering: a focused button's label
   was drawn light on its white platter, except where the label set `.primary`
@@ -134,11 +144,17 @@ model, which the shell keeps per path entry.
   it until it holds (`tvPageIsOnShow`). Search does the same by hand.
 - **A hidden page claims nothing and remembers nothing** (the `tvPageIsOnShow`
   guards), or it would answer for the page above it. A page refreshes its data
-  when it comes back on show, without tearing down its views.
+  when it comes back on show, without tearing down its views, **and when the
+  app returns from the background** (#528: the Apple TV woken after progress
+  made on another), unless a player is up or Who's Watching? takes over
+  (`ForegroundRefreshBroadcaster`, root `CLAUDE.md`, "Features").
 - **A page coming back on show ignores tvOS's focus on its header for a
   moment** (`TVDetailLanding.settling`): tvOS focuses Play before the page
   restores its tile, and taken at its word that scrolled to the top and cut
-  off a Continue Watching tile (Benjamin, 2026-10-07).
+  off a Continue Watching tile (Benjamin, 2026-10-07). Where focus is once
+  the moment ends counts: back on Home's hero by its sidebar row, the move
+  to Play fell inside it, and the backdrop stayed hidden until focus moved
+  again (2026-12-02).
 
 **Away from its landing view, Menu first takes a page back to it**
 (Benjamin, 2026-10-07; `tvMenuReturnsToLanding`): to the top with focus on
@@ -316,6 +332,10 @@ with iOS's `AssetActionsButton`) on the shared `AssetDetailViewModel` and
   it (`tvPopPage`), and deleting a show's last episode or season pops to the
   root (`tvPopToRoot`; Jellyfin drops the emptied show), as
   `DeletionOutcome` says.
+- **All Watched (#437) is the Delete submenu's last row, below a divider**,
+  as on iOS (root `CLAUDE.md`, "Deleting a season"). Its label is localized
+  and tvOS 27 strips a submenu row's identifier, so
+  `MoreActionsJourneyTests` takes it as the lowest row there.
 - **Both pops are bound to the page that asked** (`TVMainView` sets them per
   pushed page): a slow delete (a folderless season goes episode by episode)
   can land after Menu has left the page, and popping whatever was on top
@@ -337,6 +357,32 @@ with iOS's `AssetActionsButton`) on the shared `AssetDetailViewModel` and
   identifiers** (set on the Button or its Label alike; tvOS 26.5 keeps them),
   only their labels. `MoreActionsJourneyTests` reads focus through
   `isFocused` and finds submenu rows by identifier or the stub's titles.
+
+**Versions (#289): "Choose a Version" is a page, not a dialog**
+(`TVVersionPickerPage`): a full-screen cover in `TVConfirmation`'s shape,
+the title beneath the heading and one wide button a version, the remembered
+one marked "(Last Played)" and focused, else the first. A tvOS
+`confirmationDialog` is a system sheet whose buttons can't be given
+identifiers on tvOS 27 (as a `Menu`'s submenu rows can't), and which says
+nothing about where focus starts. When it asks is iOS's rule, shared
+(`MediaVersionChoice`).
+
+- **Every user-started play asks through `tvVersionedPlayback`**: Play and
+  Restart (`TVDetailActions`), a playlist's Play and rows, and the Home hero,
+  which has no detail view model and decides through `MediaVersionResolver`
+  directly (`TVHeroPlayTarget` returns the item, for its resume point). Menu
+  plays nothing and returns focus to the button that asked; an answer plays
+  from the cover's `onDismiss`. A decision that lands after the page was
+  covered or torn down is dropped: nothing plays without a fresh press.
+- **Auto-advance asks over the player** (`TVPlayerHostController
+  .advanceToNextItem`): the player's own `nextItemVersionChoice`, else
+  decided afresh (`decideNextVersion`; nil is never "play the default").
+  To ask, the host pauses, drops the Next Up card and presents the page with
+  UIKit over its top controller (a SwiftUI cover would take Menu); a choice
+  plays in place, Menu closes the player.
+- **The Top Shelf's Play carries `from=topshelf`** and follows the page's
+  rule (`AssetDetailViewModel.linkVersionDecision`), asked over the title's
+  page from `TVMainView`; every other play link never asks.
 
 **A title with no backdrop shows its poster or thumb beside the title**
 (Benjamin, 2026-10-02; `TVDetailHeaderArt`): a movie's, box set's or
@@ -427,7 +473,13 @@ always shown (Benjamin, 2026-10-02).
   bounds, not hung from it, since the pill row is a focus section that
   confines movement to its frame; focus is held on the pill a moment after a
   choice while the grid reloads. Menu closes an open list, as does focus
-  leaving it. A pill's text is one line, cut with an ellipsis past 260pt
+  leaving it. **Leaving is judged by UIKit's focus, not the page's focus
+  state** (`TVScrollFocusWatcher`): holding Down on a long list (a Studio
+  list runs to 500) hands focus to the system's fast-scrolling bar, which
+  the focus state reads as nil, and taking that for leaving closed the list
+  onto the grid (#475). The bar runs to the end and, let go, hands focus to
+  a row on screen there. Hiding the index (`indexDisplayMode`) doesn't stop
+  it taking focus. A pill's text is one line, cut with an ellipsis past 260pt
   (`TVDropdownPill.maxTitleWidth`).
 - **Reset appears only while a filter is set** and clears all of them; focus
   then goes to the first pill.
@@ -527,6 +579,22 @@ Privacy Policy), with iOS's footers.
   itself, so each sits under `onLongPressGesture(minimumDuration:perform:onPressingChanged:)`,
   and the press that ends a hold doesn't add a step of its own.
 
+- **Night Mode opens a cover of its own** (`TVNightModePage`, after Audio
+  Offset): the player's Night tab as settings rows (Night Mode and Night
+  Audio on/off, Volume Limit and Brightness as `[0%] [−] value [+] [100%]`,
+  each control a focus stop with Audio Offset's hold-to-repeat), then
+  Schedule and, while it's on, Turn On and Turn Off as `[−] 22:00 [+]` in
+  the same row (`TVNightStepperRow`; Benjamin, 2026-11-16, since tvOS has
+  no `DatePicker`): 15 minutes a press, wrapping past midnight, so neither
+  button is ever dimmed, and an off-grid time steps to the next or previous
+  quarter hour (`NightModeTimeStep`); 12- or 24-hour per the locale. Up/Down
+  keep the − or + column. Under VoiceOver each level and time is one
+  adjustable element. Equal times show a note, plain text rather than a
+  footer so VoiceOver reaches it. The schedule's rules are
+  `NightModeController.setSchedule`'s, shared with iOS. Its settings live in
+  the shared keychain, so launch arguments don't reach them here (they do on
+  iOS).
+
 - **Select on an on/off row flips it; a setting with more choices opens a page
   of them** (`TVSettingsPicker`, Benjamin, 2026-10-05): the countdown,
   Streaming and Max Streaming Bitrate. The current choice is ticked and
@@ -577,15 +645,42 @@ source that fails is left out and the rest shown.
   (`DateLastMediaAdded`), not its own `DateCreated`. Unscoped,
   `/Items/Latest` draws on every library, music and books included, and on
   the demo server it once answered four music albums.
-- **Its actions are deep links** (`TVDeepLink`, `TVDeepLinkRouter`,
-  `TVMainView.apply(_:)`): the display action (Select, More Info) opens the
+- **Its actions are deep links** (the shared `DeepLink` and `DeepLinkRouter`
+  in `Core/DeepLinks/`, applied by `TVMainView.apply(_:)`): the display action (Select, More Info) opens the
   title's page (`dionysus://item/<id>?server=<id>`), the play action (Play,
   Play/Pause) plays over that page (`dionysus://play/…`), so Menu lands on
-  the page. A link waits while the session restores and is dropped when
-  signed out or for another server. Applying one takes a few awaits, and
+  the page. A play link plays what the page's Play would
+  (`AssetDetailViewModel.linkPlaybackRequest`, shared with iOS: a playlist
+  its Play target with the rest queued, a collection its first title), with
+  the link's start, version, tracks and Playback Stats for that session
+  (`PlaybackLinkOverrides`). A link waits while the session restores, is
+  held through sign-in for up to 10 minutes, and is refused for another
+  server or user. Applying one takes a few awaits, and
   after each it stops unless the same user is still signed in
-  (`TVDeepLinkRouter.canFinish`): returning after a while, tvOS can hand the
+  (`DeepLinkRouter.canFinish`): returning after a while, tvOS can hand the
   app the link before Who's Watching? signs out.
+- **Links to places choose their sidebar row as a press would**
+  (`TVMainView.applyPlace`), then fill the page: Search's query (run at
+  once, as Search's page may not exist yet to see it change), a library's
+  grid built from the link (`DeepLinkLibrary`) in place of the fresh one the
+  row would start, and Profile's page as the cover its row opens
+  (`TVProfileView.open`: Advanced, License, Privacy Policy, Quick Connect
+  with the code filled, never approved). Profile's panes are all one page
+  here, so `profile/playback` simply opens Profile. Downloads aren't on the
+  Apple TV: those links land on Home and say so.
+- **An item link's season and section focus the page's item**
+  (`TVLinkedItemOptions`, held by the shell for the pushed page until the
+  page has applied it): Season N's tab, or a section's first item, which
+  scrolls the page there (`tvDetailLanding`). Set once, it lost to the
+  page's default claim and the shell's focus handoff, so it's set again
+  until it has held for half a second (three at most). **The link is
+  cleared only after that hold**: it keys the applying task, and clearing
+  it first cancelled the hold after one pass (#462). Chapters aren't on
+  the Apple TV's pages, and a link to them says so.
+- **`server?url=` (DEBUG builds only) is applied by `TVRootView`**, not the
+  shell: it fills Find Your Server's address field (past the welcome) and
+  focuses it, and only while no server is set up. With one, it's refused
+  (said by a toast only when signed in), since it never forgets a server.
 
 - **The text is drawn into the art.** tvOS 27 draws no text over a
   third-party carousel in either style (`.details` shows the bare image), so
@@ -635,6 +730,10 @@ source that fails is left out and the rest shown.
   `loadTopShelfContent()` override doesn't compile under Swift 6, so the
   provider uses the completion-handler one. Art is set at `.screenScale2x`
   only, the scale Apple TV renders (Sodalite).
+- **The provider only carries the reply**: the load and the carousel are
+  `TopShelfCarousel`'s, in `DionysusTV/TopShelf` so the app's unit tests run
+  it over the stub server (`TopShelfCarouselTests`, TQ-25). Put new shelf
+  logic there, not in `ContentProvider`, which no test reaches.
 - **Each target has its own privacy manifest** (root `CLAUDE.md`): the app's
   declares UserDefaults and system boot time (the player's `systemUptime`
   clocks), the extension's UserDefaults.
@@ -671,6 +770,43 @@ Scan Again keeps the old list until the first answer. Once the address field
 is open, Enter Server Address heads it as text. **The field claims focus
 until it holds**: the button it replaced goes, so tvOS hands focus to the
 server list's default, which beat a claim made as the field appeared.
+
+**A discovered HTTPS server whose certificate fails gets iOS's HTTP fallback**
+(#429; the logic is the shared `ServerSetupViewModel`'s, `Core/Networking/CLAUDE.md`).
+iOS's two alerts are covers here: `TVHTTPPortPage` when nothing answers on
+8096 (the field focused; a silent port brings it back saying so), then a
+`TVConfirmation` with Cancel focused. `TVServerSetupView` mirrors the view
+model's `httpPortRequest`/`insecureFallbackOffer` into one cover and acts on
+the answer from its `onDismiss`, so the confirmation never presents while
+the port page is still closing; Cancel or Menu leaves the certificate error
+on screen.
+
+**Trusting the certificate is the first answer** (#466; the logic is the shared
+`ServerSetupViewModel`'s and `AppState`'s, `Core/Networking/CLAUDE.md`). `TVCertificateTrustPage`
+is a cover with the certificate's details, **Cancel focused** (a stray Select
+trusts nothing), mirrored by `TVServerSetupView` as the HTTP pages are; Use
+Unencrypted HTTP follows into the pages above. `TVCertificateWarningPage` is
+the changed-certificate warning, shown by `TVRootView` over everything, **Not
+Now (Stay Offline) focused**; Menu is Not Now, and trusting and Change Server (Profile's question) ask first
+(`TVConfirmation`, Cancel focused). Each certificate is one focusable section,
+since focus is the only way VoiceOver reaches text. **While the warning
+stands no shell page is on show** (`TVMainView`'s `tvPageIsOnShow`), so none
+claims focus from beneath it: Home's "Couldn't Load Home" claimed Try Again as
+it appeared, after the warning, and won in 3 of 7 journeys of one combined run
+(2026-11-24; a cover doesn't stop a page asking the focus system). Answered, the page
+claims its item as a page coming back on show does. The page also takes focus
+back to Not Now if it loses it anyway.
+The warning waits while a player is up (`TVPlayerActivity`, set from the
+presenter and the host's dismissal, since `isPlayerUp` reads UIKit's chain,
+which nothing observes) and shows once it has gone. The decision covers every
+Apple TV user, as the server address does (it lives in the household's shared
+keychain). **Home reloads on coming back online after any outage**, not only
+one it had noticed: a refused certificate leaves the app offline until the
+restart's first answer, so Try Again goes through `retryLoadIfNeeded` and the
+reload hands focus to the hero's Play. **The Top Shelf mirrors the trust with
+the token** (`TopShelfSession.certificateTrust`), gives its session the trust
+delegate, and skips the server-URL image fallback for a trusted server: tvOS
+fetches that itself and would refuse it.
 
 **Sign-in puts Quick Connect first** (`TVSignInRoute`): a user with a password
 goes to a code, with "Use Password Instead" one press away; only a user the
@@ -763,7 +899,8 @@ Checked by screenshot on the tvOS 26.5 Simulator, each setting alone (M5).
   Fades stay, the hero's page turn included.
 - **Under Increase Contrast, translucent white over artwork is drawn solid**
   (`TVContrast.opacity`: the hero's, a box set's and a playlist's overview,
-  the sidebar's server name, a grid poster's caption, Search's edge chevron);
+  the sidebar's server name, a grid poster's caption, Search's edge chevron,
+  Full Details' unselected version tabs);
   `.secondary` brightens by itself. Hand-made translucency doesn't, so new
   text drawn that way goes through `TVContrast` too.
 - Bold Text clipped nothing.
@@ -793,9 +930,10 @@ Measured on the tvOS 26.5 Simulator, VoiceOver's speech read from its log
 - **A disabled button is read as content** ("dimmed") after each move, so the
   collapsed rail hides the rows it can't focus
   (`TVSidebarLayout.isHiddenFromAccessibility`, unit-tested since XCUITest
-  still lists them). On tvOS 27 the one row left reports the whole rail's
-  frame, so journeys read collapsed or open from the sidebar container's
-  width (`TVShellJourney.isCollapsed`).
+  still lists them, as disabled). Neither that row's frame nor the
+  container's says whether the rail is open (on tvOS 27.2 the container keeps
+  its open width once closed), so journeys count the rail's enabled rows
+  (`TVShellJourney.isCollapsed`).
 - **A container's label is spoken as focus enters it** with
   `.accessibilityElement(children: .contain)`: the sidebar ("Sidebar") and each
   rail. Without `.contain` the label and identifier land on every child.
@@ -946,8 +1084,8 @@ state, so XCUITest reads it from a test-only marker
   draws no copy of its own (checked with a forced SubRip track). Subtitle
   Appearance applies here too, from tvOS's Settings › Accessibility ›
   Subtitles and Captioning (`Core/Playback/CLAUDE.md`, "Subtitle Style").
-- **The swipe-down panel** (Info, Chapters, Audio, Subtitles; Chapters only
-  when the title has them) opens with Down or an icon and lifts the scrubber
+- **The swipe-down panel** (Info, Chapters, Audio, Subtitles, Night; Chapters
+  only when the title has them) opens with Down or an icon and lifts the scrubber
   to mid-screen. Tabs follow focus. Restart and a chapter play and close it; a
   track switch keeps it open. It closes on Menu, Up from the tabs, or 10s
   without a press; Menu closes it even while an audio switch reloads, when
@@ -964,6 +1102,37 @@ state, so XCUITest reads it from a test-only marker
   track. `TVPlayerInputModel.audioRow(at:_:)` numbers the right column's rows
   on from the tracks; in the accessible transport the Offset row is one
   adjustable element. `Core/Playback/CLAUDE.md` has the rest.
+  **The Night tab** (after Subtitles) has four rows: Night Mode, Night
+  Audio (its note, "Limits dynamic range. Turns off Atmos and passthrough
+  while on.", beside the name while it fits whole, else under it, never cut
+  short, and read as part of the row's label), then Volume Limit and
+  Brightness, each `[0%] [−] value [+] [100%]` (Benjamin, 2026-11-16; what
+  the settings do is `Core/Playback/CLAUDE.md`, "Night Mode"). Each control
+  is a focus stop (`TVNightPanelRow.all` numbers them on from the switches,
+  as the Audio tab numbers its offset rows); the value isn't. Left/Right
+  move among a level's controls, Up/Down keep the control between the two
+  levels, and from Night Audio Down lands on Volume's −, since both levels
+  start at 100% where + does nothing. Select presses; **holding Select on −
+  or + repeats** (every 0.1 s after 0.4 s, as `TVAudioOffsetPage`): a second
+  Select recognizer (a long press, recognized alongside the tap) reports the
+  hold, and the model swallows the tap that ends it, for a moment only,
+  since a tap may not follow a long press at all. A control that would do
+  nothing is dimmed but stays a stop, so focus never jumps as a level hits
+  its end; focused, its glyph is solid black like any other's. The levels
+  can be set while Night Mode is off, and show greyed. In the accessible
+  transport each level is one adjustable element (5% a swipe) with "Set to
+  0%" and "Set to 100%" as named actions. While Night Mode is on the
+  elapsed time shows a moon (the tab's title carries none). **The dimming
+  is a black layer in `TVPlayerOverlay`**, above the subtitles and below
+  the controls: it covers the picture, the `AetherStillView` (in
+  `contentOverlayView`, under the overlay) and the cues, while the
+  transport and panel stay at full brightness. Only the player's own
+  overlay draws it, never the accessible transport's layer, which sits
+  above everything. It has no identifier: journeys read the level from
+  Playback Stats' "Night Mode" row. A switch the schedule makes mid-play
+  fades it and shows iOS's notice, top centre with the controls (so over
+  the accessible transport's layer too; `Core/Playback/CLAUDE.md`, "Night
+  Mode").
   **The panel is laid out in screen coordinates** (title at 60, scrubber at
   440, tabs at 560) in an overlay of a screen-sized view: inside the safe area
   that layer started at the screen's top, and the chrome's gradients must

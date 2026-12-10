@@ -43,9 +43,18 @@ final class QuickConnectApprovalViewModel {
     /// label ("Code: 482 913") still lands as the code. Editing after a
     /// failure clears it, so the message never describes a code that's no
     /// longer in the field.
-    func setCode(_ raw: String) {
+    ///
+    /// Returns whether this edit completed a code: all `codeLength` digits,
+    /// and not the code already there (a seventh digit, dropped, changes
+    /// nothing). The iPhone and iPad submit it then, so there's no Authorize
+    /// to press: on iPadOS 27.2 the number pad is a popover, and the first
+    /// tap outside it only closes it, so Authorize took two taps (TQ-20).
+    @discardableResult
+    func setCode(_ raw: String) -> Bool {
+        let previous = code
         code = String(raw.filter(\.isASCII).filter(\.isNumber).prefix(Self.codeLength))
         if case .failed = state { state = .entering }
+        return code.count == Self.codeLength && code != previous
     }
 
     func authorize() async {
@@ -89,6 +98,10 @@ final class QuickConnectApprovalViewModel {
     private static var genericFailure: String {
         String(localized: "Something went wrong authorizing this code. Try again.")
     }
+
+    /// What a `dionysus://quickconnect/approve` link (#406) says when the
+    /// server has Quick Connect off, or can't say whether it's on.
+    static var offMessage: String { String(localized: "Quick Connect is off on this server.") }
 
     /// Whether to offer Quick Connect at all. `false` on any failure to ask,
     /// so an unreachable server never shows a row that could only fail —

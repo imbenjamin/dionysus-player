@@ -63,8 +63,7 @@ final class AccessibilityAuditTests: UITestCase {
     func testServerSetupHTTPPortPromptHasNoAccessibilityIssues() throws {
         launch(scenario: "customHTTPPort", signedIn: false)
         let serverSetup = ServerSetupScreen(app: app)
-        serverSetup.scanForStubServer()
-        serverSetup.discoveredServer(UITestFixtureIdentity.serverSystemID).tap()
+        serverSetup.chooseUnencryptedHTTP()
         serverSetup.httpPortField.awaitExistence("the HTTP port field")
 
         try auditCurrentScreen(underModal: true)
@@ -74,9 +73,38 @@ final class AccessibilityAuditTests: UITestCase {
     func testServerSetupInsecureFallbackPromptHasNoAccessibilityIssues() throws {
         launch(signedIn: false)
         let serverSetup = ServerSetupScreen(app: app)
-        serverSetup.scanForStubServer()
-        serverSetup.discoveredServer(UITestFixtureIdentity.serverSystemID).tap()
+        serverSetup.chooseUnencryptedHTTP()
         serverSetup.insecureFallbackConfirmButton.awaitExistence("the connect-over-HTTP button")
+
+        try auditCurrentScreen(underModal: true)
+    }
+
+    /// The certificate trust offer (#466), for a self-signed certificate.
+    func testServerSetupCertificateTrustSheetHasNoAccessibilityIssues() throws {
+        launch(scenario: "selfSignedCertificate", signedIn: false)
+        let serverSetup = ServerSetupScreen(app: app)
+        serverSetup.openCertificateTrustOffer()
+        serverSetup.certificateTrustFingerprint.awaitExistence("the fingerprint row")
+
+        try auditCurrentScreen(underModal: true)
+    }
+
+    /// The changed-certificate warning (#466), both fingerprints showing.
+    func testChangedCertificateWarningHasNoAccessibilityIssues() throws {
+        launch(scenario: "changedCertificate")
+        let warning = CertificateWarningScreen(app: app)
+        warning.awaitShown()
+        warning.previousFingerprint.awaitExistence("the trusted certificate's fingerprint")
+
+        try auditCurrentScreen(underModal: true)
+    }
+
+    /// The warning's `untrusted` kind: the setup offer's details.
+    func testUntrustedCertificateWarningHasNoAccessibilityIssues() throws {
+        launch(scenario: "untrustedCertificate")
+        let warning = CertificateWarningScreen(app: app)
+        warning.awaitShown()
+        warning.newFingerprint.awaitExistence("the certificate's fingerprint")
 
         try auditCurrentScreen(underModal: true)
     }
@@ -163,6 +191,48 @@ final class AccessibilityAuditTests: UITestCase {
         try auditCurrentScreen()
     }
 
+    /// A page with a trailer card (#34), scrolled to it, and YouTube's
+    /// question.
+    func testTrailerCardHasNoAccessibilityIssues() throws {
+        launch()
+        HomeScreen(app: app).awaitLoaded()
+        XCUIDevice.shared.system.open(URL(string: "dionysus://item/\(UITestFixtureIdentity.youTubeTrailerMovieID)")!)
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        if springboard.buttons["Open"].waitForExistence(timeout: 2) { springboard.buttons["Open"].tap() }
+        let detail = AssetDetailScreen(app: app)
+        detail.tapTrailer()
+        detail.trailerCancelButton.awaitExistence("YouTube's question")
+        try auditCurrentScreen(underModal: true)
+        detail.trailerCancelButton.tap()
+        try auditCurrentScreen()
+    }
+
+    /// The movie page's Cast & Crew and Details tabs, which the audit above
+    /// (on About) never sees (TQ-19).
+    func testMovieCastTabHasNoAccessibilityIssues() throws {
+        launch()
+        let home = HomeScreen(app: app)
+        home.awaitLoaded()
+        home.openItem(UITestFixtureIdentity.primaryMovieID)
+        let detail = AssetDetailScreen(app: app)
+        detail.openTab("cast")
+        detail.castMembers.firstMatch.awaitExistence("a Cast & Crew card")
+
+        try auditCurrentScreen()
+    }
+
+    func testMovieDetailsTabHasNoAccessibilityIssues() throws {
+        launch()
+        let home = HomeScreen(app: app)
+        home.awaitLoaded()
+        home.openItem(UITestFixtureIdentity.primaryMovieID)
+        let detail = AssetDetailScreen(app: app)
+        detail.openTab("details")
+        detail.detailsContainer.awaitExistence("the Details tab's container")
+
+        try auditCurrentScreen()
+    }
+
     /// The show layout is structurally different from the movie one — a
     /// season picker and an episode list rather than a single action row —
     /// so it is audited separately rather than treated as the same screen.
@@ -172,6 +242,37 @@ final class AccessibilityAuditTests: UITestCase {
         home.awaitLoaded()
         home.openItem(UITestFixtureIdentity.seriesID)
         AssetDetailScreen(app: app).awaitLoaded()
+
+        try auditCurrentScreen()
+    }
+
+    /// A box set's page: no Play, and a grid of its titles in place of a
+    /// season picker or a playlist's rows (TQ-23).
+    func testBoxSetDetailHasNoAccessibilityIssues() throws {
+        launch()
+        let home = HomeScreen(app: app)
+        home.awaitLoaded()
+        home.openLibrary(UITestFixtureIdentity.boxSetsLibraryID)
+        let collection = CollectionScreen(app: app)
+        collection.awaitLoaded(UITestFixtureIdentity.boxSetID)
+        collection.card(UITestFixtureIdentity.boxSetID).tap()
+        AssetDetailScreen(app: app).favoriteButton.awaitExistence("the box set's favourite button")
+
+        try auditCurrentScreen()
+    }
+
+    /// A playlist's page, with its rows (TQ-23).
+    func testPlaylistDetailHasNoAccessibilityIssues() throws {
+        launch()
+        let home = HomeScreen(app: app)
+        home.awaitLoaded()
+        home.openLibrary(UITestFixtureIdentity.playlistsLibraryID)
+        let collection = CollectionScreen(app: app)
+        collection.awaitLoaded(UITestFixtureIdentity.playlistID)
+        collection.card(UITestFixtureIdentity.playlistID).tap()
+        let detail = AssetDetailScreen(app: app)
+        detail.awaitLoaded()
+        detail.playlistRow("playlist-entry-1").awaitExistence("the playlist's first row")
 
         try auditCurrentScreen()
     }
@@ -212,6 +313,41 @@ final class AccessibilityAuditTests: UITestCase {
         picker.nameField.awaitExistence("the playlist name field")
 
         // On iPad the picker is a form sheet over the detail page.
+        try auditCurrentScreen(underModal: true)
+    }
+
+    /// The sheet a held Download opens. A `.medium` sheet leaves the detail
+    /// page dimmed above it, hence `underModal`.
+    func testAdvancedDownloadOptionsHaveNoAccessibilityIssues() throws {
+        launch()
+        let home = HomeScreen(app: app)
+        home.awaitLoaded()
+        home.openItem(UITestFixtureIdentity.primaryMovieID)
+        let detail = AssetDetailScreen(app: app)
+        detail.awaitLoaded()
+        detail.openAdvancedDownloadOptions().estimatedSize.awaitExistence("the Estimated Size")
+
+        try auditCurrentScreen(underModal: true)
+    }
+
+    /// A season download's per-episode version sheet (#289): `multipleVersions`'
+    /// Season 2 has episodes whose versions differ. Like the options sheet,
+    /// it leaves the page dimmed above it.
+    func testBulkVersionChoiceSheetHasNoAccessibilityIssues() throws {
+        launch(scenario: "multipleVersions")
+        let home = HomeScreen(app: app)
+        home.awaitLoaded()
+        home.openItem(UITestFixtureIdentity.showsLibraryID)
+        let collection = CollectionScreen(app: app)
+        collection.awaitLoaded(UITestFixtureIdentity.seriesID)
+        collection.card(UITestFixtureIdentity.seriesID).tap()
+        let detail = AssetDetailScreen(app: app)
+        detail.awaitLoaded()
+        detail.selectSeason("season-2")
+        detail.seasonDownloadButton.awaitExistence("the season's download button").tap()
+        detail.bulkRowPicker(UITestFixtureIdentity.episodeID(season: 2, episode: 2))
+            .awaitExistence("the per-episode version sheet")
+
         try auditCurrentScreen(underModal: true)
     }
 
@@ -260,6 +396,23 @@ final class AccessibilityAuditTests: UITestCase {
         try auditCurrentScreen()
     }
 
+    /// A download's Up Next card (#274): Cancel and Delete & Play Next.
+    func testOfflineNextUpCardHasNoAccessibilityIssues() throws {
+        launch(scenario: "earlyCredits")
+        downloadSeasons(["season-1"])
+        let downloads = relaunchOffline()
+        downloads.showRow(seriesID: UITestFixtureIdentity.seriesID).awaitExistence("the show's row, offline").tap()
+        downloads.episodeRow(itemID: UITestFixtureIdentity.episodeID(season: 1, episode: 1))
+            .awaitExistence("S1:E1 on the show's page").tap()
+        app.buttons[A11yID.Downloads.playButton].awaitExistence("S1:E1's Play").tap()
+
+        let player = PlayerScreen(app: app)
+        player.awaitControls()
+        player.nextUpCard.awaitExistence("the Up Next card, in the credits", timeout: 30)
+
+        try auditCurrentScreen()
+    }
+
     func testAudioOffsetPageHasNoAccessibilityIssues() throws {
         launch()
         let home = HomeScreen(app: app)
@@ -277,7 +430,108 @@ final class AccessibilityAuditTests: UITestCase {
         try auditCurrentScreen()
     }
 
+    /// The track picker's first page: a row each for Audio and Subtitles
+    /// (TQ-23).
+    func testTrackPickerHasNoAccessibilityIssues() throws {
+        let player = openPlayer()
+        player.tracksButton.tap()
+        player.trackNavigationRow("subtitle").awaitExistence("the Subtitles row")
+
+        try auditCurrentScreen()
+    }
+
+    /// The Audio page: a row per track and the Audio Offset row. The
+    /// Subtitles page is the same view, with an Off row in place of the
+    /// offset's (TQ-23).
+    func testAudioTrackPageHasNoAccessibilityIssues() throws {
+        let player = openPlayer()
+        player.tracksButton.tap()
+        player.trackNavigationRow("audio").tap()
+        player.trackOption("audio", 1).awaitExistence("the second audio track")
+
+        try auditCurrentScreen()
+    }
+
+    /// The fixture movie has four chapters (TQ-23).
+    func testChapterPickerHasNoAccessibilityIssues() throws {
+        let player = openPlayer()
+        player.chaptersButton.tap()
+        player.chapterOption(1).awaitExistence("the second chapter")
+
+        try auditCurrentScreen()
+    }
+
+    /// Stats for Nerds on its first page (TQ-23).
+    func testPlaybackStatsHaveNoAccessibilityIssues() throws {
+        let player = openPlayer()
+        player.statsButton.tap()
+        player.statsPageIndicator.awaitExistence("the stats panel's page counter")
+
+        try auditCurrentScreen()
+    }
+
+    /// The Night panel, with Night Mode on so the moon's badge and the
+    /// levels at full strength are audited, and Brightness at 0% so its
+    /// dimmed − and 0% are too.
+    func testNightPanelHasNoAccessibilityIssues() throws {
+        let player = openPlayer()
+        player.nightButton.tap()
+        player.nightToggle.awaitExistence("the Night panel")
+        player.nightToggle.switches.firstMatch.tap()
+        player.nightControl("brightness", "min").tap()
+        XCTAssertFalse(player.nightControl("brightness", "min").isEnabled)
+
+        try auditCurrentScreen()
+    }
+
     // MARK: - Downloads and Profile
+
+    /// A movie and a show, so both kinds of row are audited (TQ-23).
+    func testDownloadsListHasNoAccessibilityIssues() throws {
+        launch()
+        download(UITestFixtureIdentity.primaryMovieID)
+        launch(resetsState: false)
+        downloadSeasons(["season-1"])
+        TabBar(app: app).downloads.tap()
+        let downloads = DownloadsScreen(app: app)
+        downloads.standaloneRow(itemID: UITestFixtureIdentity.primaryMovieID).awaitExistence("the movie's row")
+        downloads.showRow(seriesID: UITestFixtureIdentity.seriesID).awaitExistence("the show's row")
+
+        try auditCurrentScreen()
+    }
+
+    /// A downloaded movie's page, offline, where it's used (TQ-23). An
+    /// episode's downloaded page is the same view.
+    func testDownloadedMoviePageHasNoAccessibilityIssues() throws {
+        launch()
+        download(UITestFixtureIdentity.primaryMovieID)
+        relaunchOffline().standaloneRow(itemID: UITestFixtureIdentity.primaryMovieID)
+            .awaitExistence("the movie's row, offline").tap()
+        app.buttons[A11yID.Downloads.playButton].awaitExistence("the downloaded page's Play")
+
+        try auditCurrentScreen()
+    }
+
+    /// A downloaded show's page with two seasons, then a season's page,
+    /// offline (TQ-23). One test for both: downloading two seasons is the
+    /// slow part, and each page is reached only through the other.
+    func testDownloadedShowAndSeasonPagesHaveNoAccessibilityIssues() throws {
+        launch()
+        downloadSeasons(["season-1", "season-2"])
+        let downloads = relaunchOffline()
+        downloads.showRow(seriesID: UITestFixtureIdentity.seriesID)
+            .awaitExistence("the show's row, offline").tap()
+        let season = downloads.seasonRow(seasonID: "season-2")
+        season.awaitExistence("Season 2 on the show's page")
+
+        try auditCurrentScreen()
+
+        season.tap()
+        downloads.episodeRow(itemID: UITestFixtureIdentity.episodeID(season: 2, episode: 1))
+            .awaitExistence("Season 2's first episode on the season's page")
+
+        try auditCurrentScreen()
+    }
 
     func testDownloadsEmptyStateHasNoAccessibilityIssues() throws {
         launch()
@@ -299,16 +553,96 @@ final class AccessibilityAuditTests: UITestCase {
         // "Potentially inaccessible text" with no element attached, so the
         // result depended on how many rows sit above it. At the end the
         // list's bottom inset keeps every line clear of the bar.
+        // `scrollSettings()`, never `app.swipeUp()`: on the Duo that starts
+        // on the fold and scrolls nothing (TQ-18).
+        let profile = ProfileScreen(app: app)
         let lastRow = app.descendants(matching: .any)[A11yID.Profile.privacyPolicyLink]
         for _ in 0..<8 {
             let before = lastRow.exists ? lastRow.frame : .zero
-            app.swipeUp()
+            profile.scrollSettings()
             if lastRow.exists, lastRow.frame == before { break }
         }
 
         // Below iOS 26 there's no Spatial Audio section, so the list is short
         // enough that the Audio Offset stepper is still on screen here.
         try auditCurrentScreen(besideStepper: true)
+    }
+
+    /// A sheet on iPhone, which on a closed iPhone Duo stops short of the
+    /// top; a pane beside the list on iPad (TQ-23).
+    func testAccountDetailsHaveNoAccessibilityIssues() throws {
+        launch()
+        HomeScreen(app: app).awaitLoaded()
+        TabBar(app: app).profile.tap()
+        ProfileScreen(app: app).openAccountDetails()
+        app.buttons[A11yID.Profile.signOutButton].awaitExistence("the Sign Out row")
+        ProfileScreen(app: app).quickConnectRow.awaitExistence("the Quick Connect row")
+
+        try auditCurrentScreen(underModal: true)
+    }
+
+    func testDownloadsSettingsHaveNoAccessibilityIssues() throws {
+        launch()
+        HomeScreen(app: app).awaitLoaded()
+        TabBar(app: app).profile.tap()
+        ProfileScreen(app: app).openDownloadsSettings()
+
+        try auditCurrentScreen()
+    }
+
+    /// With one cell overridden, so its reset button is audited too.
+    func testQualityLadderHasNoAccessibilityIssues() throws {
+        launch()
+        HomeScreen(app: app).awaitLoaded()
+        TabBar(app: app).profile.tap()
+        let ladder = ProfileScreen(app: app).openDownloadsSettings().openQualityLadder()
+        let resolution = QualityLadderScreen.defaultResolution
+        let field = ladder.revealField(resolution, "normal")
+        ladder.type("2000", into: field)
+        ladder.resetButton(resolution, "normal").awaitExistence("the cell's reset")
+        // The iPad's number-pad popover covers text, which the audit flags
+        // (TQ-20); this closes it. The iPhone's docked pad has no way to
+        // close and stays, with the rows above it audited.
+        ladder.dismissNumberPad(from: field)
+
+        try auditCurrentScreen()
+    }
+
+    /// Profile's Night Mode page, schedule on with equal times so the times
+    /// and the note are audited too. Opened by link: the path there isn't
+    /// what this checks.
+    func testNightModeSettingsHaveNoAccessibilityIssues() throws {
+        launch(extraArguments: [
+            "-nightMode.schedule.enabled", "YES",
+            "-nightMode.schedule.turnOn", "420",
+        ])
+        HomeScreen(app: app).awaitLoaded()
+        XCUIDevice.shared.system.open(URL(string: "dionysus://profile/playback/night")!)
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        if springboard.buttons["Open"].waitForExistence(timeout: 2) { springboard.buttons["Open"].tap() }
+        app.datePickers[A11yID.Profile.nightTurnOn].awaitExistence("Turn On's picker")
+
+        try auditCurrentScreen()
+    }
+
+    func testLicenseHasNoAccessibilityIssues() throws {
+        launch()
+        HomeScreen(app: app).awaitLoaded()
+        TabBar(app: app).profile.tap()
+        ProfileScreen(app: app).openAboutPage(A11yID.Profile.licenseLink)
+        app.staticTexts[A11yID.About.appLicense].awaitExistence("the app's licence")
+
+        try auditCurrentScreen()
+    }
+
+    func testPrivacyPolicyHasNoAccessibilityIssues() throws {
+        launch()
+        HomeScreen(app: app).awaitLoaded()
+        TabBar(app: app).profile.tap()
+        ProfileScreen(app: app).openAboutPage(A11yID.Profile.privacyPolicyLink)
+        app.staticTexts[A11yID.About.privacyPolicyText].awaitExistence("the privacy policy")
+
+        try auditCurrentScreen()
     }
 
     /// The Spatial Audio section with both toggles on, so its layout pickers
@@ -358,7 +692,26 @@ final class AccessibilityAuditTests: UITestCase {
         launch()
         HomeScreen(app: app).awaitLoaded()
         TabBar(app: app).profile.tap()
-        ProfileScreen(app: app).openQuickConnect()
+        let quickConnect = ProfileScreen(app: app).openQuickConnect()
+
+        // The code field takes focus on appear. From iPadOS 27.2 the iPad
+        // shows its number pad as a popover anchored to the field, over the
+        // instructions above it, and the audit reads the words left showing
+        // ("On th… se Quick Connect …ere") as "Potentially inaccessible
+        // text" with no element (TQ-20). The keypad isn't this screen's, so
+        // it goes before the audit, as Search's keyboard does: a tap outside
+        // dismisses the popover, and Authorize is outside it and does
+        // nothing with no code entered. On the iPhone the keypad is docked
+        // below the content and stays, which never troubled the audit.
+        quickConnect.authorizeButton.tap()
+        let uncovered = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "isHittable == true"),
+            object: quickConnect.instructions
+        )
+        XCTAssertEqual(
+            XCTWaiter().wait(for: [uncovered], timeout: Self.defaultTimeout), .completed,
+            "The instructions should be uncovered once the keypad is dismissed."
+        )
 
         try auditCurrentScreen()
     }
@@ -399,6 +752,18 @@ final class AccessibilityAuditTests: UITestCase {
 
 @MainActor
 private extension AccessibilityAuditTests {
+    /// The fixture movie playing, its controls pinned on screen.
+    func openPlayer() -> PlayerScreen {
+        launch()
+        let home = HomeScreen(app: app)
+        home.awaitLoaded()
+        home.openItem(UITestFixtureIdentity.primaryMovieID)
+        AssetDetailScreen(app: app).play()
+        let player = PlayerScreen(app: app)
+        player.awaitControls()
+        return player
+    }
+
     /// Runs the full audit against whatever is currently on screen,
     /// suppressing only the documented exceptions below.
     /// `underModal`: something modal is up that leaves the screen behind it

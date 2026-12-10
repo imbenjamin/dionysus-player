@@ -75,6 +75,23 @@ screen and Control Center card confirmed on an iPhone 16 Pro, 2026-10-30). The e
 from `MPRemoteCommandCenter.shared()` itself, so the app registers nothing
 for it.
 
+## Up Next on a download
+
+Offline, `startOffline` resolves `nextEpisode` from the downloads
+(`DownloadedNextEpisode`: the immediate next episode only, no gaps skipped),
+and `NextUpOverlay` puts **Delete & Play Next** in Play Now's place
+(`offersDeleteAndPlayNext`). **The countdown never deletes**: deleting is
+destructive, so only the tap passes `deletingFinished` through
+`PlayerView.onRequestNextDownload`, and the page deletes after the player
+has closed and saved progress. The rule, what a download records for it and
+the page's side are in `DOWNLOADS.md`, "Up Next offline". The card's buttons
+stack at accessibility text sizes, where the thumbnail is also capped.
+
+**The card (and Skip Intro's pill) sits above the scrubber's measured top**
+(`BottomChromeTopKey`, never lower than 110pt), and the card's text is capped
+at `accessibility1` (#494): at AX XXXL it was as tall as the space above the
+scrubber and covered the transport wherever it sat.
+
 ## Reporting a stop
 
 **A stop is reported only after a start** (`PlayerViewModel.stop()`).
@@ -117,7 +134,7 @@ frame is in sync; a live change calls `setAudioDelay`.
   (about 0.3 s of held picture), a seek on `.software`. It saves at once, and
   closing the panel applies what's waiting (`flush()`).
 - **On iOS it's a page of its own under Audio** when the title has a choice of
-  tracks (Benjamin, 2026-10-18), reached from an "Audio Offset" row below
+  tracks, reached from an "Audio Offset" row below
   them; with one track it sits on the Audio page itself. `+`/`−` repeat
   while held (`.buttonRepeatBehavior`).
 - **The software route runs slightly offset on an eARC chain** (Living Room,
@@ -139,7 +156,7 @@ AirPlay as stereo. It needs the `TrueHDObjectAudio`/`DTSXObjectAudio` traits
 (`Packages/AetherEngineWithObjectAudio`, root `CLAUDE.md`). Design:
 `docs/superpowers/specs/2026-10-19-spatial-audio-resume-season-tiles-design.md`.
 
-- **Replaced APAC rather than joining it** (Benjamin, 2026-10-30): APAC or
+- **Replaced APAC rather than joining it**: APAC or
   PCM is how the bed travels, not something a viewer can choose well, and
   `.render` makes the one call that matters (AirPlay). PCM also drops the
   APAC encode, about a core, which on the A15 Apple TV was the half of the
@@ -154,7 +171,7 @@ AirPlay as stereo. It needs the `TrueHDObjectAudio`/`DTSXObjectAudio` traits
   playing or paused as it was (`spatialBedNeedsRebuild`). Not across an
   external-playback edge (the video AirPlayed to a TV): AetherEngine reloads
   the session itself there, which re-chooses the bed. Shipped untested on
-  hardware (no AirPlay device to hand; Benjamin, 2026-10-30).
+  hardware (no AirPlay device to hand).
 - **One rendering per session, for both formats.** `objectAudioRendering` is
   `.off` or `.render(layout)` and applies to TrueHD Atmos and DTS:X alike, so
   two toggles with their own layouts need the format known before load.
@@ -191,33 +208,106 @@ AirPlay as stereo. It needs the `TrueHDObjectAudio`/`DTSXObjectAudio` traits
   `LiveTelemetry.objectAudio` ("7.1.4 · 13 objects, 4 overhead"; DTS:X shows
   its height channels): the one in-app sign the route was taken. tvOS's
   engine loops a silent Atmos stream so soundbars light their indicator
-  (`AtmosOutputActivator`), only while every output is HDMI since 7.45.0
-  (AE#834: over AirPlay to a HomePod pair it silenced the programme after a
-  pause); nothing to do in the app.
-- **What a receiver shows** (the help page lists all three; Benjamin,
-  2026-10-30): Dolby Atmos, Multichannel PCM or LPCM, never DTS:X. tvOS
+  (`AtmosOutputActivator`), only while every output is HDMI; nothing to do in the app.
+- **What a receiver shows** (the help page lists all three): Dolby Atmos, Multichannel PCM or LPCM, never DTS:X. tvOS
   sends the bed as Dolby MAT, which some sinks show as Atmos on their own;
   AetherEngine's silent Atmos stream (above) lights the rest for TrueHD
   Atmos, and never runs for DTS:X, so a DTS:X film may show as multichannel
-  PCM. Measured on the Living Room AVR (2026-10-30, PCM bed): Gravity
-  (TrueHD Atmos) shows Dolby Atmos, Apollo 13 (DTS:X) shows "Multi In"
-  (multichannel PCM). Under APAC both showed Atmos (2026-10-20).
+  PCM (measured: Gravity shows Atmos, Apollo 13 "Multi In").
 - **The section's footer is one sentence, and the rest is a page of its
-  own** (`SpatialAudioHelp`, Benjamin, 2026-10-23): iOS's footer ends in
+  own** (`SpatialAudioHelp`): iOS's footer ends in
   Learn More…, which opens a sheet; the Apple TV's section ends in an About
   Spatial Audio row, since focus never reaches a footer there. Nothing on it
-  may call the feature beta: the section was headed "Spatial Audio (beta)"
-  for a day, and App Review rejects a store build with a feature labelled
-  beta (guideline 2.2; `SpatialAudioHelpTests` keeps it out).
-- **Stalls on the A15 Apple TV were AetherEngine #850, fixed in 7.48.0.**
-  The TrueHD decode and APAC encode ran the engine's segment producer at
-  only ~1.2x real time, and its QoS retune dropped it to `.utility` at 16 s
-  of lead, where it ran below real time, so a 4K remux stalled every few
-  minutes. The pump now stays on `.userInitiated` once it measures below
-  real time there (28 min of a 4K Atmos remux, no stalls, Living Room,
-  2026-10-25), and the help page's "may pause to buffer" paragraph is gone.
-  If stalls come back, the Read-Ahead Buffer can't help: the producer is the
-  limit, not the network.
+  may call the feature beta: App Review rejects a store build with a feature
+  labelled beta (guideline 2.2; `SpatialAudioHelpTests` keeps it out).
+- **Stalls on the A15 Apple TV were AetherEngine #850, fixed in 7.48.0.** If
+  they come back, the Read-Ahead Buffer can't help: the segment producer is
+  the limit, not the network. Check a Release build first: a Debug build's
+  unoptimised engine runs the Atmos render at ~0.2x real time.
+
+## Night Mode
+
+One switch over three saved levels, like Night Shift (#363; design in `docs/superpowers/specs/2026-11-16-night-mode-design.md`):
+Night Audio, Volume Limit and Brightness, stored per device
+(`NightModeStore`: `UserDefaults` on iOS, the shared keychain on tvOS) and
+shown in the player (a moon button on iOS, the Night tab on the Apple TV) and
+in Profile → Playback → Night Mode.
+
+**There is one stored on/off value, always the one in force.** The switch
+sets it and the schedule sets it at each boundary; there is no separate
+override. A manual flip lasts until the next boundary, turning the schedule
+off keeps the value, and turning it on (or editing a time) changes nothing
+until a boundary passes. `NightModeScheduleRules` is the pure function of
+(schedule, last boundary applied, now): the latest boundary since the last
+one applied wins, so boundaries missed while the app wasn't running collapse
+at launch. A window may cross midnight; equal times never trigger (the page
+says so). `NightModeController` owns the value, wakes at the next boundary so
+one that passes mid-playback applies at once, and re-evaluates on foreground
+and on `significantTimeChangeNotification`.
+
+- **Night Audio is `AudioShaping(compressor: .night)`**, passed at load
+  (`LoadOptions.audioShaping`) and changed with `setAudioShaping`. It decodes
+  the audio to PCM, so **Atmos, TrueHD and DTS passthrough and the Spatial
+  Audio object render are traded for it, and it takes priority over Spatial
+  Audio** (AetherEngine's rule). The panel's note says so.
+- **Rebuild order.** The view model loads with Spatial Audio off while Night
+  Audio is on (`correctSpatialAudio` skips while it is). When it ends, the
+  shaping goes first and the Spatial Audio rebuild is queued after it
+  (`applyNightMode`), so that rebuild reads options with the shaping already
+  off.
+- **On a server transcode (`.remoteBypass`) it can't apply**: AVPlayer owns
+  the audio, `audioShapingState` reads `.unavailable` and the row says "Not
+  available when transcoding". The next stream that can, gets it.
+- **Toggling it holds the picture** while the engine rebuilds at the
+  playhead: AetherEngine quotes 0.3 s, **1 to 2 s measured on the Living Room
+  Apple TV** (accepted). Repeated calls fold.
+- **A switch the schedule makes mid-play eases in and says so**
+ : the dimming fades and the volume ramps over 2 s
+  (`nightModeTransitionDuration`; the views animate to
+  `videoDimFadeSeconds`, and `rampVolume` steps `engine.volume` 20 times a
+  second), and a capsule in the toast's style says "Night Mode starting as
+  scheduled" or "… ending as scheduled" for 2.5 s, announced to VoiceOver
+  (`NightModeNotice`, drawn by `NightModeNoticeOverlay` in each player, since
+  `ToastHost` sits under the full-screen player). The controller hands each
+  change its cause (`NightModeChange`); a change by hand applies at once,
+  says nothing and cancels a running ramp. Night Audio's rebuild can't ease
+  and starts at once. Only an open player follows the controller, so the
+  notice never shows elsewhere. The dim layer is always mounted on both
+  apps, or the ~10 Hz re-renders cut its fade.
+- **Volume Limit is `engine.volume`**, replayed on every load. The design
+  feared it might not reach audio passed undecoded to a receiver. **Measured
+  (Living Room, 2026-11-16): it applies on every route**, because the Apple
+  TV decodes everything to multichannel PCM before HDMI (the AVR shows "Multi
+  In" even for stream-copied E-AC-3); seen on Nobody 2 (DD+ stream copy), Life
+  of Brian (TrueHD) and Gravity (TrueHD Atmos rendered to a bed). So no note
+  ships.
+- **Brightness is a black layer** (opacity `1 - brightness`) in `PlayerView`
+  above `SubtitleOverlayView` and below Playback Stats, the controls and
+  every overlay, so subtitles dim and the controls never do. It is framed to
+  the picture (`foldLayout.videoHeight`, so tabletop dims the picture only),
+  ignores hits and is hidden from accessibility. **Picture in Picture isn't
+  dimmed** (the window is the system's). It dims Dolby Vision evenly
+  (checked on Gravity). The Apple TV's layer is in `TVPlayerOverlay`
+  (`DionysusTV/CLAUDE.md`, "The swipe-down panel").
+- **Device checks of the Atmos render need a Release build**: a Debug build
+  ran Gravity at about 0.2x real time and stalled. Night Mode itself works in
+  Debug. A development-signed Release build is `xcodebuild -configuration
+  Release CODE_SIGN_STYLE=Automatic CODE_SIGN_IDENTITY="Apple Development"
+  PROVISIONING_PROFILE_SPECIFIER="" DEVELOPMENT_TEAM=<team>`.
+- **Both levels are one row on both apps**, `[0%] [−] value [+] [100%]`
+  (`NightModeLevelRow`): −/+ step 5% and repeat while held, a button that would do nothing
+  is dimmed. Under VoiceOver (`@VoiceOverEnabled`) a row is **one adjustable
+  element** (5% a swipe) with "Set to 0%" and "Set to 100%" as actions. The
+  levels can be set while Night Mode is off and show greyed.
+- **Tests.** `NightModeController.isolated()` (in `DionysusPlayerTests`) is a
+  controller over in-memory storage with no wakes, so a view model under test
+  never reads the device's own; `UITestHarness` clears `NightModeStore` between
+  launches. The `transcode` stub scenario puts the fake engine on the
+  server-transcode route. Journeys read what was applied from Playback Stats'
+  "Night Mode" row, which lists only the parts off their normal value (and is
+  absent when none is, Night Mode off included); the dimming layer has no identifier on
+  either app. `TESTING.md` lists the journeys, and the `-UITestShowTimeZone`
+  probe the schedule's time-zone check uses.
 
 ## Read-Ahead Buffer
 
@@ -226,7 +316,7 @@ Playback → Advanced, both apps; `ReadAheadBufferStore`): 30 s to 10 min in
 30 s steps, 5 min by default, read at each load and passed as
 `LoadOptions.forwardBufferSegments` (the engine's segments are ~4 s, so 5 min
 is 75). AetherEngine's own default, about 40 s, ran dry on a 4K remux over
-powerline and Wi-Fi (Benjamin, 2026-10-21): a direct-play remux has one fixed
+powerline and Wi-Fi: a direct-play remux has one fixed
 bitrate, so the buffer is its only cushion, where a streaming service drops
 quality instead. Players for local libraries buffer in minutes (Infuse,
 Kodi's raised caches); ExoPlayer's 50 s and AVPlayer's own are tuned for
@@ -242,8 +332,23 @@ figure is AVPlayer's own, only a few segments. **On the software route**
 Simulator) the seconds are the engine's packet cache ahead of the playhead
 (`bufferedPosition − currentTime`), which fills to the Read-Ahead Buffer, and
 there is no KB: the engine publishes only that cache's resident size, played
-packets included. Until 2026-10-23 the row read N/A there, since
-`bufferedPosition` once tracked the playhead on that route.
+packets included.
+
+**Closing the player keeps its segments for a Resume**
+(`LoadOptions.retainsSessionCacheAfterStop`, AetherEngine 7.71.0, AE#1095):
+the next load of the same URL with equal options plays from disk and fetches
+only what is missing. One stopped session is kept per process, in the disk it
+had while playing; any other load deletes it, and so does process exit. The
+direct-play URL carries no per-play id, so a Resume matches; a Spatial Audio
+rebuild or a changed setting changes the options and starts cold. Native
+loopback only: the engine ignores it on a server transcode and the software
+route.
+
+**A server transcode gets 90 s to show its first frame**
+(`LoadOptions.nativeRemoteHLSReadinessBudgetSeconds`, AE#1123), twice the
+engine's default: a Jellyfin 4K HDR conversion during a library scan took
+45 s, and the engine then ended the session. Only a session where nothing
+happens at all waits that long.
 
 ## After the app comes back from the background
 
@@ -281,6 +386,14 @@ else (SubRip, WebVTT, teletext, PGS and other bitmaps) renders through
   gated by codec on the embedded path too, in `EmbeddedSubtitleDecoder.init`,
   which narrows it once into a stored property (now `emitsRawASSLines`).
   Don't re-raise AetherEngine#587, which upstream refuted by measurement.
+- **The engine is told the app offsets no subtitle**
+  (`engine.maximumSubtitleOffsetSeconds = 0`, AetherEngine 7.62.1): at the
+  default 60 s, an embedded subtitle on direct play started a second reader
+  that downloaded the video again (about 244 MB a minute against 105 for
+  1080p, AE#1015) to decode cues for an earlier offset. A bitmap track still
+  reads the 15 s behind each seek landing (AE#1022), so a line a seek lands
+  inside shows. **A subtitle offset control would have to raise it** to the
+  offset's range, or its cues won't be there.
 - **A whole script, loaded once, never `reloadTrack` per cue.**
   `swift-ass-renderer` exposes only whole-script load and reload, and
   `reloadTrack` frees the current track synchronously, so feeding it a growing
@@ -347,10 +460,24 @@ would subtract the lead twice. Three things remain the app's job:
 Direct play and offline need none of this: there `sourceTime` is the source
 PTS.
 
+### Bitmap cues and anamorphic video
+
+`SubtitleOverlayView` places every cue against the *displayed* picture
+(`pictureRect`): the coded size (`videoNaturalSize`) times AetherEngine's
+pixel aspect ratio (`videoPixelAspectRatio`, from `sourceVideoPixelAspectRatio`),
+so 720×576 at 64:45 is a 16:9 picture. A bitmap cue (PGS, DVB, DVD) maps as
+`SubtitleImage.canvasSize` documents (`imageCueFrame`): the canvas,
+in coded pixels, goes onto the coded frame width-aligned and centred (a
+cropped-video rip's canvas is taller than its video), then that rect scales
+onto the picture per axis. Since AetherEngine 7.56.0 (DVB) and 7.59.0 (DVD)
+those planes report the coded frame as their canvas, which then covers the
+picture exactly, anamorphic video included. Square pixels, nearly everything, are
+unchanged; `SubtitlePictureGeometryTests` and `PlacedSubtitleJourneyTests`'
+`anamorphicVideo` journey pin both.
+
 ### ASS/SSA Subtitles
 
-Profile → Playback → Advanced → ASS/SSA Subtitles (named "Subtitle Styling"
-until 2026-10-30, renamed to stay clear of Subtitle Style), on by default
+Profile → Playback → Advanced → ASS/SSA Subtitles, on by default
 (`styledASSSubtitlesEnabledDefault`), is an escape hatch for a script whose
 typesetting fights the phone. The one gate is
 `PlayerViewModel.handleSubtitleTrackChange`'s `isStyledASSEnabled()`; off, an
@@ -361,8 +488,8 @@ everyone who never opened Settings.
 
 ### Subtitle Style
 
-Profile → Playback → Subtitle Style (both platforms; Benjamin,
-2026-10-30) picks how `SubtitleOverlayView` draws a **text** cue: **Match
+Profile → Playback → Subtitle Style (both platforms) picks how
+`SubtitleOverlayView` draws a **text** cue: **Match
 System**, the default, or **Dionysus**, the app's own look
 (`SubtitleTextStyle.dionysus`). System reads Settings › Accessibility ›
 Subtitles & Captioning through AetherEngine's `SubtitleCaptionStyle` (7.48.0)
@@ -420,6 +547,17 @@ letterbox. Dialogue moves into the bar; `\pos` signs stay on the picture.
 
 ### Fonts
 
+**On direct play the engine reads a file's fonts after the first frame**
+(AetherEngine 7.75.0, AE#1129; #511), so tens of megabytes of them never hold
+up the start (upstream measured 94 MB taking one from 1.0 s to 12.1 s). The
+script usually lands first and renders in fallback faces;
+`PlaybackEngine.onFontAttachmentsChange` (`$fontAttachments`) re-renders it
+in the file's own when they arrive. An empty list there is a reload in place
+re-reading them, and the faces loaded stay. Direct play never fetches fonts
+from the server, even while the engine's read is pending: the server holds
+the same faces. If the engine's read fails (it logs
+`[Attachments] side read failed`), the script stays in fallback faces.
+
 **Embedded fonts are registered with CoreText, not fontconfig.**
 `engine.fontAttachments` (from AetherEngine's probe, whatever
 `preserveASSMarkup` says) are written to a temp directory and registered with
@@ -439,9 +577,10 @@ is filled only when the request carried a `DeviceProfile`.
   (`assFonts(engineAttachments:fetched:)`). Not a merge: on direct play both
   lists hold the same faces, and merging registers each twice.
 - **Fonts never gate the script.** The script is applied the moment it lands
-  and the fonts re-apply when they arrive (one extra parse on the fetching
-  routes). `StyledSubtitleJourneyTests`' `.slowSubtitleFonts` journey pins it
-  and failed against a build that waited.
+  and the fonts re-apply when they arrive (one extra parse), on every route.
+  `StyledSubtitleJourneyTests`' `.slowSubtitleFonts` journey pins it on a
+  transcode and failed against a build that waited; `PlayerViewModelTests`
+  pins direct play's wait for the engine.
 - **Not every attachment is a font** (cover art is common).
   `JellyfinAPIClient.isFontAttachment` takes codec, MIME type or extension as
   sufficient, with WOFF the one veto, since `CTFontManager` can't register it.

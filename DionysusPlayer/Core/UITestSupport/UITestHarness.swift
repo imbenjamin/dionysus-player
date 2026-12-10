@@ -40,6 +40,12 @@ enum UITestHarness {
         if UITestConfiguration.disablesAnimations {
             UIView.setAnimationsEnabled(false)
         }
+
+        if let itemID = UITestConfiguration.watchedWhileAwayItemID {
+            NotificationCenter.default.addObserver(
+                forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
+            ) { _ in UITestStubURLProtocol.setWatched(true, itemID: itemID) }
+        }
     }
 
     /// Inserts the stub into a session configuration the app builds itself.
@@ -56,11 +62,54 @@ enum UITestHarness {
         configuration.protocolClasses = [UITestStubURLProtocol.self] + (configuration.protocolClasses ?? [])
     }
 
+    /// Whether `url` is a logo `.slowLogoImage` holds
+    /// (`UITestStubURLProtocol.slowLogoImageDelay`). The stub and
+    /// `RemoteImageLoader` both ask, so they agree on which requests those are.
+    nonisolated static func isHeldSlowLogo(_ url: URL) -> Bool {
+        UITestConfiguration.isActive
+            && UITestConfiguration.scenario == .slowLogoImage
+            && url.path.hasSuffix("/Images/Logo")
+    }
+
+    /// Whether `RemoteImageLoader` must fetch `url` afresh for every caller:
+    /// no memory cache, no joining another caller's request.
+    ///
+    /// True only for `.slowLogoImage`'s held logos. The hold has to start at
+    /// the request of the view a test watches; shared, it starts at whichever
+    /// screen asked first (Home's hero, at launch), and a slow runner's
+    /// navigation could outlast it, so the watched view got a finished logo
+    /// and never showed its fallback. Always false outside a UI test run.
+    nonisolated static func bypassesImageCache(for url: URL) -> Bool {
+        isHeldSlowLogo(url)
+    }
+
+    private static var hasScheduledNightModeSwitch = false
+
+    /// Under `-UITestNightModeScheduledSwitchAfter <seconds>`, switches
+    /// `nightMode` the other way that long after the first player opens, as
+    /// a schedule boundary would. Once a launch, so a journey's next title
+    /// doesn't switch it back.
+    static func scheduleNightModeSwitchIfAsked(_ nightMode: NightModeController) {
+        guard let delay = UITestConfiguration.nightModeScheduledSwitchDelay, !hasScheduledNightModeSwitch else { return }
+        hasScheduledNightModeSwitch = true
+        Task { [weak nightMode] in
+            try? await Task.sleep(for: .seconds(delay))
+            guard let nightMode else { return }
+            nightMode.applyScheduledBoundary(turnsOn: !nightMode.settings.isOn)
+        }
+    }
+
     /// Keeps the player's controls on screen. `PlayerView`'s auto-hide timer
     /// otherwise races every assertion: the overlay hides 3s after the last
     /// interaction unless VoiceOver is running, which XCUITest doesn't enable.
     nonisolated static var keepsPlayerControlsVisible: Bool {
         UITestConfiguration.isActive && UITestConfiguration.disablesControlAutoHide
+    }
+
+    /// Whether `VoiceOverEnabled` reads `true` with VoiceOver off. Also turns on
+    /// `UITestAnnouncementLog`, so a test can read what would have been spoken.
+    nonisolated static var simulatesVoiceOver: Bool {
+        UITestConfiguration.isActive && UITestConfiguration.simulatesVoiceOver
     }
 
     /// Holds the pre-sign-in journey's ambient motion still — the drifting
@@ -86,6 +135,10 @@ enum UITestHarness {
         SharedKeychainAudioOffsetStorage().removeAll()
         SpatialAudioStore(storage: SharedKeychainAudioOffsetStorage()).removeAll()
         #endif
+        // Night Mode's switch and levels, on either platform's storage (the
+        // shared keychain on tvOS, `UserDefaults` on iOS), so one journey's
+        // dimming never reaches the next.
+        NightModeStore().removeAll()
         ServerSessionStore().clearAll()
 
         if let domain = Bundle.main.bundleIdentifier {
@@ -119,11 +172,23 @@ enum UITestHarness {
     /// Both `accessToken` and `userID` are populated: `AppState.start()` needs
     /// both to resume a cached session offline, so seeding only the username
     /// would drop the `.offline` scenario to the login screen.
+    ///
+    /// Under `.changedCertificate`, `.untrustedCertificate` and
+    /// `.certificateChangesMidSession` the server is `https://`, trusting
+    /// `selfSignedA` (nothing for `.untrustedCertificate`; for
+    /// `.lapsedNameCertificate`, `nameLeaf`'s two names) (#466).
     private static func seedSession() {
         let store = ServerSessionStore()
+        let scenario = UITestConfiguration.scenario
+        let serverURL = scenario.seededServerIsHTTPS ? UITestConfiguration.stubHTTPSServerURL : UITestConfiguration.stubServerURL
         store.saveServer(ServerConfiguration(
             name: UITestConfiguration.stubServerName,
-            baseURL: UITestConfiguration.stubServerURL
+            baseURL: serverURL,
+            certificateTrust: scenario == .lapsedNameCertificate
+                ? .names(["media.dionysus.test", "*.wild.dionysus.test"])
+                : scenario == .changedCertificate || scenario == .certificateChangesMidSession
+                ? UITestStubURLProtocol.fixtureCertificateDER("selfSignedA").map(ServerCertificateTrust.certificate)
+                : nil
         ))
         store.saveCredentials(StoredCredentials(
             username: UITestConfiguration.stubUsername,
@@ -132,7 +197,7 @@ enum UITestHarness {
             userID: UITestConfiguration.stubUserID,
             // Bound to the seeded server, as a real sign-in is: tvOS only
             // remembers an account it can place.
-            serverID: UITestConfiguration.stubServerURL.absoluteString
+            serverID: serverURL.absoluteString
         ))
     }
 

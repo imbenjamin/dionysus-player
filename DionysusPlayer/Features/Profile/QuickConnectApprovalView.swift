@@ -8,10 +8,13 @@ struct QuickConnectApprovalView: View {
     @State private var viewModel: QuickConnectApprovalViewModel
     @FocusState private var isCodeFocused: Bool
 
-    init(client: JellyfinAPIClient, userName: String, serverName: String) {
-        _viewModel = State(initialValue: QuickConnectApprovalViewModel(
-            client: client, userName: userName, serverName: serverName
-        ))
+    /// `code` fills the field, as a `dionysus://quickconnect/approve` link
+    /// does (#406), without submitting it: approving signs a device in, so
+    /// that stays a tap.
+    init(client: JellyfinAPIClient, userName: String, serverName: String, code: String? = nil) {
+        let viewModel = QuickConnectApprovalViewModel(client: client, userName: userName, serverName: serverName)
+        if let code { viewModel.setCode(code) }
+        _viewModel = State(initialValue: viewModel)
     }
 
     var body: some View {
@@ -46,8 +49,11 @@ struct QuickConnectApprovalView: View {
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier(A11yID.QuickConnectApproval.instructions)
 
-            TextField("Code", text: Binding(get: { viewModel.code }, set: { viewModel.setCode($0) }))
+            // The last digit submits (see `setCode`); Authorize stays for
+            // trying the same code again after an error.
+            TextField("Code", text: Binding(get: { viewModel.code }, set: { if viewModel.setCode($0) { authorize() } }))
                 .font(.system(size: 34, weight: .semibold, design: .monospaced))
                 .multilineTextAlignment(.center)
                 .keyboardType(.numberPad)
@@ -63,10 +69,7 @@ struct QuickConnectApprovalView: View {
                 .accessibilityLabel("Quick Connect code")
                 .accessibilityIdentifier(A11yID.QuickConnectApproval.codeField)
 
-            Button {
-                isCodeFocused = false
-                Task { await viewModel.authorize() }
-            } label: {
+            Button(action: authorize) {
                 Group {
                     if viewModel.state == .submitting {
                         ProgressView()
@@ -92,6 +95,22 @@ struct QuickConnectApprovalView: View {
                     .foregroundStyle(Color.dionysusPrimary)
                     .accessibilityIdentifier(A11yID.QuickConnectApproval.errorMessage)
             }
+        }
+    }
+
+    /// Drops focus first, which also closes the iPad's number-pad popover.
+    ///
+    /// In a task, not straight away: from the last digit this runs inside
+    /// the keypad's own key handling, and dropping focus there crashed the
+    /// app on iPadOS 27.2 every time the field changed again before the
+    /// popover had finished closing (a wrong code re-enabling it, say):
+    /// `EXC_BAD_ACCESS` in `UITrackingElementWindowController
+    /// changeToInputViewSet:`, from the keyboard's placement animation
+    /// (TQ-20). The next turn of the main actor is enough.
+    private func authorize() {
+        Task {
+            isCodeFocused = false
+            await viewModel.authorize()
         }
     }
 

@@ -9,6 +9,9 @@ import SwiftUI
 /// Countdown, Chapters in Scrubber, ASS/SSA Subtitles and the stats button are
 /// stored now and take effect with their player features in M4.
 struct TVProfileView: View {
+    /// A page a `dionysus://profile` or `quickconnect` link asked for (#406).
+    var linkedPage: LinkedProfilePage?
+
     @Environment(AppState.self) private var appState
     @AppStorage(heroAutoCarouselEnabledStorageKey) private var autoCarousel = true
     @AppStorage(nextUpCountdownStorageKey) private var nextUpCountdown: NextUpCountdownPreference = .seconds30
@@ -20,12 +23,14 @@ struct TVProfileView: View {
     /// accessibility identifiers on tvOS, nor a push, which would put the
     /// sidebar beside a page that belongs to Profile.
     private enum Cover: String, Identifiable {
-        case changeServer, signOut, quickConnect, nextUpCountdown, subtitleAppearance, audioOffset, atmosLayout, dtsXLayout, spatialAudioHelp, advanced, license, privacyPolicy
+        case changeServer, signOut, quickConnect, nextUpCountdown, subtitleAppearance, audioOffset, nightMode, atmosLayout, dtsXLayout, spatialAudioHelp, advanced, license, privacyPolicy
         var id: String { rawValue }
     }
 
     @State private var cover: Cover?
     @State private var quickConnectAvailable = false
+    /// The code a link filled in, for the Quick Connect cover it opened.
+    @State private var linkedQuickConnectCode: String?
     /// Switch User is the default focus (`tvClaimsFocus`).
     @FocusState private var focus: String?
     @State private var remembered: String?
@@ -60,7 +65,7 @@ struct TVProfileView: View {
             // session, so it's only there while the first is off.
             + (followsAppleTVUsers ? [] : [A11yID.TV.Profile.selectsUserEveryRelaunch])
             + [A11yID.TV.Profile.autoCarousel, A11yID.TV.Profile.nextUpCountdown, A11yID.TV.Profile.chaptersInScrubber,
-               A11yID.TV.Profile.audioOffset, A11yID.TV.Profile.advanced]
+               A11yID.TV.Profile.audioOffset, A11yID.TV.Profile.nightMode, A11yID.TV.Profile.advanced]
             + spatialAudioFocusIDs
             + [A11yID.TV.Profile.license, A11yID.TV.Profile.privacyPolicy]
     }
@@ -107,6 +112,13 @@ struct TVProfileView: View {
             guard let client = appState.apiClient else { return }
             quickConnectAvailable = await QuickConnectApprovalViewModel.isAvailable(on: client)
         }
+        .task(id: linkedPage?.id) {
+            guard let page = linkedPage?.page else { return }
+            await open(page)
+        }
+        .onChange(of: cover) { _, cover in
+            if cover == nil { linkedQuickConnectCode = nil }
+        }
         .fullScreenCover(item: $cover) { cover in
             switch cover {
             case .changeServer:
@@ -130,9 +142,13 @@ struct TVProfileView: View {
                 ) { appState.signOutForgettingAccount() }
             case .quickConnect:
                 if let client = appState.apiClient {
-                    TVQuickConnectApprovalView(viewModel: QuickConnectApprovalViewModel(
-                        client: client, userName: user?.name ?? "", serverName: server?.name ?? ""
-                    ))
+                    TVQuickConnectApprovalView(viewModel: {
+                        let viewModel = QuickConnectApprovalViewModel(
+                            client: client, userName: user?.name ?? "", serverName: server?.name ?? ""
+                        )
+                        if let linkedQuickConnectCode { viewModel.setCode(linkedQuickConnectCode) }
+                        return viewModel
+                    }())
                 }
             case .nextUpCountdown:
                 TVSettingsPicker(
@@ -172,6 +188,8 @@ struct TVProfileView: View {
                 )
             case .spatialAudioHelp:
                 TVTextPageView(title: "About Spatial Audio", paragraphs: SpatialAudioHelp.paragraphs.map { AttributedString($0) })
+            case .nightMode:
+                TVNightModePage()
             case .advanced:
                 TVAdvancedPlaybackView()
             case .license:
@@ -179,6 +197,37 @@ struct TVProfileView: View {
             case .privacyPolicy:
                 TVTextPageView(title: "Privacy Policy", paragraphs: TVTextPageView.paragraphs(resource: "PRIVACY", extension: "md", markdown: true))
             }
+        }
+    }
+
+    /// Opens a page a link asked for (#406). Profile is one page here, so a
+    /// pane opens it as it is; a screen of its own opens as its cover, as
+    /// its row does. Downloads and a server without Quick Connect say why
+    /// Profile is all that opened.
+    private func open(_ page: DeepLink.ProfilePage) async {
+        // Once the page has claimed focus, or the cover's dismissal hands
+        // focus back to nothing.
+        try? await Task.sleep(for: .milliseconds(400))
+        guard !Task.isCancelled else { return }
+        switch page {
+        case .root, .account, .appearance, .playback, .about:
+            cover = nil
+        case .downloads:
+            cover = nil
+            ToastCenter.shared.post(.notice(DeepLink.noDownloadsMessage))
+        case .advancedPlayback: cover = .advanced
+        case .nightMode: cover = .nightMode
+        case .license: cover = .license
+        case .privacyPolicy: cover = .privacyPolicy
+        case .quickConnect(let code):
+            guard let client = appState.apiClient else { return }
+            guard await QuickConnectApprovalViewModel.isAvailable(on: client), !Task.isCancelled else {
+                ToastCenter.shared.post(.notice(QuickConnectApprovalViewModel.offMessage))
+                return
+            }
+            quickConnectAvailable = true
+            linkedQuickConnectCode = code
+            cover = .quickConnect
         }
     }
 
@@ -207,6 +256,15 @@ struct TVProfileView: View {
                 .accessibilityLabel(Text(verbatim: server.name))
                 .accessibilityValue(Text(verbatim: address))
                 .accessibilityIdentifier(A11yID.TV.Profile.server)
+                if let trust = server.certificateTrust {
+                    let summary = trust.profileSummaryForTV
+                    // Read as it stands ("Trusted (self-signed)
+                    // certificate"): a "Certificate" label said it twice.
+                    Text(verbatim: summary)
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                        .accessibilityIdentifier(A11yID.TV.Profile.certificate)
+                }
             }
             // "AetherEngine" is a product name, not translated.
             Text(verbatim: "\(AppVersionInfo.footerText())\nAetherEngine \(AetherEngineVersion.current)")
@@ -281,8 +339,15 @@ struct TVProfileView: View {
                     ) {
                         cover = .audioOffset
                     }
+                    row(
+                        "Night Mode", value: onOff(NightModeController.shared.settings.isOn),
+                        hint: "Quiets and dims playback, by hand or on a schedule.",
+                        opensPage: true, id: A11yID.TV.Profile.nightMode
+                    ) {
+                        cover = .nightMode
+                    }
                     row("Advanced", opensPage: true, id: A11yID.TV.Profile.advanced) { cover = .advanced }
-                    TVSettingsFooter(text: "Next Episode Countdown sets how long before the end of an episode to count down the next one, if end credits aren't detected. Chapters in Scrubber overlays chapter markers on the scrubber with magnetic snapping while dragging. Subtitle Style can follow your choices in Settings › Accessibility › Subtitles and Captioning. Audio Offset delays or advances audio to correct lip sync for your TV or receiver. Titles can override it from the player's Audio panel.")
+                    TVSettingsFooter(text: "Next Episode Countdown sets how long before the end of an episode to count down the next one, if end credits aren't detected. Chapters in Scrubber overlays chapter markers on the scrubber with magnetic snapping while dragging. Subtitle Style can follow your choices in Settings › Accessibility › Subtitles and Captioning. Audio Offset delays or advances audio to correct lip sync for your TV or receiver. Titles can override it from the player's Audio panel. Night Mode quiets and dims playback, by hand or on a schedule.")
                 }
 
                 // A section of its own under Playback, as on iOS (Benjamin,

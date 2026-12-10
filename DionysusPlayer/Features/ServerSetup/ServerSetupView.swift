@@ -9,6 +9,10 @@ import SwiftUI
 /// Part of `OnboardingFlowView`, which supplies the background, the glyph's
 /// transition and the composition.
 struct ServerSetupView: View {
+    /// A `server?url=` link's address (#406, DEBUG builds only), filled into
+    /// the address sheet, which opens; connecting is still the person's tap.
+    var linkedAddress: LinkedServerAddress? = nil
+
     @Environment(AppState.self) private var appState
     @Environment(\.openURL) private var openURL
     @Environment(\.onboardingLayout) private var layout
@@ -38,7 +42,18 @@ struct ServerSetupView: View {
                 appState.completeServerSetup(configuration)
             }
         }
+        // A discovered server's trust offer (#466); a typed address's is
+        // presented over the address sheet, by the sheet.
+        .certificateTrustOffer(from: viewModel, isEnabled: !isShowingAddressSheet) { configuration in
+            appState.completeServerSetup(configuration)
+        }
         .task { viewModel.startScanOnArrival() }
+        .onChange(of: linkedAddress, initial: true) { _, linked in
+            guard let linked else { return }
+            viewModel.address = linked.address
+            viewModel.syncHTTPSToggle(withAddress: linked.address)
+            isShowingAddressSheet = true
+        }
         .onDisappear { viewModel.cancelScan() }
         .alert(
             "Connect Over HTTP?",
@@ -49,7 +64,10 @@ struct ServerSetupView: View {
             presenting: viewModel.httpPortRequest
         ) { request in
             TextField("HTTP Port", text: $httpPortText)
-                .keyboardType(.numberPad)
+                // iPadOS 27's number pad is a popover over the alert whose
+                // dismissal swallows the first tap on Try Port (#438); the
+                // docked keyboard's number layer sits clear of it.
+                .keyboardType(UIDevice.current.userInterfaceIdiom == .pad ? .numbersAndPunctuation : .numberPad)
                 .accessibilityLabel("HTTP Port")
             Button("Try Port") {
                 let text = httpPortText
@@ -62,7 +80,7 @@ struct ServerSetupView: View {
             }
             .accessibilityIdentifier(A11yID.ServerSetup.httpPortCancelButton)
         } message: { request in
-            Text(httpPortMessage(for: request))
+            Text(verbatim: request.message)
         }
         // A separate `.alert` on a separate view from the one above, so the
         // two presentations never share a view: one follows the other
@@ -348,12 +366,6 @@ struct ServerSetupView: View {
     private func connect(to server: DiscoveredServer) async {
         guard let configuration = await viewModel.connect(to: server) else { return }
         appState.completeServerSetup(configuration)
-    }
-
-    private func httpPortMessage(for request: ServerSetupViewModel.HTTPPortRequest) -> String {
-        let explanation = String(localized: "\(request.server.name)'s security certificate can't be verified. If the server also accepts unencrypted HTTP connections, enter the port it uses for them.")
-        guard let problem = request.problem else { return explanation }
-        return problem + "\n\n" + explanation
     }
 }
 

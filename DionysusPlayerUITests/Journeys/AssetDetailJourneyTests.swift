@@ -34,10 +34,67 @@ final class AssetDetailJourneyTests: UITestCase {
         XCTAssertEqual(detail.watchedButton.label, "Mark as Unwatched")
     }
 
+    /// The Cast & Crew and Details tabs (TQ-19): each shows its own content
+    /// and drops the About tab's. Every fixture movie credits three people
+    /// and has one MKV source (`UITestFixtureLibrary`).
+    func testCastAndDetailsTabsShowTheirContent() {
+        launch()
+        let home = HomeScreen(app: app)
+        home.awaitLoaded()
+        home.openItem(UITestFixtureIdentity.primaryMovieID)
+
+        let detail = AssetDetailScreen(app: app)
+        detail.synopsis.awaitExistence("the About tab's synopsis")
+        XCTAssertEqual(detail.castMembers.count, 0)
+
+        detail.openTab("cast")
+        detail.castMembers.firstMatch.awaitExistence("a Cast & Crew card")
+        XCTAssertEqual(detail.castMembers.count, 3)
+        XCTAssertFalse(detail.synopsis.exists)
+
+        detail.openTab("details")
+        detail.detailsContainer.awaitExistence("the Details tab's container")
+        XCTAssertEqual(detail.detailsContainer.label, "MKV")
+        XCTAssertTrue(detail.detailsVideoCodec.exists)
+        XCTAssertEqual(detail.castMembers.count, 0)
+
+        detail.openTab("about")
+        detail.synopsis.awaitExistence("the synopsis, back on About")
+    }
+
     /// The one part-watched fixture movie shows Resume (not Play) alongside
     /// a Restart button — `PlayResumeButtonRow`'s `canResume` branch. The
     /// fixture is played with a position (a rewatch stopped partway), which
     /// once read Play.
+    /// #528: a title marked watched on another device while the app was in
+    /// the background shows as watched on return, with no navigation.
+    func testReturningFromTheBackgroundRefreshesThePage() throws {
+        launch(extraArguments: ["-UITestWatchedWhileAway", UITestFixtureIdentity.primaryMovieID])
+        let home = HomeScreen(app: app)
+        home.awaitLoaded()
+        home.openItem(UITestFixtureIdentity.primaryMovieID)
+        let detail = AssetDetailScreen(app: app)
+        detail.awaitLoaded()
+        XCTAssertEqual(detail.watchedButton.label, "Mark as Watched")
+
+        XCUIDevice.shared.press(.home)
+        // Brought back before the system has moved it to the background, the
+        // app never left.
+        let deadline = Date().addingTimeInterval(10)
+        while app.state == .runningForeground, Date() < deadline { RunLoop.current.run(until: Date().addingTimeInterval(0.2)) }
+        // On the iPhone Duo Simulator (CI, iOS 27.1, every pose so far) a Home
+        // press leaves the app in the foreground for good, so there's no
+        // return to test (beta.3's full run, 2026-12-06).
+        if app.state == .runningForeground {
+            throw XCTSkip("The Home press didn't send the app to the background (the iPhone Duo Simulator).")
+        }
+        app.activate()
+        let refreshed = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label == %@", "Mark as Unwatched"), object: detail.watchedButton
+        )
+        XCTAssertEqual(XCTWaiter().wait(for: [refreshed], timeout: 10), .completed, "The page refreshed on return and shows the title watched")
+    }
+
     func testPartWatchedMovieShowsResumeAndRestart() {
         launch()
         let home = HomeScreen(app: app)
@@ -453,6 +510,102 @@ final class AssetDetailJourneyTests: UITestCase {
             "The deleted season's episodes should be gone."
         )
         XCTAssertFalse(detail.playButton.label.contains("S1:E"), "Play should leave Season 1. Was: \(detail.playButton.label)")
+    }
+
+    /// All Watched (#437): Season 1 is watched in this scenario, so its
+    /// three episodes go and Season 2's stay. The confirmation names the
+    /// counts and the show (the stub's numbers and name, not the copy).
+    func testDeletingAllWatchedEpisodesLeavesTheRest() {
+        launch(scenario: "watchedEpisodes")
+        let home = HomeScreen(app: app)
+        home.awaitLoaded()
+        home.openItem(UITestFixtureIdentity.showsLibraryID)
+
+        let collection = CollectionScreen(app: app)
+        collection.awaitLoaded(UITestFixtureIdentity.seriesID)
+        collection.card(UITestFixtureIdentity.seriesID).tap()
+
+        let detail = AssetDetailScreen(app: app)
+        detail.awaitLoaded()
+        detail.episodeRow(UITestFixtureIdentity.episodeID(season: 1, episode: 1))
+            .awaitExistence("the Season 1, Episode 1 row")
+
+        detail.openDelete()
+        detail.deleteTarget(UITestFixtureIdentity.seriesName).awaitExistence("the show's row in the Delete submenu")
+        let allWatched = detail.lastDeleteRow
+        allWatched.awaitExistence("All Watched, the submenu's last row")
+        allWatched.tap()
+
+        detail.deleteConfirmationText(containing: "for \(UITestFixtureIdentity.seriesName).")
+            .awaitExistence("the counts, naming the show")
+        XCTAssertTrue(
+            detail.deleteConfirmationText(containing: "3 ").exists,
+            "Three of six episodes are watched, and three remain."
+        )
+        detail.confirmDelete()
+
+        detail.episodeRow(UITestFixtureIdentity.episodeID(season: 2, episode: 1))
+            .awaitExistence("Season 2's first episode, once Season 1's are gone")
+        XCTAssertFalse(
+            detail.episodeRow(UITestFixtureIdentity.episodeID(season: 1, episode: 1)).exists,
+            "The watched episodes should be gone."
+        )
+        XCTAssertFalse(detail.playButton.label.contains("S1:E"), "Play should leave Season 1. Was: \(detail.playButton.label)")
+    }
+
+    /// #491: All Watched from an episode's own page (a link pushes it),
+    /// stopped by the server after two of three. The alert says how far it
+    /// got, and since the page's episode was among those gone, OK pops it
+    /// rather than leaving the show's page in its place.
+    func testAllWatchedStoppingPartway_saysSo_andPopsThePageItTook() {
+        launch(scenario: "watchedEpisodesPartialFailure")
+        HomeScreen(app: app).awaitLoaded()
+        let episodeID = UITestFixtureIdentity.episodeID(season: 1, episode: 1)
+        app.open(URL(string: "dionysus://item/\(episodeID)")!)
+
+        let detail = AssetDetailScreen(app: app)
+        detail.awaitLoaded()
+        detail.openDelete()
+        detail.deleteTarget(UITestFixtureIdentity.seriesName).awaitExistence("the show's row in the Delete submenu")
+        let allWatched = detail.lastDeleteRow
+        allWatched.awaitExistence("All Watched, the submenu's last row")
+        allWatched.tap()
+        detail.confirmDelete()
+
+        detail.deleteErrorText(containing: "Deleted 2 of 3 episodes").awaitExistence("the partial failure's message")
+        detail.deleteErrorOKButton.tap()
+
+        let popped = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: detail.playButton)
+        wait(for: [popped], timeout: UITestCase.defaultTimeout)
+        HomeScreen(app: app).awaitLoaded()
+    }
+
+    /// "Server and Device" on an All Watched that stops partway removes the
+    /// downloads of the episodes that went, and keeps the one still on the
+    /// server, which may be the only copy the user has left (#491).
+    func testAllWatchedStoppingPartway_keepsTheDownloadOfWhatStayed() {
+        launch(scenario: "watchedEpisodesPartialFailure")
+        downloadSeasons(["season-1"])
+
+        let detail = AssetDetailScreen(app: app)
+        detail.openDelete()
+        let allWatched = detail.lastDeleteRow
+        allWatched.awaitExistence("All Watched, the submenu's last row")
+        allWatched.tap()
+        detail.deleteWithDownloadButton.awaitExistence("Delete from Server and Device").tap()
+
+        detail.deleteErrorText(containing: "Deleted 2 of 3 episodes").awaitExistence("the partial failure's message")
+        detail.deleteErrorOKButton.tap()
+
+        TabBar(app: app).downloads.tap()
+        let downloads = DownloadsScreen(app: app)
+        // One download left is listed on its own, not under its show.
+        downloads.standaloneRow(itemID: UITestFixtureIdentity.episodeID(season: 1, episode: 3))
+            .awaitExistence("the download of the episode the server kept")
+        XCTAssertFalse(
+            downloads.showRow(seriesID: UITestFixtureIdentity.seriesID).exists,
+            "The deleted episodes' downloads are still listed under the show."
+        )
     }
 
     // MARK: - Playlist item removal

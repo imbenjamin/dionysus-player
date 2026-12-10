@@ -4,9 +4,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-Dionysus Player is a native Jellyfin client for iPhone, iPad and Apple TV
-(the Apple TV app in TestFlight since v1.2.0-alpha.4, not yet on the App
-Store). It talks to a Jellyfin server over the plain
+Dionysus Player is a native Jellyfin client for iPhone, iPad and Apple TV.
+It talks to a Jellyfin server over the plain
 REST/JSON API (https://api.jellyfin.org/) and plays media through
 AetherEngine, a third-party FFmpeg + VideoToolbox engine (HDR10, HDR10+,
 Dolby Vision), pulled in as a Swift Package.
@@ -19,14 +18,20 @@ seeking edge cases) as unverified until checked.
 **The deployment floor is iOS 18** (raised from 17 on 2026-09-23 for
 AetherEngine 7.x, whose 7.0.0 raised its own floor). iOS 17 devices keep
 v1.0.0. Read AetherEngine's floor from `Package.swift` at the tag, never from
-its release notes: 7.13.0's notes said "iOS 17" while its manifest said 18.
+its release notes, which have disagreed with it.
 
-**Both apps build with Xcode 27.1**, locally and in every CI job (GitHub's
-`xcode-27` image, since 2026-10-20). AetherEngine is built and tested only
-with Xcode 27, and 7.43.0 stopped compiling with Xcode 26, so no job can go
-back to an older image. CI also tests the iOS 18.6 floor (full plan only)
-and the iPhone Duo on iOS 27.1 in each pose, set through Device Hub by
-`Scripts/duo-pose/` (`TESTING.md`, "Where they run in CI").
+**Both apps build with Xcode 27.1 in every CI job** (GitHub's `xcode-27`
+image) **and with Xcode 27.2 (27B52) on the Mac.** Locally the iOS
+Simulators run iOS 27.2 (the iPhone Duo has its own 27.2 runtime) and 18.6,
+the Apple TV ones tvOS 27.2 and 26.5; CI's are iOS 27.2, the Duo's 27.1,
+18.6, tvOS 27.2 and (nightly smoke, allowed to fail) tvOS 26.5. So a break
+that shows only in CI may be 27.1-only: CI is the gate. CI's OS versions
+are pinned, never "the newest": the required check names carry them, so
+changing one means updating both rulesets in the same change. AetherEngine
+builds only with Xcode 27, so no job can go back to an older image. CI also
+tests the iOS 18.6 floor (full plan only) and the iPhone Duo
+on iOS 27.1 in each pose, set through Device Hub by `Scripts/duo-pose/`
+(`TESTING.md`, "Where they run in CI").
 
 **Where the rest of the guidance lives.** Claude Code loads a folder's own
 `CLAUDE.md` when working in it:
@@ -88,8 +93,12 @@ xcodebuild test -project DionysusPlayer.xcodeproj -scheme DionysusPlayer \
 xcodebuild test -project DionysusPlayer.xcodeproj -scheme DionysusPlayer \
   -testPlan UITests-Smoke -destination 'platform=iOS Simulator,name=iPhone 17'
 xcodebuild test -project DionysusPlayer.xcodeproj -scheme DionysusTV \
-  -testPlan TVUnitTests -destination 'platform=tvOS Simulator,name=Apple TV 4K (3rd generation)'
+  -testPlan TVUnitTests -destination 'platform=tvOS Simulator,name=Apple TV 4K (4th generation)'
 ```
+
+The Apple TV destination is the 4th generation on tvOS 27.2 locally: Xcode 27.2
+won't resolve the 3rd generation, whose Simulator is on tvOS 27.0. CI keeps the
+3rd generation (`TESTING.md`, "Running the tests").
 
 Plans live in `TestPlans/`: `UnitTests` (the iOS scheme's default),
 `UITests-Smoke` (the PR gate), `UITests-Full`, and on tvOS `TVUnitTests`,
@@ -106,11 +115,14 @@ switch on AetherEngine's `TrueHDObjectAudio` and `DTSXObjectAudio` traits
 (TrueHD Atmos and DTS:X as Spatial Audio; off by default since 7.39.0), which
 XcodeGen can't set: 2.45.4 drops a `traits:` key silently. It re-exports the
 engine, so `import AetherEngine` works as before. `Package.resolved` is
-gitignored with the generated project, so every CI run resolves cold, and a
-range let CI land on whatever release was newest with no commit here (PR #147:
-`6.54.0` resolved against a `6.52.0` pin). A cold resolve after changing the
-pin can fail with "enables traits on package … that declares no traits": a
-cached older checkout was read; resolve into fresh DerivedData.
+gitignored with the generated project, so CI caches the package checkouts
+(`.build/SourcePackages`, in `setup-ios-project`) keyed on every
+`Packages/**/Package.swift` and `project.yml`'s `packages:` block, with no
+`restore-keys`. Only the nightly on `develop` writes it (about 0.93 GB, beside
+the 8.8 GB iOS 18.6 runtime in a 10 GB quota); every other run restores. After
+a pin change, runs are cold until the next nightly. A cold resolve after
+changing the pin can fail with "enables traits on package … that declares no
+traits": a cached older checkout was read; resolve into fresh DerivedData.
 
 The weekly "Bump AetherEngine" workflow (`aetherengine-bump.yml`) opens a PR
 bumping the pin to the newest release in the current major, which goes
@@ -176,6 +188,20 @@ regions). A decorative `Image(systemName:)` without
 Symbol's name. Contrast, Dynamic Type and text clipping are deliberately not
 gated (`TESTING.md`, "Accessibility audits").
 
+**A view that changes under VoiceOver reads `@VoiceOverEnabled`**, never
+`@Environment(\.accessibilityVoiceOverEnabled)`: XCUITest can't turn
+VoiceOver on, and the wrapper is what `-UITestSimulateVoiceOver` sets, so
+`VoiceOverJourneyTests` can reach the controls that only mount under it.
+
+**To reach a screen, open a `dionysus://` link rather than tapping through
+to it**: `Scripts/deeplink.sh 'item/<id>?section=cast'` on the booted
+Simulator, iOS or Apple TV, signed in or not (a link waits through
+sign-in). A page, a library's filtered grid, a Profile page, a show's
+season or playback at a time, version, track, with Playback Stats open (and,
+in DEBUG builds, Direct Play or a bitrate cap) are each one link; the list
+is `TESTING.md`, "Deep links for debugging and tests". Journeys can open
+their page the same way when the path there isn't what they test.
+
 For exploratory checks (a new design, something a journey can't express),
 prefer the `ios-simulator-skill` over coordinate taps: it drives the
 Simulator through `idb`'s accessibility tree. It needs `idb-companion`
@@ -187,9 +213,10 @@ Login, Home, Search, Profile, detail pages and the Player (XCUITest drives
 the player's controls too, under the harness's fake engine); avoid automating
 over a real AetherEngine session, whose surface repaints continuously.
 
-Reuse one booted Simulator rather than booting one per task: target whatever
-`xcrun simctl list devices | grep Booted` shows, and don't shut it down or
-quit the Simulator when done.
+Boot one Simulator only when a step needs it, never several at once, and
+shut it down (`xcrun simctl shutdown <udid>`) when the task is done: several
+booted together saturate the Mac. Reuse an existing Simulator; never create
+one without asking. Use the iPhone 17 unless the check needs the iPhone Duo.
 
 ## Architecture
 
@@ -230,9 +257,7 @@ Shared pieces are in `Shared/Components/Onboarding/`.
   lock asks the scene to rotate only from sideways**
   (`RotationLock.needsRotationToPortrait`): a `requestGeometryUpdate(.portrait)`
   made while already upright outlived the lock, so unfolding left the inner
-  screen sideways, onboarding and the signed-in app alike, until a relaunch
-  (fixed 2026-10-31). A closed Duo held sideways through onboarding still
-  makes the request; not reproduced, since XCUIDevice can't turn the Duo.
+  screen sideways, onboarding and the signed-in app alike, until a relaunch.
 - **The welcome shows once** (`ServerSessionStore.hasCompletedWelcome`): "Get
   Started", or having ever configured a server. `clearAll()` leaves it set,
   so changing server never replays it. UI tests skip it with
@@ -269,68 +294,26 @@ session/transcode state via `/Sessions`.
 remembers the last credentials that succeeded and, on a 401, signs in again
 and retries with backoff (`reauthBackoffSchedule`) before giving up as
 `.notAuthenticated`; a shared server can invalidate a token for reasons
-outside the app. Concurrent 401s share one re-authentication. A wrong
+outside the app. Concurrent 401s share one re-authentication, and a 401 on a
+token another request has already replaced retries with the new one. The new
+token is saved to the stored session (`onReauthenticated`, set by
+`AppState.makeClient`), so the next launch and the Top Shelf's mirror don't
+keep the revoked one (#501). A wrong
 password at first sign-in isn't affected (`authenticate` is sent with
 `requiresAuth: false`). `AppState.signOut()` clears the remembered
 credentials, so a request still in flight can't sign the signed-out user back
 in.
 
-**Quick Connect** (`QuickConnectView`/`QuickConnectViewModel`, offered when
-`/QuickConnect/Enabled` says so): the server issues a 6-digit code, another
-signed-in client approves it, and the secret is exchanged at
-`/Users/AuthenticateWithQuickConnect`. A code expires 10 minutes after it's
-issued, and polling it then answers **404**, which is how expiry is detected
-(`QuickConnectManager.cs`, 10.11 and 12.z). A Quick Connect session has no
-password, which shapes three things:
-
-- **`StoredCredentials.authMethod` says which kind of session it is.** A
-  `.quickConnect` session validates its token with `GET /Users/Me` at launch
-  instead of signing in. It's explicit, not inferred from `password == nil`,
-  because passwordless accounts store `""`; absent, it decodes as `.password`.
-- **A mid-session 401 can't recover.** `authenticateWithQuickConnect` clears
-  `reauthCredentials`, so `sendRaw` surfaces `.notAuthenticated` at once and
-  never replays an earlier password sign-in, which would swap users.
-- **The instructions name no menu path** ("open Quick Connect"): where it
-  lives differs between Jellyfin clients.
-
-**Approving someone else's code** is on the Account screen
-(`QuickConnectApprovalView`, pushed from `AccountDetailsContent`, shown only
-while Quick Connect is enabled).
-`POST /QuickConnect/Authorize` (measured on 10.11.11) answers 200 `true`,
-**404** for an unknown or expired code, **500** for one already approved
-(indistinguishable from any server error, so the message says both), and 401
-with Quick Connect off. It sends no `userId` (the server approves for the
-caller; naming another user needs admin rights), and runs with
-`maxReauthAttempts: 1`, since its 401 is a refusal;
-`QuickConnectApprovalViewModel` asks `/QuickConnect/Enabled` again to tell
-"turned off" from "session expired". There is no "approve this device?" step:
-only the requesting device can see which device asked.
-
-**Server discovery** (`ServerDiscovery.swift`, started as Find Your Server
-appears) speaks Jellyfin's UDP protocol (`who is JellyfinServer?` to port
-7359, answered with `{Address, Id, Name}`), **unicast to every host on the
-subnet, never broadcast**: broadcast and multicast need the restricted
-`com.apple.developer.networking.multicast` entitlement, and fail silently
-without it, while the server (`AutoDiscoveryHost.cs`) answers the phrase in
-any datagram. There's no
-API to ask for Local Network access or read it, and **under the permission
-prompt UDP sends are accepted and silently dropped** (seen on device), so the
-reliable signal is the app going inactive: the scan keeps running and starts
-over once active (`ScanSchedule`), and a scan whose every send is refused
-reads as denied. A typed LAN address skips the scan, so its first HTTP request
-raises the prompt and fails behind it; `probeAcrossLocalNetworkPrompt` waits
-for the answer and retries once. The device's own address stays in the
-sweep, which lets the Simulator find a server on its own Mac.
-
-**A discovered `https://` server whose certificate fails gets an opt-in HTTP
-fallback** (`ServerSetupViewModel.connect(to:)`). A server with HTTPS on and
-no published URL advertises `https://<LAN IP>:<port>`, which a certificate
-for a domain name (or a self-signed one) never validates. Nothing a
-signed-out client can read reveals the HTTP port, so 8096 is tried first and
-the user is asked if it's silent. The port that answers must report the
-discovery reply's `SystemId` over `/System/Info/Public`, and nothing connects
-until the user confirms going unencrypted. Only certificate failures
-(`URLError.isCertificateFailure`) trigger it.
+**Sign-in, discovery and certificate trust are in
+`DionysusPlayer/Core/Networking/CLAUDE.md`**: Quick Connect (a session with
+no password, so a mid-session 401 can't recover), UDP discovery (unicast to
+the subnet, never broadcast), trusting a server's unverifiable certificate
+(#466) and the discovered-server HTTP fallback. Two rules bind any change
+here: **every new `URLSession` takes `ServerTrustDelegate`, and a task passes
+`ServerTrustDelegate.forTasks(on: session)`, never `.shared`** (a session
+without it fails against a trusted server while sign-in works), and a
+refused certificate is **`.performDefaultHandling`, never `.cancel`**, so it
+surfaces as the usual `URLError`.
 
 **An HTTP error never shows the response body.** `JellyfinAPIError.http`
 reads "Something went wrong (HTTP 404)." whatever came back: a server, or a
@@ -389,7 +372,7 @@ fetch is outstanding and settles once it has failed or there's nothing to
 fetch (`isSettled`; Reduce Motion aware). **A new image site passes a
 `placeholderSystemImage` that matches its content.** On tvOS the glyph
 scales with its tile (`MediaPlaceholderBox.tvGlyphSize`, about a fifth of the
-shorter side, at least 28pt; Benjamin, 2026-10-05), since a fixed 28pt was
+shorter side, at least 28pt), since a fixed 28pt was
 too small to read across a room. The Apple TV grid draws the same box over
 its UIKit posters (`TVPosterOverlay`).
 
@@ -400,7 +383,8 @@ depends on it directly: `AetherPlaybackEngine` is the adapter,
 `PreviewPlaybackEngine` (`#if DEBUG`) the fake for previews and UI tests.
 **When changing playback behaviour, change the protocol and both
 conformers**; `PlayerViewModel` only talks to the protocol. Picture in
-Picture, Now Playing, stop reporting and the whole subtitle pipeline are in
+Picture, Now Playing, stop reporting, the whole subtitle pipeline and Night
+Mode (its schedule, what it trades, the dimming layer) are in
 `DionysusPlayer/Core/Playback/CLAUDE.md`.
 
 ### Features (`Features/*`)
@@ -410,6 +394,17 @@ Each feature folder is a vertical slice: a SwiftUI `View` and an
 exposes a `LoadState`-style enum (`idle`/`loading`/`loaded`/`failed`). **View
 models take an already-resolved `client` and `userID`** (see
 `HomeViewModel.init`), never `AppState`.
+
+**Every return from the background refreshes the pages in place** (#528;
+Benjamin, 2026-12-06: any time away, both apps), since progress made on
+another device is otherwise stale. Each app's scene-phase handler bumps
+`ForegroundRefreshBroadcaster`'s token on `.active` after `.background`,
+never while a player is up. iOS: Home's root (`softRefresh`), every mounted
+detail page (`refreshItem(pollSchedule: [0])`, one fetch: the commit poll's
+seven were for a write of ours) and every loaded library grid
+(`load(keepingContent:)`, no spinner, kept on failure, dropped if the sort
+changed meanwhile). Apple TV: the page on show, with the call it
+makes on coming back on show (a detail page's with one fetch). A new page that shows user data listens too.
 
 What Home's rails select is a placeholder per the view models' doc comments;
 don't over-invest in curation without checking whether it's being redesigned.
@@ -429,19 +424,116 @@ never itself (`matchingItems`), so no combination offered can funnel to zero
 results. A new facet follows the same "exclude yourself, apply the rest"
 shape.
 
+### Versions (#289)
+
+**A title can have several Jellyfin versions (`MediaSources`: 4K and 1080p,
+a Director's Cut), and whether a play asks which is decided by the title's
+resume point, never by the button**. Resume and Restart
+are one title in two starts, so asking on one and not the other read as
+arbitrary. The rule is `MediaVersionChoice`, the pure part, and
+`MediaVersionResolver`, which applies it to a session:
+
+- Fewer than two versions never asks. With a resume point and a remembered
+  version still listed (`MediaVersionPreferenceStore`), Resume and Restart both
+  play it silently; with a resume point and nothing remembered (or the pick
+  gone) it asks once and remembers the answer. With no resume point, Play asks
+  and marks the remembered one "(Last Played)". Row plays (episode, collection
+  and playlist rows, the Apple TV's hero) follow the same rule.
+- **Auto-advance never makes the user wait for nothing.** A single version
+  plays; otherwise the remembered pick; otherwise the item just played's own
+  label ("4K HDR10") if the next one has it; otherwise it asks. A version it
+  carries on is remembered as if chosen, on both platforms, so a later Resume
+  of that episode doesn't ask about the version it was watched in. On iOS the
+  question waits on the page once the player closes; on the Apple TV it is
+  shown over the player, where Menu closes the player.
+- **`dionysus://` play links never ask**: they exist for tests and debugging,
+  so `source=`, else the remembered pick, else the server's default. The Top
+  Shelf's play links carry `from=topshelf` and follow the page's rule on the
+  Apple TV; iOS ignores it (`AssetDetailViewModel.linkVersionDecision`).
+- **iOS asks with a `confirmationDialog`** (`VersionChoiceDialog`); the Apple
+  TV with a full-screen page, since a tvOS dialog's buttons can't be given
+  identifiers and its focus can't be placed (`DionysusTV/CLAUDE.md`, "Versions
+  (#289)"). Playback Stats' Version row and a download's Details show which
+  version a session or file is.
+- **Downloads ask differently** (iOS; `DOWNLOADS.md`): a single download always
+  asks with two or more versions, before the audio prompt; a season scans
+  every episode first and asks once if they share the same versions, else per
+  episode. A download isn't a resume, so neither saves a playback preference.
+  A collection's bulk download doesn't exist yet (#468).
+
+### Trailers (#34)
+
+**A trailer file on the server plays in the app; a YouTube trailer opens in
+YouTube, never in the app**, after saying so ("This trailer opens in
+YouTube."): embedding YouTube's player, or extracting its streams, is against
+its terms. Design: `docs/superpowers/specs/2026-12-03-trailers-design.md`.
+
+- **Every level's trailer is offered, broadest first**
+  (`AssetDetailViewModel.trailerChoices`): the show's, then the season's,
+  then an episode's (Benjamin, 2026-12-04); a movie is itself. On one item
+  a file (`LocalTrailerCount`) beats a link (`RemoteTrailers`)
+  (`TrailerChoice.resolve`). Only a
+  valid 11-character YouTube id counts as a link. Seasons ask for both
+  fields (`JellyfinAPIClient`'s season `Fields`). Jellyfin can hold a trailer
+  at every level (checked against its `BaseItem`), though shows usually have
+  one only at the top. A file is fetched only when chosen
+  (`/Items/{id}/LocalTrailers`); a stale count says "Couldn't Play Trailer".
+- **iOS shows a compact card below the tabs** (`TrailerCard`), not a button
+  in the play row, which Resume, Restart and Download already crowd
+  (Benjamin, 2026-12-04); several make a horizontal rail ("Trailers"), each
+  card led by whose it is, as the Apple TV's menu names it, then the link's
+  own name (`TrailerChoice.linkName`), and identified by its owner
+  (`A11yID.AssetDetail.trailerButton(_:)`). A YouTube trailer's still is YouTube's own
+  (`i.ytimg.com/vi/<id>/hqdefault.jpg`, the one size every video has),
+  loaded as the page appears, which `PRIVACY.md`'s "Trailers" covers.
+  **The Apple TV shows a film icon after Play and Restart**
+  (`TVTrailerButton`), a system `Menu` naming each when there are several,
+  as More Actions' Delete does (XCUITest reports no focus on it: journeys
+  press through it, as More's do). On a show's page it follows the episode
+  Play starts, read from the season's list, which asks for both trailer
+  fields (`TVShowDetailView.trailerSubject`; the resolved episode lacks
+  them). It asks with `TVConfirmation` pages: "Watch Trailer", or "Get
+  YouTube" when the YouTube app isn't installed, offering the App
+  Store when that link opens (`TrailerLauncher`, `LSApplicationQueriesSchemes`
+  lists `youtube`). iOS opens the web link, which the YouTube app takes if
+  it's installed.
+- **A trailer session is a `PlaybackRequest` with `trailerTitle`**: the
+  player is titled "Trailer - {title}" ("Trailer - The Last of Us S3" for a
+  season), Now Playing shows it, and it offers no next episode. It starts
+  from the beginning and doesn't touch the title's own resume point.
+
 ### Deleting a season
 
 **A season with no folder of its own can't be deleted as a unit, by anyone.**
 Jellyfin's `BaseItem.CanDelete()` is `IsFileProtocol`, and a show whose
 episodes sit loose in its folder (no `Season NN/`) gets made-up seasons:
 `LocationType: Virtual`, no path, `CanDelete: false` even for an admin,
-`DELETE /Items/{season}` refused. Benjamin's library is shaped like this
-(checked on 12.2.0). So for such a season the Delete menu fetches its
+`DELETE /Items/{season}` refused. A real library was shaped like this
+(checked on Jellyfin 12.2). So for such a season the Delete menu fetches its
 episodes with `CanDelete` (`AssetDetailViewModel.loadSeasonDeletability`),
 offers Delete Season when every episode with a file is deletable, and deletes
 them one at a time, stopping at the first failure with "Deleted N of M".
 `LibraryManager.DeleteItem` leaves the emptied season listed until a library
 scan, so the page drops it itself. A season with a folder is one request.
+
+**All Watched deletes a show's watched episodes** (#437; iOS and Apple TV),
+last in the Delete submenu below its own divider.
+`AssetDetailViewModel.loadWatchedEpisodes()` reads the whole show's episodes
+with `CanDelete` as the page loads and after playback, a Watched toggle or a
+deletion. Watched is `Played`; a resume point isn't, and a missing episode
+(`Virtual`) counts in neither number. It's offered only when every watched
+episode is deletable. The confirmation gives both counts and says the
+episodes go **for all users** (Watched is per user, the file isn't), and
+exactly the episodes it counted are deleted, through the folderless season's
+one-at-a-time path. Seasons it empties leave the page, and emptying the show
+pops off it. Both menus work from `AssetActionTargets.deleteRequests`.
+**Either one-at-a-time deletion can stop partway** (#491):
+`PartialDeletionError` says "Deleted N of M", carries the ids that went (iOS
+removes just their downloads when asked to) and the page is settled as a
+full run would leave it, except that a page whose own subject went pops only
+once the alert is closed. With nothing left, the confirmation says "No
+episodes will remain", never that the show will be removed: missing episodes
+or a kept folder can leave it listed.
 
 ### Transient confirmations (`Shared/Components/Toast.swift`)
 
@@ -488,7 +580,7 @@ gated: the floor is 18) through `ActiveFold` (`Shared/Components/`), which
 rounds it to whole points. **Read it from a view whose position doesn't
 depend on it**: a view moved by the fold it measures loops (measured: 98% CPU
 on a black screen), so read it on the outer frame, after any padding it
-drives. Six layouts use it (Benjamin, 2026-10-26 to 2026-10-31):
+drives. Six layouts use it:
 
 - **The player** (`PlayerFoldLayout`; `Core/Playback/CLAUDE.md`): tabletop
   puts the picture above the fold and every control below; book pose moves
@@ -530,7 +622,7 @@ content at the top asks `tabBarPlacement`, as Home's hero tint does
 is in the side bar too, so the hero's top shade (`HeroScrollEdgeScrim`) is
 left out there, and so is its forced dark bar scheme: a scheme colours the
 whole side bar, only part of which is over the hero, so the system's glass
-picks per item instead (Benjamin, 2026-10-27). Every other bar keeps both.
+picks per item instead. Every other bar keeps both.
 Heroes' backdrops reach past the horizontal safe area (the side bar's column
 on the closed Duo) while logos stay centred inside it
 (`BackdropLogoOverlay.backdrop`); Home's page dots and VoiceOver's
@@ -544,7 +636,7 @@ with `.toolbarTitleUnlessVertical()`. Held wide, the Duo's bars merge into the
 vertical side bar, which shows symbols only; a text-only item (or one styled
 `.titleOnly` everywhere) stays behind in a horizontal bar of its own
 (measured, 2026-10-27). Elsewhere the words stay, since "Select" or "Cancel"
-says more than a glyph (Benjamin, 2026-10-27).
+says more than a glyph.
 
 ### Navigation (`Shared/Navigation/`)
 
@@ -557,6 +649,30 @@ both size classes regular *and* at least 700pt wide, so the 669pt inner
 display held tall gets the one list). A new destination is a case in
 `AppRoute` and a branch in `AppRouteDestinationView`, not a per-feature
 navigation type.
+
+### Deep links (`Core/DeepLinks/`, #406)
+
+`dionysus://` links open any place, title or playback, on both apps, for
+debugging and UI tests (`xcrun simctl openurl booted 'dionysus://play/<id>'`).
+**They're an API-only capability: nothing in the app makes, copies or shares
+one**, and they navigate and play, never change data.
+Every link, parameter and fallback is listed in `TESTING.md`, "Deep links
+for debugging and tests"; the Top Shelf's links are two of them and must
+keep parsing. **A new destination or parameter updates that table in the
+same change**, with a parser test and a journey per platform.
+
+- `DeepLink` parses and builds (pure, shared with the Top Shelf extension);
+  `DeepLinkRouter` decides against the session. How each kind of link behaves
+  is in `DionysusPlayer/Core/DeepLinks/CLAUDE.md`.
+- **A link arriving mid-playback closes the player through
+  `PlayerCloseRequest`**, which runs its close button's teardown and reports
+  the stop; dismissing the cover from outside would skip that.
+- **Quick Connect's code is filled in, never submitted**: approving signs a
+  device in. **`mode`, `bitrate` and `server?url=` are DEBUG-only**; Release
+  builds don't parse them.
+- `Scripts/deeplink.sh '<link>' [udid]` opens one on a Simulator by hand;
+  journeys that need the warm path use `XCUIDevice.shared.system.open`
+  (`XCUIApplication.open` cold-launches).
 
 ### Models (`Core/Models/`)
 
@@ -628,79 +744,26 @@ licence text; the LGPL-2.1 text is given once, under FFmpeg, and libzvbi and
 FriBidi point to it. SMBClient isn't there: it comes only with AetherEngine's
 `AetherEngineSMB` product, which the app doesn't link. A line `# <name>` starts
 each library's notices, and the License page shows each after `LICENSE`
-under a heading with that name, on both platforms (`LicenseDocument`;
-Benjamin, 2026-10-13, so it's clear which component a licence refers to).
+under a heading with that name, on both platforms (`LicenseDocument`,
+so it's clear which component a licence refers to).
 When a bump brings a new dependency or changes a version, read its licence
 and add or update its notices there too, under its own `# <name>` line
 (`LicenseDocumentTests` lists the libraries it expects).
 
 ## Store screenshots
 
-`store-screenshots/` holds the App Store Connect screenshot sets, made by
-`Scripts/store-screenshots/{gen.py,shot.swift}` through
-`Scripts/render-store-screenshots.sh`; README.md's "Store screenshots" has the
-capture-then-render workflow. What the scripts don't say:
+`store-screenshots/` holds two copies of the screenshot sets; the workflow
+and its traps are in `Scripts/store-screenshots/CLAUDE.md` (and README.md's
+"Store screenshots"). Three rules apply anywhere:
 
-- **Capture against the Jellyfin demo server** (`demo.jellyfin.org/stable`,
-  user `demo`, no password), **never a personal server**: the screenshots are
-  public, and the demo catalogue is public-domain/Creative Commons.
-- **The demo server has no HDR, multi-track or chaptered content** (all SDR
-  H.264, one audio track, no subtitles, no chapters). A slide about Dolby
-  Vision or chapters either describes the app's real capability or skips the
-  claim; never fake HDR-looking video.
-- **`xcrun simctl` has no orientation control.** Rotate through the
-  Simulator's Device ▸ Orientation menu (`osascript` can drive it). `gen.py`'s
-  landscape frame expects an upright image: Xcode 27's Device Hub (one window
-  showing the device selected in its source list) saves it upright; the older
-  Simulator needed `sips -r 270 <file>`.
-- **iOS defers a download created while the Simulator is in the
-  background**: foreground its window (`osascript` `perform action "AXRaise"`)
-  and wait real time before capturing the Downloads slide.
-- **The demo server's transcodes restart mid-download** for larger titles;
-  wait out another cycle or pick a shorter title.
-- `gen.py`'s `MAGENTA`/`ROSE_GOLD` are copies of `BrandColors.swift`; update both
-  if the palette changes.
-- **No alpha channel**: App Store Connect rejects one, so `shot.swift` renders
-  into an opaque context; the render script's report shows `alpha:no` per file.
-- **The iPhone Duo set** (`appstore-iphone-duo`, `gen.py`'s `DUO_SLIDES`) is one
-  `APP_IPHONE_DUO` set holding outer (1398×2034) and inner landscape
-  (2853×2007) frames together (tested by upload, 2026-10-31). Capture each
-  display with `simctl io --display=primary-1|primary`: both save upright and
-  both show the status bar override. Xcode's MCP taps land only inside the
-  outer display's 466×678pt box, so navigate closed and unfold; and launch
-  fresh closed rather than signing in there, or unfolding leaves the app tall.
-- **Only iOS 27 Simulators take Xcode's MCP taps**, so the iPhone set comes
-  from the iPhone 18 Pro Max (1320×2868, the 6.9" size) and the iPad set from
-  the iPad Air 13-inch (M4). `orientation landscapeLeft` rotates them (not
-  the Duo). Raw captures for every set are kept in `store-screenshots/raw/`.
-- **Go easy on the demo server's downloads**: ten parallel transcodes across
-  two Simulators coincided with it answering 503 (2026-10-31). Download the
-  short Caminandes films, one Simulator at a time.
-- **Book and tabletop slides show the phone folded in 3D** (`pose=` in
-  `DUO_SLIDES`; Benjamin, 2026-11-01), the capture split at the fold and
-  each half turned (`BOOK_ANGLE`, `TABLETOP_BACK`/`TABLETOP_BASE`).
-  `shot.swift`'s WKWebView snapshot flattens CSS 3D transforms to 2D, so
-  `gen.py` projects them itself with Pillow and places the result as an
-  image; don't move it back to CSS. Capture book slides in book pose: the
-  grid's fold split only shows there, not open flat.
-- **The Apple TV set** (`appstore-appletv`, `gen.py`'s `TV_SLIDES`, no device
-  frame) is captured with `xcrun simctl io <udid> screenshot`, which works on
-  tvOS with no rotation or status bar to handle; the 4K Simulator saves
-  3840×2160, kept downscaled to 1920×1080 in `store-screenshots/raw/appletv/`
-  so the set can be re-rendered.
-- **On the demo server the Top Shelf can show only Recently Added**: the demo
-  user has no Continue Watching or Next Up (progress doesn't stick on the
-  shared account). The store set has no Top Shelf slide: when it was made
-  the shelf showed the static image, and its Recently Added fix (#351) hasn't
-  been checked against the demo. Never capture it against a personal server.
-- **The Apple TV player slide's subtitle names capabilities, not what's
-  on screen**: Dolby Vision, HDR10+, Dolby Atmos and DTS:X (2026-10-20,
-  after Spatial Audio shipped in #364). The frame is plain SDR, since the
-  demo server has no such tracks; the subtitle is the claim, so never fake
-  it in the picture. Atmos and DTS:X reach a receiver as Atmos only with
-  Spatial Audio turned on (`DionysusTV/CLAUDE.md`, "HDR and audio"), which
-  the listing's description says. Avoid frames with burnt-in on-screen
-  text behind the player's panel.
+- **`store-screenshots/apple-app-store/` is the only copy uploaded to App
+  Store Connect**, captured against the App Review server. **Its hostname and
+  domain never go in the repo**, only in App Store Connect and local notes.
+  `store-screenshots/demo-jellyfin-org/` (the demo server) is for README.md
+  only: that server isn't all public domain.
+- **Never a personal server**, and never fake HDR: neither server has HDR
+  content, so a slide names the capability rather than showing it.
+- **No alpha channel**: App Store Connect rejects one.
 
 ## Commit messages and pull request descriptions
 

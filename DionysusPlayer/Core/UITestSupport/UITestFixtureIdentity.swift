@@ -87,6 +87,15 @@ enum UITestFixtureIdentity {
     /// Restart button beside it.
     static let partWatchedMovieID = movieID(2)
 
+    /// The trailer journeys' movies (#34), two no other journey visits, so
+    /// the catalogue's facet counts don't move: one with a trailer file (and
+    /// a YouTube link, which the file beats), one with a YouTube link only.
+    static let trailerFileMovieID = movieID(11)
+    static let youTubeTrailerMovieID = movieID(12)
+    /// The trailer file `/Items/<trailerFileMovieID>/LocalTrailers` lists.
+    static let trailerFileID = "trailer-01"
+    static let youTubeTrailerURL = "https://www.youtube.com/watch?v=Kv6apbWxb5M"
+
     /// The single cue in the stubbed ASS script
     /// (`UITestStubURLProtocol.assScript`). Lives here rather than beside the
     /// script because the stub is app-target-only, while this file is shared
@@ -103,6 +112,25 @@ enum UITestFixtureIdentity {
     /// test can tell the two renderers apart rather than inferring one from the
     /// other's absence.
     static let plainSubtitleCueText = "Plain subtitle fixture"
+
+    /// `PreviewPlaybackEngine`'s Signs track: a cue placed by `\an8` alone
+    /// (top centre of the picture) and one by `\pos` at
+    /// `positionedSubtitleCueAnchor`, normalized against the picture, y from
+    /// the top.
+    static let alignedSubtitleCueText = "Top centre sign"
+    static let positionedSubtitleCueText = "Positioned sign"
+    static let positionedSubtitleCueAnchor = CGPoint(x: 0.25, y: 0.6)
+
+    /// `PreviewPlaybackEngine`'s PGS track: one bitmap at this rect,
+    /// normalized against a 1920×1080 canvas.
+    static let imageSubtitleCueRect = CGRect(x: 0.3, y: 0.7, width: 0.4, height: 0.08)
+    static let imageSubtitleCanvasSize = CGSize(width: 1920, height: 1080)
+
+    /// The `anamorphicVideo` scenario's video: PAL DVD, 720×576 coded with
+    /// 64:45 pixels, so it shows at 1024×576, 16:9. Its PGS cue's canvas is
+    /// the coded frame itself, at `imageSubtitleCueRect`.
+    static let anamorphicVideoCodedSize = CGSize(width: 720, height: 576)
+    static let anamorphicVideoPixelAspectRatio = 64.0 / 45.0
 
     /// A styled subtitle must never render this close to the top of the
     /// screen. Misplaced into the top letterbox bar it lands around y 9;
@@ -138,9 +166,18 @@ enum UITestFixtureIdentity {
     static let serverSystemID = "uitest-server-0001"
 
     /// A second discovery result: the same stub server advertised over HTTPS,
-    /// which `UITestStubURLProtocol` fails with a certificate error, so only
-    /// the plain-HTTP fallback reaches it. Reported under `serverSystemID`, as
+    /// which `UITestStubURLProtocol` fails with a certificate error until the
+    /// certificate is trusted (#466), or which the plain-HTTP fallback reaches
+    /// over HTTP. Reported under `serverSystemID`, as
     /// a real server's reply and its `/System/Info/Public` agree.
     static let discoveredHTTPSServerAddress = "https://dionysus-uitest.invalid:8920"
     static let discoveredHTTPSServerName = "Dionysus UI Test Server (HTTPS)"
+
+    /// The first DNS name `nameLeaf` (`.nameMismatchCertificate`'s
+    /// certificate) is valid for, which the trust offer names.
+    static let nameMismatchCertificateName = "media.dionysus.test"
+
+    /// `serverAddress` over HTTPS: the seeded server of the
+    /// changed-certificate warning's scenarios (#466).
+    static let httpsServerAddress = "https://dionysus-uitest.invalid"
 }

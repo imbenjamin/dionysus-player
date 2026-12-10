@@ -136,6 +136,8 @@ final class CollectionGridViewModel {
         self.sortOrder = query.initialSortOrder
         self.selectedGenre = query.initialGenre
         self.selectedStudio = query.initialStudio
+        self.selectedWatchStatus = query.initialWatchStatus
+        self.selectedFavoriteStatus = query.initialFavoriteStatus
     }
 
     /// The first load runs in a task of its own rather than the caller's, as
@@ -206,8 +208,15 @@ final class CollectionGridViewModel {
         selectedFavoriteStatus = nil
     }
 
-    func load() async {
-        loadState = .loading
+    /// - Parameter keepingContent: a refresh in place (#528): a loaded grid
+    ///   shows no spinner while it reloads, and keeps what it has if the
+    ///   reload fails.
+    func load(keepingContent: Bool = false) async {
+        let inPlace = keepingContent && loadState == .loaded
+        if !inPlace { loadState = .loading }
+        // A sort chosen while this was in flight started a load of its own;
+        // this one's answer, in the old order, must not land after it.
+        let requestedField = sortField, requestedOrder = sortOrder
         do {
             let images = await client.makeImageURLBuilder()
             // AUDIO SUPPRESSION: `excludeItemTypes` keeps audio out of every grid
@@ -222,6 +231,7 @@ final class CollectionGridViewModel {
                 sortBy: sortField.sortBy(includeItemTypes: query.includeItemTypes),
                 sortOrder: sortOrder.value
             )
+            guard sortField == requestedField, sortOrder == requestedOrder else { return }
             items = result.items.map { MediaItem(dto: $0, images: images) }
             // AUDIO SUPPRESSION: `"Playlist"` is excluded from
             // `audioItemTypeExclusions` above, since a Playlists query returns the
@@ -235,6 +245,7 @@ final class CollectionGridViewModel {
             }
             loadState = .loaded
         } catch {
+            if inPlace { return }
             loadState = .failed(
                 (error as? LocalizedError)?.errorDescription ?? String(localized: "Couldn't load this collection.")
             )

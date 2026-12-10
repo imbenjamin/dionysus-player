@@ -1,4 +1,5 @@
 import CoreGraphics
+import os
 import XCTest
 @testable import Dionysus
 
@@ -40,7 +41,10 @@ final class PlayerViewModelTests: XCTestCase {
         streamPreferenceStore: StreamPreferenceStore? = nil,
         audioOffsetStore: AudioOffsetStore? = nil,
         spatialAudioStore: SpatialAudioStore? = nil,
-        playbackQueue: [MediaItem] = []
+        versionPreferenceStore: MediaVersionPreferenceStore? = nil,
+        playbackQueue: [MediaItem] = [],
+        linkOverrides: PlaybackLinkOverrides? = nil,
+        trailerTitle: String? = nil
     ) -> (PlayerViewModel, FakePlaybackEngine) {
         let client = JellyfinAPIClient(baseURL: baseURL, accessToken: "tok", session: MockURLProtocol.makeSession())
         let viewModel = PlayerViewModel(
@@ -51,7 +55,11 @@ final class PlayerViewModelTests: XCTestCase {
             streamPreferenceStore: streamPreferenceStore ?? StreamPreferenceStore(defaults: defaults),
             audioOffsetStore: audioOffsetStore ?? AudioOffsetStore(defaults: defaults),
             spatialAudioStore: spatialAudioStore ?? SpatialAudioStore(storage: defaults),
-            playbackQueue: playbackQueue
+            versionPreferenceStore: versionPreferenceStore ?? MediaVersionPreferenceStore(defaults: defaults),
+            nightMode: .isolated(),
+            playbackQueue: playbackQueue,
+            linkOverrides: linkOverrides,
+            trailerTitle: trailerTitle
         )
         return (viewModel, engine)
     }
@@ -204,8 +212,14 @@ final class PlayerViewModelTests: XCTestCase {
     /// A `MediaItem` wrapping a bare `BaseItemDto` — enough for
     /// `playbackQueue`-mode tests, which only need `id`/`kind` to exercise
     /// `loadNextUpItem(for:images:)`'s index lookup; no image URLs involved.
+    ///
+    /// Carries an empty `mediaSources`, so the next member's versions are
+    /// known without the fetch `nextItemVersionChoice` makes for a member
+    /// listed without them (which `stubStart` doesn't answer).
     private func makeMediaItem(id: String, name: String, kind: BaseItemKind) -> MediaItem {
-        MediaItem(dto: BaseItemDto(id: id, name: name, type: kind), images: ImageURLBuilder(baseURL: baseURL, accessToken: nil))
+        var dto = BaseItemDto(id: id, name: name, type: kind)
+        dto.mediaSources = []
+        return MediaItem(dto: dto, images: ImageURLBuilder(baseURL: baseURL, accessToken: nil))
     }
 
     /// `loadNextEpisode(for:images:)` resolves `nextEpisode` from a
@@ -216,12 +230,14 @@ final class PlayerViewModelTests: XCTestCase {
     /// response with no artificial delay, so in practice this resolves
     /// within a poll or two; the timeout is just a safety net against a hang
     /// reading as a slow test instead of an infinite one.
-    private func waitUntilNextEpisodeResolved(_ viewModel: PlayerViewModel, timeout: TimeInterval = 1) async {
-        let deadline = Date().addingTimeInterval(timeout)
-        while viewModel.nextEpisode == nil, Date() < deadline {
-            try? await Task.sleep(for: .milliseconds(10))
-        }
+    private func waitUntilNextEpisodeResolved(_ viewModel: PlayerViewModel, timeout: TimeInterval = 5) async {
+        try? await waitUntil(timeout: timeout) { viewModel.nextEpisode != nil }
     }
+
+    /// How long a test waits to show that something did NOT happen, which
+    /// can't be waited on: longer than the main-actor hops the work it rules
+    /// out would take.
+    private static let absenceGrace: Duration = .milliseconds(200)
 
     /// Standard item/playbackInfo/session-start stubbing shared by most
     /// `start()` tests; `itemDto` varies per test (e.g. to add a resume
@@ -507,6 +523,25 @@ final class PlayerViewModelTests: XCTestCase {
         XCTAssertNil(viewModel.videoNaturalSize)
     }
 
+    /// The ratio goes with the engine's own coded size.
+    func test_videoPixelAspectRatio_isTheEngines_withItsCodedSize() {
+        let (viewModel, engine) = makeViewModel()
+        engine.videoNaturalSize = CGSize(width: 720, height: 576)
+        engine.videoPixelAspectRatio = 64.0 / 45.0
+
+        XCTAssertEqual(viewModel.videoPixelAspectRatio, 64.0 / 45.0, accuracy: 0.0001)
+    }
+
+    /// Jellyfin's coded dimensions stand in while the engine has none, with no
+    /// ratio of their own: square, whatever the engine last held.
+    func test_videoPixelAspectRatio_isSquare_onJellyfinsFallback() {
+        let (viewModel, engine) = makeViewModel()
+        engine.videoNaturalSize = nil
+        engine.videoPixelAspectRatio = 64.0 / 45.0
+
+        XCTAssertEqual(viewModel.videoPixelAspectRatio, 1)
+    }
+
     /// The double-subtitle bug, seen on device: on a transcode the app's
     /// sidecars are declared as real HLS renditions (AetherEngine's #316), so
     /// selecting one hands the drawing to AVPlayer — and libass then drew the
@@ -530,6 +565,7 @@ final class PlayerViewModelTests: XCTestCase {
         // cannot reach. Registering globally for the length of this one test is
         // what puts the stub in front of it.
         URLProtocol.registerClass(MockURLProtocol.self)
+        MockURLProtocol.acceptsUnmarkedRequests = true
         addTeardownBlock { URLProtocol.unregisterClass(MockURLProtocol.self) }
         let (viewModel, engine) = makeViewModel()
         let assStream = transcodeSubtitleStream(index: 6, codec: "ass", deliveryMethod: "External")
@@ -612,15 +648,111 @@ final class PlayerViewModelTests: XCTestCase {
         )]
 
         engine.onSubtitleTrackChange?(40)
-        // Short and deliberate: this asserts an absence, settled as soon as the
-        // selection has been handled.
-        try? await Task.sleep(for: .milliseconds(200))
+        // This asserts an absence, settled as soon as the selection has been
+        // handled.
+        try? await Task.sleep(for: Self.absenceGrace)
 
         XCTAssertFalse(viewModel.isRenderingStyledASS)
         XCTAssertTrue(
             engine.nativeSubtitleRenderingRequests.isEmpty,
             "A plain-text track is drawn by AVKit on this route and must keep its rendition."
         )
+    }
+
+    /// #511: on direct play the engine reads a file's fonts itself, after the
+    /// first frame, so the script lands first. It must render at once, never
+    /// fetch the same faces from the server, and re-render in the engine's when
+    /// they arrive, keeping them when a reload in place empties the list.
+    func test_styledASS_onDirectPlay_waitsForTheEnginesFontsAndRerendersInThem() async throws {
+        let (viewModel, engine, attachmentRequests) = await startStyledASSSession(transcodingUrl: nil)
+
+        try await waitUntil { viewModel.isRenderingStyledASS }
+        try? await Task.sleep(for: Self.absenceGrace)
+        XCTAssertEqual(attachmentRequests.withLock { $0 }, 0, "The engine reads these fonts; the server mustn't be asked too.")
+        XCTAssertTrue(viewModel.assRenderSession.fonts.isEmpty)
+
+        let font = ASSFontAttachment(filename: "Engine.ttf", data: Data("engine-font".utf8))
+        engine.fontAttachments = [font]
+        engine.onFontAttachmentsChange?()
+        XCTAssertEqual(viewModel.assRenderSession.fonts, [font])
+
+        engine.fontAttachments = []
+        engine.onFontAttachmentsChange?()
+        XCTAssertEqual(viewModel.assRenderSession.fonts, [font], "A reload re-reading them keeps the faces loaded.")
+    }
+
+    /// A server transcode has no local demux, so the server is the only place
+    /// its fonts come from.
+    func test_styledASS_onATranscode_fetchesTheFontsFromTheServer() async throws {
+        let (viewModel, _, attachmentRequests) = await startStyledASSSession(
+            transcodingUrl: "/videos/item-1/master.m3u8?PlaySessionId=sess-1"
+        )
+
+        try await waitUntil { viewModel.assRenderSession.fonts.map(\.filename) == ["A.ttf"] }
+        XCTAssertEqual(attachmentRequests.withLock { $0 }, 1)
+    }
+
+    /// Starts a session whose source carries an authored ASS track and one
+    /// font attachment, and selects the track with the overlay's geometry in
+    /// place. Counts requests to the attachment route.
+    private func startStyledASSSession(
+        transcodingUrl: String?
+    ) async -> (PlayerViewModel, FakePlaybackEngine, OSAllocatedUnfairLock<Int>) {
+        defaults.set(StreamDecisionMode.allowTranscoding.rawValue, forKey: streamDecisionModeStorageKey)
+        // The script and font fetches go through `URLSession.shared`; see
+        // `test_styledASS_takesTheNativeRenditionAwayFromAVKit`.
+        URLProtocol.registerClass(MockURLProtocol.self)
+        MockURLProtocol.acceptsUnmarkedRequests = true
+        addTeardownBlock { URLProtocol.unregisterClass(MockURLProtocol.self) }
+        let (viewModel, engine) = makeViewModel()
+        let isTranscode = transcodingUrl != nil
+        var source = MediaSourceInfo(
+            id: "src-1", container: "mkv",
+            mediaStreams: [transcodeSubtitleStream(
+                index: 6, codec: "ass", deliveryMethod: isTranscode ? "External" : "Embed"
+            )],
+            transcodingUrl: transcodingUrl
+        )
+        source.mediaAttachments = [MediaAttachment(
+            index: 0, codec: "ttf", fileName: "A.ttf", mimeType: "application/x-truetype-font"
+        )]
+        // Counted on the URL loading thread, read on the main actor.
+        let attachmentRequests = OSAllocatedUnfairLock(initialState: 0)
+        MockURLProtocol.requestHandler = { request in
+            let path = request.url?.path ?? ""
+            switch path {
+            case "/Users/user-1/Items/item-1":
+                return try MockURLProtocol.encodedJSONResponse(
+                    for: request, value: BaseItemDto(id: "item-1", name: "Arrival", type: .movie)
+                )
+            case "/Items/item-1/PlaybackInfo":
+                return try MockURLProtocol.encodedJSONResponse(
+                    for: request, value: PlaybackInfoResponse(mediaSources: [source], playSessionId: "sess-1")
+                )
+            case "/Videos/item-1/src-1/Subtitles/6/Stream.ass":
+                return MockURLProtocol.jsonResponse(
+                    for: request, status: 200,
+                    body: Data("[Script Info]\nScriptType: v4.00+\n\n[Events]\n".utf8)
+                )
+            case _ where path.contains("/Attachments/"):
+                attachmentRequests.withLock { $0 += 1 }
+                return MockURLProtocol.jsonResponse(for: request, status: 200, body: Data("font-bytes".utf8))
+            default:
+                return MockURLProtocol.jsonResponse(for: request, status: 200, body: Data("{}".utf8))
+            }
+        }
+        await viewModel.start()
+        engine.subtitleTracks = [PlaybackTrack(
+            id: 40, kind: .subtitle, title: "English", metadata: nil,
+            isSelected: true, codec: "ass", isExternal: isTranscode
+        )]
+        viewModel.setASSGeometry(ASSSubtitleRenderSession.Geometry(
+            frame: CGSize(width: 402, height: 874),
+            video: CGRect(x: 0, y: 324, width: 402, height: 226),
+            safeArea: .zero, bottomInset: 0, scale: 3
+        ))
+        engine.onSubtitleTrackChange?(40)
+        return (viewModel, engine, attachmentRequests)
     }
 
     private func transcodeSubtitleStream(index: Int, codec: String, deliveryMethod: String) -> MediaStream {
@@ -861,6 +993,43 @@ final class PlayerViewModelTests: XCTestCase {
         XCTAssertEqual(call?.title, "Arrival")
         XCTAssertEqual(call?.subtitle, "2016 \u{00B7} 1h 56m")
         XCTAssertNil(call?.artwork)
+    }
+
+    // MARK: Trailers (#34)
+
+    func test_trailer_titlesThePlayerAndNowPlaying() async {
+        let (viewModel, engine) = makeViewModel(itemID: "trailer-1", trailerTitle: "Trailer - A Grand Day Out")
+        stubStart(itemID: "trailer-1", itemDto: BaseItemDto(id: "trailer-1", name: "A Grand Day Out", type: .unknown, productionYear: 1990))
+
+        await viewModel.start()
+
+        XCTAssertEqual(viewModel.displayTitle, "Trailer - A Grand Day Out")
+        XCTAssertEqual(engine.nowPlayingInfoCalls.first?.title, "Trailer - A Grand Day Out")
+        XCTAssertNil(engine.nowPlayingInfoCalls.first?.subtitle)
+    }
+
+    /// A trailer is never followed by anything, queue or not.
+    func test_trailer_offersNoNextItem() async {
+        let queue = [
+            makeMediaItem(id: "trailer-1", name: "Trailer", kind: .unknown),
+            makeMediaItem(id: "item-2", name: "Cars", kind: .movie),
+        ]
+        let (viewModel, _) = makeViewModel(itemID: "trailer-1", playbackQueue: queue, trailerTitle: "Trailer - Toy Story")
+        stubStart(itemID: "trailer-1", itemDto: BaseItemDto(id: "trailer-1", name: "Trailer", type: .unknown), mediaSources: [MediaSourceInfo(id: "src-1", container: "mp4")])
+
+        await viewModel.start()
+
+        XCTAssertNil(viewModel.nextEpisode)
+    }
+
+    func test_displayTitle_withoutATrailerIsTheItemsRailTitle() async {
+        let (viewModel, _) = makeViewModel()
+        stubStart(itemDto: BaseItemDto(id: "item-1", name: "Arrival", type: .movie))
+
+        await viewModel.start()
+
+        XCTAssertEqual(viewModel.displayTitle, viewModel.item?.railTitle)
+        XCTAssertEqual(viewModel.displayTitle, "Arrival")
     }
 
     /// `isExternal == true` subtitle streams (Jellyfin sidecar files) should
@@ -1303,19 +1472,30 @@ final class PlayerViewModelTests: XCTestCase {
     /// used to always attempt `reportPlaybackStopped` regardless, which
     /// `sendRaw`'s own 20s timeout race turned into a real, user-visible
     /// stall on every close path while genuinely offline (confirmed live:
-    /// tapping Close read as completely unresponsive). Fails
-    /// loudly (via a request handler that throws) rather than merely
-    /// asserting the field-of-interest, so a regression that reintroduces
-    /// the network call shows up as a hard failure here, not just a slow
-    /// test.
+    /// tapping Close read as completely unresponsive).
+    ///
+    /// Playback starts first, so a stop report would otherwise be due
+    /// (`test_stop_reportsCurrentPositionAsTicksAndStopsEngine`): only the
+    /// offline guard can skip it. Without the start, the "nothing reported
+    /// as started" guard skipped it too and the test couldn't fail (TQ-17).
     func test_stop_whileOffline_skipsNetworkCallAndStillStopsEngine() async {
         let (viewModel, engine) = makeViewModel()
+        stubStart(itemDto: BaseItemDto(id: "item-1", name: "Arrival", type: .movie), mediaSources: [MediaSourceInfo(id: "src-1", container: "mp4")])
+        await viewModel.start()
+        engine.onTimeUpdate?(75, 5400)
+
         ConnectivityMonitor.shared.reportFailure()
-        MockURLProtocol.requestHandler = { _ in throw URLError(.notConnectedToInternet) }
+        XCTAssertTrue(ConnectivityMonitor.shared.isOffline)
+        var requestedPaths: [String] = []
+        MockURLProtocol.requestHandler = { request in
+            requestedPaths.append(request.url?.path ?? "?")
+            throw URLError(.notConnectedToInternet)
+        }
 
         await viewModel.stop()
 
         XCTAssertEqual(engine.stopCallCount, 1)
+        XCTAssertFalse(requestedPaths.contains("/Sessions/Playing/Stopped"), "Sent while offline: \(requestedPaths)")
     }
 
     // MARK: engine → ViewModel callbacks
@@ -1507,6 +1687,9 @@ final class PlayerViewModelTests: XCTestCase {
                 return try MockURLProtocol.encodedJSONResponse(
                     for: request, value: BaseItemDtoQueryResult(items: [itemDto, nextEpisodeDto], totalRecordCount: 2)
                 )
+            case "/Users/user-1/Items/\(nextEpisodeID)":
+                // The next episode's sources, for `nextItemVersionChoice`.
+                return try MockURLProtocol.encodedJSONResponse(for: request, value: nextEpisodeDto)
             case "/MediaSegments/\(itemID)":
                 return try MockURLProtocol.encodedJSONResponse(
                     for: request, value: MediaSegmentDtoQueryResult(items: mediaSegments, totalRecordCount: mediaSegments.count)
@@ -1528,6 +1711,20 @@ final class PlayerViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.nextEpisode?.id, "ep-2")
     }
 
+    /// Delete & Play Next (#274) is for downloads only: a streamed session's
+    /// card keeps Play Now.
+    func test_onlineSession_neverOffersDeleteAndPlayNext() async {
+        let (viewModel, _) = makeViewModel(itemID: "ep-1")
+        stubStartWithNextEpisode()
+
+        await viewModel.start()
+        await waitUntilNextEpisodeResolved(viewModel)
+
+        XCTAssertNotNil(viewModel.nextEpisode)
+        XCTAssertFalse(viewModel.offersDeleteAndPlayNext)
+        XCTAssertNil(viewModel.nextEpisodeImageFileURL)
+    }
+
     /// `loadNextEpisode(for:images:)` guards on `kind == .episode` before
     /// firing anything — a Movie should never even attempt the lookup.
     /// `stubStart`'s `default: XCTFail` doubles as the assertion here: if
@@ -1538,7 +1735,10 @@ final class PlayerViewModelTests: XCTestCase {
         stubStart(itemDto: BaseItemDto(id: "item-1", name: "Arrival", type: .movie), mediaSources: [MediaSourceInfo(id: "src-1", container: "mp4")])
 
         await viewModel.start()
-        try? await Task.sleep(for: .milliseconds(50))
+        // An absence: the lookup, had the guard failed, is a fire-and-forget
+        // task that would have answered (or failed the test on its
+        // unstubbed request) within this.
+        try? await Task.sleep(for: Self.absenceGrace)
 
         XCTAssertNil(viewModel.nextEpisode)
     }
@@ -2133,7 +2333,7 @@ final class PlayerViewModelTests: XCTestCase {
         let client = JellyfinAPIClient(baseURL: baseURL, accessToken: "tok", session: MockURLProtocol.makeSession())
         let viewModel = PlayerViewModel(
             client: client, userID: "user", itemID: "item",
-            engine: FakePlaybackEngine(), playbackQueue: []
+            engine: FakePlaybackEngine(), nightMode: .isolated(), playbackQueue: []
         )
         XCTAssertFalse(viewModel.isOfflinePlayback)
     }
@@ -2184,5 +2384,435 @@ final class PlayerViewModelTests: XCTestCase {
         await viewModel.stop()
         viewModel.audioOffset.flush()
         XCTAssertEqual(engine.audioOffsetRequests, [])
+    }
+
+    // MARK: - A play link's overrides (#406)
+
+    /// 100 s long, resumed at 30 s, with chapters at 0, 40 and 70 s.
+    private func linkedItemDto() -> BaseItemDto {
+        var dto = BaseItemDto(
+            id: "item-1", name: "Arrival", type: .movie,
+            runTimeTicks: 100 * 10_000_000, userData: UserItemDataDto(playbackPositionTicks: 30 * 10_000_000)
+        )
+        dto.chapters = [0, 40, 70].map { ChapterInfoDto(startPositionTicks: Int64($0) * 10_000_000, name: nil) }
+        return dto
+    }
+
+    private func linkedSource() -> MediaSourceInfo {
+        var source = MediaSourceInfo(id: "src-1", container: "mkv")
+        source.mediaStreams = [
+            MediaStream(index: 0, type: "Video", codec: "hevc"),
+            MediaStream(index: 1, type: "Audio", codec: "eac3"),
+            MediaStream(index: 2, type: "Audio", codec: "aac"),
+            MediaStream(index: 3, type: "Subtitle", codec: "pgssub"),
+        ]
+        return source
+    }
+
+    private func linkedEngine() -> FakePlaybackEngine {
+        let engine = FakePlaybackEngine()
+        engine.audioTracks = [
+            PlaybackTrack(id: 1, kind: .audio, title: "English", metadata: nil, isSelected: true),
+            PlaybackTrack(id: 2, kind: .audio, title: "Commentary", metadata: nil, isSelected: false),
+        ]
+        engine.subtitleTracks = [PlaybackTrack(id: 3, kind: .subtitle, title: "English", metadata: nil, isSelected: false)]
+        return engine
+    }
+
+    /// A link's time beats the resume position; `t=0` starts from the top.
+    func test_link_startTime_beatsTheResumePosition() async {
+        let (viewModel, engine) = makeViewModel(linkOverrides: .init(start: .time(55)))
+        stubStart(itemDto: linkedItemDto())
+        await viewModel.start()
+        XCTAssertEqual(engine.exactSeekedTimes, [55])
+
+        let (restart, restartEngine) = makeViewModel(linkOverrides: .init(start: .time(0)))
+        stubStart(itemDto: linkedItemDto())
+        await restart.start()
+        XCTAssertTrue(restartEngine.seekedTimes.isEmpty, "t=0 is Restart, not the resume position")
+    }
+
+    /// A chapter starts at its own start, 1-based as shown.
+    func test_link_chapter_startsThere() async {
+        let (viewModel, engine) = makeViewModel(linkOverrides: .init(start: .chapter(3)))
+        stubStart(itemDto: linkedItemDto())
+        await viewModel.start()
+        XCTAssertEqual(engine.exactSeekedTimes, [70])
+    }
+
+    /// A start the title can't take is said, and Play's resume applies.
+    func test_link_startThatDoesntFit_resumesAsPlayWould_andSaysWhy() async {
+        ToastCenter.shared.reset()
+        let (viewModel, engine) = makeViewModel(linkOverrides: .init(start: .chapter(9), notices: ["Couldn't read the audio track."]))
+        stubStart(itemDto: linkedItemDto())
+        await viewModel.start()
+        XCTAssertEqual(engine.exactSeekedTimes, [30])
+        XCTAssertEqual(ToastCenter.shared.current?.message, "Couldn't read the audio track. This title has no chapter 9.")
+
+        ToastCenter.shared.reset()
+        let (past, pastEngine) = makeViewModel(linkOverrides: .init(start: .time(100)))
+        stubStart(itemDto: linkedItemDto())
+        await past.start()
+        XCTAssertEqual(pastEngine.exactSeekedTimes, [30])
+        XCTAssertEqual(ToastCenter.shared.current?.message, "The start time is past the end.")
+    }
+
+    /// The link's tracks play, by Jellyfin's stream index, and aren't
+    /// remembered: playing the title again plays the remembered ones.
+    func test_link_tracks_applyForThisSessionOnly() async {
+        let store = TrackPreferenceStore(defaults: defaults)
+        let engine = linkedEngine()
+        let (viewModel, _) = makeViewModel(
+            engine: engine, trackPreferenceStore: store,
+            linkOverrides: .init(audioStreamIndex: 2, subtitle: .stream(3))
+        )
+        stubStart(itemDto: linkedItemDto(), mediaSources: [linkedSource()])
+        await viewModel.start()
+        XCTAssertEqual(engine.selectedAudioTrackIDs.last, 2)
+        XCTAssertEqual(engine.selectedSubtitleTrackIDs.last, 3)
+        XCTAssertNil(store.selection(forItem: "item-1", userID: "user-1"), "A link's tracks aren't remembered")
+    }
+
+    /// Subtitles off from a link beat a remembered subtitle; the remembered
+    /// audio, which the link leaves alone, still applies.
+    func test_link_subtitlesOff_keepsTheRememberedAudio() async {
+        let store = TrackPreferenceStore(defaults: defaults)
+        store.recordAudioSelection(.init(id: 2, title: "Commentary"), forItem: "item-1", userID: "user-1")
+        store.recordSubtitleSelection(.init(id: 3, title: "English"), forItem: "item-1", userID: "user-1")
+        let engine = linkedEngine()
+        let (viewModel, _) = makeViewModel(engine: engine, trackPreferenceStore: store, linkOverrides: .init(subtitle: .off))
+        stubStart(itemDto: linkedItemDto(), mediaSources: [linkedSource()])
+        await viewModel.start()
+        XCTAssertEqual(engine.selectedAudioTrackIDs, [2])
+        XCTAssertEqual(engine.selectedSubtitleTrackIDs.last, .some(nil))
+    }
+
+    /// A track or version the title doesn't have is said, in one toast.
+    func test_link_missingTrackAndVersion_areSaid() async {
+        ToastCenter.shared.reset()
+        let engine = linkedEngine()
+        let (viewModel, _) = makeViewModel(
+            mediaSourceID: "src-gone", engine: engine,
+            linkOverrides: .init(mediaSourceID: "src-gone", audioStreamIndex: 7, subtitle: .stream(8))
+        )
+        stubStart(itemDto: linkedItemDto(), mediaSources: [linkedSource()])
+        await viewModel.start()
+        XCTAssertEqual(viewModel.activeMediaSourceID, "src-1")
+        XCTAssertTrue(engine.selectedAudioTrackIDs.isEmpty)
+        XCTAssertEqual(ToastCenter.shared.current?.message, [
+            "This title has no such version, so the usual one is playing.",
+            "This title has no audio track 7, so the usual one is playing.",
+            "This title has no subtitle track 8, so the usual choice applies.",
+        ].joined(separator: " "))
+    }
+
+    func test_link_showsStats() {
+        XCTAssertTrue(makeViewModel(linkOverrides: .init(showsStats: true)).0.linkShowsStats)
+        XCTAssertFalse(makeViewModel().0.linkShowsStats)
+    }
+
+    // MARK: - A DEBUG play link's mode and bitrate (#406)
+
+    /// Starts `viewModel` and returns the `/PlaybackInfo` body it sent.
+    private func playbackInfoBody(startingWith viewModel: PlayerViewModel) async -> [String: Any]? {
+        var body: [String: Any]?
+        MockURLProtocol.requestHandler = { request in
+            switch request.url?.path {
+            case "/Users/user-1/Items/item-1":
+                return try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDto(id: "item-1", name: "Arrival", type: .movie))
+            case "/Items/item-1/PlaybackInfo":
+                body = try JSONSerialization.jsonObject(with: request.capturedHTTPBody ?? Data()) as? [String: Any]
+                return try MockURLProtocol.encodedJSONResponse(
+                    for: request, value: PlaybackInfoResponse(mediaSources: [MediaSourceInfo(id: "src-1", container: "mp4")], playSessionId: "sess-1")
+                )
+            case "/Sessions/Playing":
+                return MockURLProtocol.jsonResponse(for: request, status: 204, body: Data())
+            case "/MediaSegments/item-1":
+                return try MockURLProtocol.encodedJSONResponse(for: request, value: MediaSegmentDtoQueryResult(items: [], totalRecordCount: 0))
+            default:
+                return MockURLProtocol.jsonResponse(for: request, status: 404, body: Data())
+            }
+        }
+        await viewModel.start()
+        return body
+    }
+
+    private func streamingOverrides(_ mode: StreamDecisionMode?, _ bitrate: Int?) -> PlaybackLinkOverrides {
+        var overrides = PlaybackLinkOverrides()
+        overrides.decisionMode = mode
+        overrides.maxBitrate = bitrate
+        return overrides
+    }
+
+    /// `mode=direct` sends no profile, though the setting allows
+    /// transcoding, and leaves the setting as it was.
+    func test_link_directMode_beatsTheSetting_forThisSessionOnly() async {
+        let store = StreamPreferenceStore(defaults: defaults)
+        let (viewModel, _) = makeViewModel(streamPreferenceStore: store, linkOverrides: streamingOverrides(.directPlayAlways, nil))
+        let body = await playbackInfoBody(startingWith: viewModel)
+        XCTAssertNotNil(body)
+        XCTAssertNil(body?["DeviceProfile"])
+        XCTAssertEqual(store.decisionMode, .allowTranscoding, "A link never changes the setting")
+    }
+
+    /// A bitrate alone negotiates at that cap, even under Direct Play Always.
+    func test_link_bitrate_negotiatesAtThatCap() async {
+        defaults.set(StreamDecisionMode.directPlayAlways.rawValue, forKey: streamDecisionModeStorageKey)
+        let (viewModel, _) = makeViewModel(linkOverrides: streamingOverrides(nil, 4_000_000))
+        let body = await playbackInfoBody(startingWith: viewModel)
+        XCTAssertEqual(body?["MaxStreamingBitrate"] as? Int, 4_000_000)
+        XCTAssertEqual((body?["DeviceProfile"] as? [String: Any])?["MaxStreamingBitrate"] as? Int, 4_000_000)
+    }
+
+    /// With `mode=direct` there's no cap to set, and the toast says so.
+    func test_link_bitrateWithDirectMode_isIgnored_andSaid() async {
+        ToastCenter.shared.reset()
+        let (viewModel, _) = makeViewModel(linkOverrides: streamingOverrides(.directPlayAlways, 4_000_000))
+        let body = await playbackInfoBody(startingWith: viewModel)
+        XCTAssertNil(body?["DeviceProfile"])
+        XCTAssertNil(body?["MaxStreamingBitrate"])
+        XCTAssertEqual(ToastCenter.shared.current?.message, "Direct play has no bitrate cap, so the bitrate is ignored.")
+    }
+
+    /// A retry (`start(resumeSeconds:)`) keeps the link's mode: it's the
+    /// same session.
+    func test_link_mode_holdsAcrossARetry() async {
+        let (viewModel, _) = makeViewModel(linkOverrides: streamingOverrides(.directPlayAlways, nil))
+        _ = await playbackInfoBody(startingWith: viewModel)
+        var retryBody: [String: Any]?
+        let handler = MockURLProtocol.requestHandler
+        MockURLProtocol.requestHandler = { request in
+            if request.url?.path == "/Items/item-1/PlaybackInfo" {
+                retryBody = try JSONSerialization.jsonObject(with: request.capturedHTTPBody ?? Data()) as? [String: Any]
+            }
+            return try handler!(request)
+        }
+        await viewModel.start(resumeSeconds: 12)
+        XCTAssertNotNil(retryBody)
+        XCTAssertNil(retryBody?["DeviceProfile"])
+    }
+
+    // MARK: Versions (#289)
+
+    /// A source labelled by its picture, as `MediaVersion.versions(of:)`
+    /// labels one with no edition name: "4K HDR10", "1080p".
+    private func versionSource(_ id: String, width: Int, height: Int, range: String? = nil) -> MediaSourceInfo {
+        MediaSourceInfo(id: id, container: "mkv", mediaStreams: [
+            MediaStream(index: 0, type: "Video", width: width, height: height, videoRangeType: range)
+        ])
+    }
+
+    /// A source labelled by its filename: the base name reads "Original",
+    /// `"<base> - <edition>"` as the edition.
+    private func namedSource(_ id: String, name: String) -> MediaSourceInfo {
+        MediaSourceInfo(id: id, name: name, container: "mkv")
+    }
+
+    /// Answers the item with `itemDto` and `/PlaybackInfo` filtered by
+    /// `MediaSourceId`, as Jellyfin does: one source when one is asked for, so
+    /// the labels can only come from the item's own list. `others` answers
+    /// `/Users/user-1/Items/{id}` for further items; `episodes` the season's
+    /// listing.
+    ///
+    /// `failing` paths answer 500; a requested source the item doesn't list
+    /// gets every source back, the server's default first, which is the
+    /// premise of `PlayerViewModel`'s fall-back for a stale preference.
+    private func stubVersionedStart(
+        itemDto: BaseItemDto, others: [String: BaseItemDto] = [:], episodes: [BaseItemDto] = [],
+        failing: Set<String> = []
+    ) {
+        let itemID = itemDto.id
+        struct DecodedPlaybackInfoBody: Decodable { let MediaSourceId: String? }
+        MockURLProtocol.requestHandler = { request in
+            let path = request.url?.path ?? "?"
+            switch path {
+            case "/Users/user-1/Items/\(itemID)":
+                return try MockURLProtocol.encodedJSONResponse(for: request, value: itemDto)
+            case "/Items/\(itemID)/PlaybackInfo":
+                let requested = try JSONDecoder().decode(DecodedPlaybackInfoBody.self, from: request.capturedHTTPBody ?? Data()).MediaSourceId
+                // Loops rather than closures: a closure written here is
+                // main-actor isolated, and the handler runs on CFNetwork's
+                // thread, where calling one traps.
+                var sources: [MediaSourceInfo] = []
+                for source in itemDto.mediaSources ?? [] where requested == nil || source.id == requested {
+                    sources.append(source)
+                }
+                if sources.isEmpty { sources = itemDto.mediaSources ?? [] }
+                return try MockURLProtocol.encodedJSONResponse(for: request, value: PlaybackInfoResponse(mediaSources: sources, playSessionId: "sess-1"))
+            case "/Sessions/Playing":
+                return MockURLProtocol.jsonResponse(for: request, status: 204, body: Data())
+            case "/MediaSegments/\(itemID)":
+                return try MockURLProtocol.encodedJSONResponse(for: request, value: MediaSegmentDtoQueryResult(items: [], totalRecordCount: 0))
+            case "/Shows/series-1/Episodes" where !episodes.isEmpty:
+                return try MockURLProtocol.encodedJSONResponse(
+                    for: request, value: BaseItemDtoQueryResult(items: episodes, totalRecordCount: episodes.count)
+                )
+            default:
+                if failing.contains(path) {
+                    VersionStubCounters.answeredFailures += 1
+                    return MockURLProtocol.jsonResponse(for: request, status: 500, body: Data())
+                }
+                for (id, other) in others where path == "/Users/user-1/Items/\(id)" {
+                    return try MockURLProtocol.encodedJSONResponse(for: request, value: other)
+                }
+                XCTFail("unexpected request to \(path)")
+                return MockURLProtocol.jsonResponse(for: request, status: 500, body: Data())
+            }
+        }
+    }
+
+    private func multiVersionMovie() -> BaseItemDto {
+        var dto = BaseItemDto(id: "movie-1", name: "Arrival", type: .movie)
+        dto.mediaSources = [
+            versionSource("movie-1-4k", width: 3840, height: 2160, range: "HDR10"),
+            versionSource("movie-1-1080p", width: 1920, height: 1080)
+        ]
+        return dto
+    }
+
+    /// `/PlaybackInfo` answers only the source asked for, so the label is read
+    /// from the item's full list, by the id that played.
+    func test_start_multipleSources_setsActiveVersionLabel() async {
+        let (viewModel, _) = makeViewModel(itemID: "movie-1", mediaSourceID: "movie-1-1080p")
+        stubVersionedStart(itemDto: multiVersionMovie())
+
+        await viewModel.start()
+
+        XCTAssertNil(viewModel.errorMessage)
+        XCTAssertEqual(viewModel.activeMediaSourceID, "movie-1-1080p")
+        XCTAssertEqual(viewModel.activeVersionLabel, "1080p")
+    }
+
+    /// One version: nothing to name, so no Version row.
+    func test_start_singleSource_versionLabelNil() async {
+        var dto = BaseItemDto(id: "movie-1", name: "Arrival", type: .movie)
+        dto.mediaSources = [versionSource("movie-1-only", width: 1920, height: 1080)]
+        let (viewModel, _) = makeViewModel(itemID: "movie-1")
+        stubVersionedStart(itemDto: dto)
+
+        await viewModel.start()
+
+        XCTAssertNil(viewModel.errorMessage)
+        XCTAssertEqual(viewModel.activeMediaSourceID, "movie-1-only")
+        XCTAssertNil(viewModel.activeVersionLabel)
+    }
+
+    /// Episode one playing in 1080p; episode two is listed without its
+    /// sources (the season listing doesn't ask for them), so they're fetched.
+    /// Counts the 500s `stubVersionedStart` answers for `failing` paths.
+    /// A plain static, not a closure: the handler runs on CFNetwork's thread.
+    private enum VersionStubCounters {
+        nonisolated(unsafe) static var answeredFailures = 0
+    }
+
+    private func startEpisodeOne(
+        nextSources: [MediaSourceInfo], preferences: MediaVersionPreferenceStore? = nil,
+        nextFetchFails: Bool = false
+    ) async -> PlayerViewModel {
+        var current = BaseItemDto(id: "ep-1", name: "One", type: .episode, seriesId: "series-1", seasonId: "season-1", indexNumber: 1)
+        current.mediaSources = [
+            versionSource("ep-1-4k", width: 3840, height: 2160, range: "HDR10"),
+            versionSource("ep-1-1080p", width: 1920, height: 1080)
+        ]
+        let listedNext = BaseItemDto(id: "ep-2", name: "Two", type: .episode, seriesId: "series-1", seasonId: "season-1", indexNumber: 2)
+        var fullNext = listedNext
+        fullNext.mediaSources = nextSources
+        let (viewModel, _) = makeViewModel(itemID: "ep-1", mediaSourceID: "ep-1-1080p", versionPreferenceStore: preferences)
+        VersionStubCounters.answeredFailures = 0
+        stubVersionedStart(
+            itemDto: current, others: ["ep-2": fullNext], episodes: [current, listedNext],
+            failing: nextFetchFails ? ["/Users/user-1/Items/ep-2"] : []
+        )
+        await viewModel.start()
+        if nextFetchFails {
+            // A failed fetch changes no state, so wait for the stub to have
+            // answered it, then for its answer to reach the view model: a
+            // fetch that succeeded is seen within this same wait (checked by
+            // answering it with the sources instead, which fails the test).
+            try? await waitUntil { viewModel.nextEpisode != nil && VersionStubCounters.answeredFailures > 0 }
+            try? await Task.sleep(for: .milliseconds(100))
+        } else {
+            try? await waitUntil { viewModel.nextItemVersionChoice != nil }
+        }
+        return viewModel
+    }
+
+    /// "1080p" stays "1080p" across episodes, whose ids all differ.
+    func test_nextItemVersionChoice_sameLabel_plays() async {
+        let viewModel = await startEpisodeOne(nextSources: [
+            versionSource("ep-2-4k", width: 3840, height: 2160, range: "HDR10"),
+            versionSource("ep-2-1080p", width: 1920, height: 1080)
+        ])
+        XCTAssertEqual(viewModel.nextEpisode?.id, "ep-2")
+        XCTAssertEqual(viewModel.nextItemVersionChoice, .play(mediaSourceID: "ep-2-1080p"))
+    }
+
+    /// The next item's remembered pick wins over the label.
+    func test_nextItemVersionChoice_rememberedPick_wins() async {
+        let preferences = MediaVersionPreferenceStore(defaults: defaults)
+        preferences.setPreferredMediaSourceID("ep-2-4k", forItem: "ep-2", userID: "user-1")
+        let viewModel = await startEpisodeOne(nextSources: [
+            versionSource("ep-2-4k", width: 3840, height: 2160, range: "HDR10"),
+            versionSource("ep-2-1080p", width: 1920, height: 1080)
+        ], preferences: preferences)
+        XCTAssertEqual(viewModel.nextItemVersionChoice, .play(mediaSourceID: "ep-2-4k"))
+    }
+
+    /// Editions share no label with "1080p": ask, with nothing marked.
+    func test_nextItemVersionChoice_noMatch_asks() async {
+        let viewModel = await startEpisodeOne(nextSources: [
+            namedSource("ep-2-original", name: "Two"),
+            namedSource("ep-2-extended", name: "Two - Extended Edition")
+        ])
+        XCTAssertEqual(viewModel.nextItemVersionChoice, .ask(versions: [
+            MediaVersion(id: "ep-2-original", label: "Original"),
+            MediaVersion(id: "ep-2-extended", label: "Extended Edition")
+        ], lastPlayedID: nil))
+    }
+
+    /// One version next: nothing to choose, the server's default plays.
+    func test_nextItemVersionChoice_singleVersionNext_plays() async {
+        let viewModel = await startEpisodeOne(nextSources: [versionSource("ep-2", width: 1920, height: 1080)])
+        XCTAssertEqual(viewModel.nextEpisode?.id, "ep-2")
+        XCTAssertEqual(viewModel.nextItemVersionChoice, .play(mediaSourceID: nil))
+    }
+
+    /// A queue member that already carries its sources is decided from them,
+    /// with no request (`stubVersionedStart` fails any other).
+    func test_nextItemVersionChoice_queueMemberWithSources_needsNoFetch() async {
+        var next = BaseItemDto(id: "movie-2", name: "Sicario", type: .movie)
+        next.mediaSources = [
+            versionSource("movie-2-4k", width: 3840, height: 2160, range: "HDR10"),
+            versionSource("movie-2-1080p", width: 1920, height: 1080)
+        ]
+        let images = ImageURLBuilder(baseURL: baseURL, accessToken: nil)
+        let queue = [MediaItem(dto: multiVersionMovie(), images: images), MediaItem(dto: next, images: images)]
+        let (viewModel, _) = makeViewModel(itemID: "movie-1", mediaSourceID: "movie-1-4k", playbackQueue: queue)
+        stubVersionedStart(itemDto: multiVersionMovie())
+
+        await viewModel.start()
+
+        XCTAssertEqual(viewModel.nextItemVersionChoice, .play(mediaSourceID: "movie-2-4k"))
+    }
+    /// The next item's sources can't be fetched: no choice is handed over
+    /// (the page then decides afresh), and Next Up itself still offers the
+    /// episode.
+    func test_nextItemVersionChoice_fetchFails_staysNil_andNextUpIsUnaffected() async {
+        let viewModel = await startEpisodeOne(nextSources: [], nextFetchFails: true)
+        XCTAssertEqual(viewModel.nextEpisode?.id, "ep-2")
+        XCTAssertNil(viewModel.nextItemVersionChoice)
+    }
+
+    /// A remembered id the item no longer lists falls back to the server's
+    /// default source, and the Version row names that one, not the request.
+    func test_start_requestedSourceMissing_versionLabelNamesTheServerDefault() async {
+        let (viewModel, _) = makeViewModel(itemID: "movie-1", mediaSourceID: "movie-1-gone")
+        stubVersionedStart(itemDto: multiVersionMovie())
+
+        await viewModel.start()
+
+        XCTAssertNil(viewModel.errorMessage)
+        XCTAssertEqual(viewModel.activeMediaSourceID, "movie-1-4k")
+        XCTAssertEqual(viewModel.activeVersionLabel, "4K HDR10")
     }
 }

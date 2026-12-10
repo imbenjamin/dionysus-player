@@ -210,6 +210,24 @@ and "treat the release as done" depended on someone remembering. Getting it
 wrong now means amending the notes on GitHub after the fact — the same
 recovery as before, just no longer the default path.
 
+### Submitting for App Review
+
+Every App Store submission, on either platform, sends reviewers to the
+App Review server (`docs/store/review-server.md`), never to
+`demo.jellyfin.org`, whose library got the Apple TV app rejected under
+guideline 5.2.3 (2026-11-09). Before submitting:
+
+1. Run `Scripts/review-server/check.sh <review server URL>` against the public
+   address (kept out of this repo; it's in App Store Connect's review notes)
+   and submit only once it passes.
+2. Paste the notes from `docs/store/ios-review-notes.md` or
+   `tvos-review-notes.md`, replacing the placeholders with the real address.
+3. Keep App Review Information's attachments: the signed developer statement
+   and the PDFs in `docs/store/review-evidence/`.
+
+The server stays up for as long as the app is on the store, since every
+future review uses it.
+
 ## Signing setup
 
 `release.yml` signs, archives and uploads to App Store Connect using three
@@ -386,13 +404,12 @@ string isn't user-visible anyway.
   iPhone simulator`, and both branch rulesets require that exact string.
   GitHub keys required checks on the **job** name, not the workflow name or
   filename — renaming the job without updating both rulesets first makes every
-  PR hang on a check that never reports. The same applies to the four UI
-  smoke checks (`UI smoke tests / iPhone, iOS 27.0`, `… / iPad, iOS 27.0` and
-  the same two on iOS 18.6) and
-  `tvOS build and unit tests`, which both rulesets require, and to the four
-  `Full UI tests / …` checks, which `stable`'s requires. Those four come from
-  the `ui-full` job, which runs the full UI suite on PRs into `stable` only —
-  see TESTING.md's "Where they run in CI".
+  PR hang on a check that never reports. The same applies to every
+  UI-test check: the smoke checks `develop` requires (iPhone and iPad on
+  iOS 27.2, the iPhone Duo closed and open on 27.1, the Apple TV on tvOS
+  27.0), `tvOS build and unit tests`, and the eight `Full UI tests / …` checks
+  plus `Full tvOS UI tests / …` that `stable` requires. TESTING.md's "Where
+  they run in CI" has the list.
 
 - **`.github/workflows/release.yml`** — runs on any `v*.*.*` tag push and
   ships both apps from it. `prepare` resolves the tag, refuses one on the
@@ -402,7 +419,7 @@ string isn't user-visible anyway.
   exact tagged commit, archive, sign and upload their app to App Store
   Connect; `ios-release` waits for the full iOS UI suite on every device and
   iOS version `ui-tests.yml` covers, `tvos-release` for the full tvOS UI
-  suite on tvOS 27.0.
+  suite on tvOS 27.2.
   `publish` creates the GitHub Release only once both have finished, with the
   tag's own message above GitHub's generated notes (`--prerelease` for
   `-alpha`/`-beta` tags and for any `0.x` version).
@@ -423,9 +440,9 @@ string isn't user-visible anyway.
 
 - **`.github/workflows/aetherengine-bump.yml`** — runs weekly (plus
   `workflow_dispatch`): discovers the newest AetherEngine release within the
-  currently-pinned major version and, if it's newer than `project.yml`'s
-  `version:` pin (XcodeGen's spelling of an exact/SPM `.exact`
-  requirement), opens a PR bumping that pin. Never proposes a
+  currently-pinned major version and, if it's newer than the `exact:` pin in
+  `Packages/AetherEngineWithObjectAudio/Package.swift`, opens a PR bumping
+  that pin. Never proposes a
   major-version bump. Goes through the normal `pr-checks.yml` gate like any
   other PR — see CLAUDE.md's "Pinning AetherEngine" for why the pin is exact
   rather than a `from:` range in the first place.

@@ -56,10 +56,18 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
+          # The second bundle exists only if the plan was run again after the
+          # test runner crashed (build-and-test's "Test" step).
           name: test-results
-          path: .build/TestResults.xcresult
+          path: |
+            .build/TestResults.xcresult
+            .build/TestResults-attempt-2.xcresult
+            .build/test-attempt-*.log
           retention-days: 7
           if-no-files-found: ignore
+          # The glob makes `.build` the search root, and it is hidden: without
+          # this every path above is skipped and nothing uploads.
+          include-hidden-files: true
 
   release-build:
     # Compiles the Release configuration, which nothing else on a PR does:
@@ -90,6 +98,7 @@ jobs:
           set -o pipefail
           xcodebuild build \
             -project DionysusPlayer.xcodeproj \
+            -clonedSourcePackagesDirPath .build/SourcePackages \
             -scheme DionysusPlayer \
             -configuration Release \
             -destination 'generic/platform=iOS' \
@@ -104,6 +113,7 @@ jobs:
           set -o pipefail
           xcodebuild build \
             -project DionysusPlayer.xcodeproj \
+            -clonedSourcePackagesDirPath .build/SourcePackages \
             -scheme DionysusTV \
             -configuration Release \
             -destination 'generic/platform=tvOS' \
@@ -128,25 +138,61 @@ jobs:
       - name: Set up iOS project
         uses: ./.github/actions/setup-ios-project
 
-      - name: List tvOS runtimes
-        run: xcrun simctl list runtimes | grep -i tvos || (echo "::error::No tvOS runtime on this image" && exit 1)
+      - name: Download the tvOS runtime if the image lacks it
+        run: |
+          if xcrun simctl list runtimes available -j \
+            | jq -e '.runtimes[] | select(.platform == "tvOS" and .version == "27.2")' > /dev/null; then
+            echo "tvOS 27.2 is on the image"
+          else
+            xcodebuild -downloadPlatform tvOS -buildVersion 27.2
+          fi
 
       - name: Build and test (tvOS)
-        run: |
-          set -o pipefail
-          xcodebuild test -project DionysusPlayer.xcodeproj -scheme DionysusTV \
-            -destination 'platform=tvOS Simulator,name=Apple TV 4K (3rd generation)' \
-            -resultBundlePath .build/TVTestResults.xcresult \
-            | xcbeautify --renderer github-actions
+        # Through the shared action, which finds or creates exactly this
+        # device type on exactly tvOS 27.2. A destination by name alone broke
+        # on image 20261104.0337.1 (2026-11-05), which carries the tvOS 27.0
+        # runtime but no Apple TV 4K (3rd generation) on it.
+        uses: ./.github/actions/build-and-test
+        with:
+          scheme: DionysusTV
+          test-plan: TVUnitTests
+          platform: tvOS
+          device-type: Apple TV 4K (3rd generation)
+          ios-version: "27.2"
+          result-bundle-path: .build/TVTestResults.xcresult
 
       - name: Upload test results
         if: failure()
         uses: actions/upload-artifact@v7
         with:
           name: tvos-test-results
-          path: .build/TVTestResults.xcresult
+          path: |
+            .build/TVTestResults.xcresult
+            .build/TVTestResults-attempt-2.xcresult
+            .build/test-attempt-*.log
+          # `.build` is hidden, and upload-artifact skips hidden files.
+          include-hidden-files: true
           retention-days: 7
           if-no-files-found: ignore
+
+  ci-scripts:
+    # The unit tests of the CI's own scripts (Scripts/ci/): the classifier
+    # that decides whether a failed UI-test run earns one rerun on a
+    # rebooted Simulator, and the script that does the rerun, run against
+    # fake xcodebuild, xcrun and xcbeautify; and the check that the
+    # random-order unit plans still match their plans (test_random_plans.py,
+    # TQ-26). On Linux: they need only bash and python3. Not a required
+    # check (adding one means editing both rulesets).
+    name: CI scripts
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Run the scripts' tests
+        run: python3 -m unittest discover -s Scripts/ci -v
 
   ui-smoke:
     # A separate job from `build`, deliberately. That one's name is required
@@ -165,8 +211,8 @@ jobs:
     # 2026-10-29), since the full plan holds every smoke journey.
     #
     # ⚠️ "develop protection" requires the four checks this reports, by
-    # their full names: "UI smoke tests / iPhone, iOS 27.0", "UI smoke tests
-    # / iPad, iOS 27.0", "UI smoke tests / iPhone Duo closed, iOS 27.1" and
+    # their full names: "UI smoke tests / iPhone, iOS 27.2", "UI smoke tests
+    # / iPad, iOS 27.2", "UI smoke tests / iPhone Duo closed, iOS 27.1" and
     # the same with "open". Renaming this job, or changing a device, pose or
     # iOS version in ui-tests.yml, changes those names — update the ruleset
     # in step.
@@ -188,7 +234,7 @@ jobs:
     # `tvos-build` for the reason `ui-smoke` is one from `build`. The full
     # tvOS suite runs nightly and on PRs into `stable` (`tv-ui-full`).
     #
-    # Reports "tvOS UI smoke tests / Apple TV 4K, tvOS 27.0" (see
+    # Reports "tvOS UI smoke tests / Apple TV 4K, tvOS 27.2" (see
     # tv-ui-tests.yml, which also says why tvOS 26.5 runs nightly only).
     # `develop` PRs only, as `ui-smoke`; "develop protection" requires it:
     # renaming this job changes that name.
@@ -205,7 +251,7 @@ jobs:
     # `develop` PRs keep the smoke plan above and get the full suite nightly.
     #
     # It exists because "Secure stable" requires the eight "Full UI tests / …"
-    # checks (iPhone and iPad on iOS 27.0 and 18.6, and the iPhone Duo in
+    # checks (iPhone and iPad on iOS 27.2 and 18.6, and the iPhone Duo in
     # its four poses), and before this job only nightly-ui-tests.yml
     # reported them.
     # That workflow runs on its schedule or by dispatch, never for a PR, so a
@@ -223,12 +269,14 @@ jobs:
     uses: ./.github/workflows/ui-tests.yml
     with:
       test-plan: UITests-Full
+      # Split across two jobs per environment (ui-tests.yml's header, #480).
+      shards: 2
 
   tv-ui-full:
     # The full tvOS UI suite for PRs into `stable`, as `ui-full` is for iOS:
     # split across four jobs, with retries, as the nightly and release.yml
     # run it (see tv-ui-tests.yml's header). "Secure stable" requires
-    # "Full tvOS UI tests / Apple TV 4K, tvOS 27.0".
+    # "Full tvOS UI tests / Apple TV 4K, tvOS 27.2".
     name: Full tvOS UI tests
     if: github.base_ref == 'stable'
     uses: ./.github/workflows/tv-ui-tests.yml

@@ -67,10 +67,21 @@ final class AetherPlaybackEngine: PlaybackEngine {
     var onPictureInPicturePossibleChange: ((Bool) -> Void)?
     var onPictureInPictureActiveChange: ((Bool) -> Void)?
     var onSourceTimeFollowsPictureChange: ((Bool) -> Void)?
+    var onFontAttachmentsChange: (() -> Void)?
     var onAudioOffsetAvailabilityChange: ((Bool) -> Void)?
     /// Follows `engine.$videoRoute`; see `isAudioOffsetAvailable(on:)`.
     private(set) var isAudioOffsetAvailable = false
     private(set) var spatialAudio: SpatialAudioRendering = .off
+    var onNightAudioStateChange: ((NightAudioState) -> Void)?
+    /// Follows `engine.$audioShapingState`.
+    private(set) var nightAudioState: NightAudioState = .off
+
+    /// Remembered by the engine across loads, so a limit set before or
+    /// between sessions holds.
+    var outputVolume: Float {
+        get { engine.volume }
+        set { engine.volume = newValue }
+    }
 
     /// Built around `engine.nativePlayerLayer`, so the native AVPlayer route
     /// only. Rebuilt from the `engine.$currentAVPlayer` sink below, which
@@ -114,6 +125,14 @@ final class AetherPlaybackEngine: PlaybackEngine {
     var videoNaturalSize: CGSize? {
         guard engine.sourceVideoWidth > 0, engine.sourceVideoHeight > 0 else { return nil }
         return CGSize(width: Int(engine.sourceVideoWidth), height: Int(engine.sourceVideoHeight))
+    }
+
+    /// AetherEngine's resolved ratio (`PixelAspectPolicy`), the same one its
+    /// decoders attach and the loopback fMP4's `pasp` carries, so it matches
+    /// the picture the layer draws. 1 on the remote-HLS bypass, whose
+    /// delivered transcode Jellyfin scales to square pixels.
+    var videoPixelAspectRatio: Double {
+        engine.sourceVideoPixelAspectRatio > 0 ? engine.sourceVideoPixelAspectRatio : 1
     }
 
     private var selectedAudioTrackID: Int?
@@ -210,6 +229,15 @@ final class AetherPlaybackEngine: PlaybackEngine {
         // may still invalidate it while suspended, and a paused session that
         // comes back torn down is still reloaded (`observeAppLifecycle()`).
         engine.retainsVideoPipelineWhenBackgrounded = true
+        // The app shifts no subtitle in time, so it declares a reach of 0
+        // (AetherEngine 7.62.1). At the default 60 s, selecting an embedded
+        // subtitle on a remote source started a second reader that downloaded
+        // the video again (about 244 MB a minute against 105 for 1080p,
+        // AE#1015), only to decode cues for an earlier offset nobody applies.
+        // A bitmap track still reads the 15 s behind each seek landing
+        // (AE#1022, 7.63.0), and the OCR worker behind PiP's and AirPlay's
+        // bitmap renditions keeps its own prefetch.
+        engine.maximumSubtitleOffsetSeconds = 0
         observeEngine()
         observeAppLifecycle()
         observeAudioRoute()
@@ -220,6 +248,9 @@ final class AetherPlaybackEngine: PlaybackEngine {
 
     /// Whether a paused session keeps its pipeline in the background, for tests.
     var retainsPausedPipelineInBackground: Bool { engine.retainsVideoPipelineWhenBackgrounded }
+
+    /// How far either way the engine keeps subtitle cues for an offset, for tests.
+    var subtitleOffsetReachSeconds: Double { engine.maximumSubtitleOffsetSeconds }
 
     #if os(tvOS)
     /// The tvOS player host binds the engine's own view on the software route
@@ -282,10 +313,7 @@ final class AetherPlaybackEngine: PlaybackEngine {
                         self.suppressNextErrorPhase = false
                         return
                     }
-                    bridged = .failed(PlaybackFailure(
-                        message: message,
-                        category: self.engine.errorInfo.map { Self.category(for: $0.kind) } ?? .transient
-                    ))
+                    bridged = .failed(Self.failure(kind: self.engine.errorInfo?.kind, engineMessage: message))
                 }
                 MainActor.assumeIsolated {
                     self.onStateChange?(bridged)
@@ -354,6 +382,30 @@ final class AetherPlaybackEngine: PlaybackEngine {
             .sink { [weak self] follows in
                 MainActor.assumeIsolated {
                     self?.onSourceTimeFollowsPictureChange?(follows)
+                }
+            }
+            .store(in: &cancellables)
+
+        // Delivered on the next main-queue turn, so `fontAttachments` already
+        // reads the published value (`@Published` emits before it stores).
+        engine.$fontAttachments
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.onFontAttachmentsChange?()
+                }
+            }
+            .store(in: &cancellables)
+
+        engine.$audioShapingState
+            .map(Self.nightAudioState)
+            .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] state in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.nightAudioState = state
+                    self.onNightAudioStateChange?(state)
                 }
             }
             .store(in: &cancellables)
@@ -511,9 +563,14 @@ final class AetherPlaybackEngine: PlaybackEngine {
     /// The options every `load(...)` passes, pulled out so they can be pinned
     /// by test without an engine. `display` is `.unknown` on iOS, which keeps
     /// the engine's own defaults.
+    /// How long a server transcode may show nothing before the engine gives
+    /// up on it: twice AetherEngine's default 45 s.
+    nonisolated static let remoteHLSReadinessBudgetSeconds: Double = 90
+
     nonisolated static func makeLoadOptions(
         isRemoteHLS: Bool, externalSubtitles: [ExternalSubtitleTrack], display: DisplayContext, audioOffset: TimeInterval = 0,
-        spatialAudio: SpatialAudioRendering = .off, readAheadSeconds: Int = ReadAheadBufferStore.defaultSeconds
+        spatialAudio: SpatialAudioRendering = .off, readAheadSeconds: Int = ReadAheadBufferStore.defaultSeconds,
+        nightAudio: Bool = false
     ) -> LoadOptions {
         // Order matters here beyond just readability: `LoadOptions`' own
         // memberwise init takes ~40 named, defaulted parameters, but Swift
@@ -553,7 +610,33 @@ final class AetherPlaybackEngine: PlaybackEngine {
         // are disk-backed (~750 MB for five minutes of 4K), and the engine
         // caps the window at a quarter of free space.
         options.forwardBufferSegments = ReadAheadBufferStore.segments(forSeconds: readAheadSeconds)
+        // Night Audio. Shaping takes precedence over `objectAudioRendering`,
+        // so the view model loads with Spatial Audio off while it's on.
+        options.audioShaping = nightAudioShaping(nightAudio)
+        // A Jellyfin transcode can take most of a minute to produce its first
+        // segment (a 4K HDR conversion during a library scan), past the
+        // engine's 45 s, which then ends the session with
+        // `.noPlayableTrackWithinBudget`. Only a session where nothing
+        // happens at all is affected (AE#1123).
+        options.nativeRemoteHLSReadinessBudgetSeconds = remoteHLSReadinessBudgetSeconds
+        // Closing the player keeps its segments, so a Resume of the same
+        // title starts from disk (AE#1095). Reused only for the same URL and
+        // equal options, and deleted by any other load and at process exit.
+        // Direct play only: the engine ignores it on a server transcode.
+        options.retainsSessionCacheAfterStop = true
         return options
+    }
+
+    nonisolated static func nightAudioShaping(_ on: Bool) -> AudioShaping {
+        on ? AudioShaping(compressor: .night) : AudioShaping()
+    }
+
+    nonisolated static func nightAudioState(_ state: AudioShapingState) -> NightAudioState {
+        switch state {
+        case .off: return .off
+        case .applied: return .applied
+        case .unavailable: return .unavailable
+        }
     }
 
     nonisolated static func engineRendering(_ rendering: SpatialAudioRendering) -> ObjectAudioRendering {
@@ -612,7 +695,7 @@ final class AetherPlaybackEngine: PlaybackEngine {
 
     func load(
         url: URL, externalSubtitles: [ExternalSubtitleSource], knownAtmosAudioTrackIndices: Set<Int>,
-        isRemoteHLS: Bool, audioOffset: TimeInterval, spatialAudio: SpatialAudioRendering
+        isRemoteHLS: Bool, audioOffset: TimeInterval, spatialAudio: SpatialAudioRendering, nightAudio: Bool
     ) async throws {
         // A fresh source carries its own playhead; the previous session's
         // stand-in must not leak into it.
@@ -626,7 +709,8 @@ final class AetherPlaybackEngine: PlaybackEngine {
             display: DisplayContext.current(),
             audioOffset: audioOffset,
             spatialAudio: spatialAudio,
-            readAheadSeconds: ReadAheadBufferStore.seconds()
+            readAheadSeconds: ReadAheadBufferStore.seconds(),
+            nightAudio: nightAudio
         )
         do {
             _ = try await engine.load(url: url, options: options)
@@ -639,9 +723,9 @@ final class AetherPlaybackEngine: PlaybackEngine {
             // `$playbackPhase`; `suppressNextErrorPhase` skips that duplicate.
             suppressNextErrorPhase = true
             let fallbackMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-            throw PlaybackLoadFailure(failure: PlaybackFailure(
-                message: engine.errorInfo?.message ?? fallbackMessage,
-                category: engine.errorInfo.map { Self.category(for: $0.kind) } ?? .transient
+            throw PlaybackLoadFailure(failure: Self.failure(
+                kind: engine.errorInfo?.kind,
+                engineMessage: engine.errorInfo?.message ?? fallbackMessage
             ))
         }
         applyForcedSubtitleSelection()
@@ -661,9 +745,25 @@ final class AetherPlaybackEngine: PlaybackEngine {
         case .sourceRefused, .dolbyVisionRequiresHardware, .hlsPlaylistOnRawLivePath, .demuxedAudioLiveUnsupported:
             // An access refusal, or content this device can never play.
             return .refused
+        case .sourceCertificateRejected:
+            // The app refused the server's certificate (#466): retrying meets
+            // the same certificate. `AppState` raises the warning, shown once
+            // the player closes.
+            return .refused
         default:
             return .transient
         }
+    }
+
+    /// The failure `PlayerViewModel` shows for an engine error of `kind` (`nil`
+    /// when the engine published none): the engine's message, except where the
+    /// app words it itself.
+    static func failure(kind: PlaybackErrorKind?, engineMessage: String) -> PlaybackFailure {
+        guard let kind else { return PlaybackFailure(message: engineMessage, category: .transient) }
+        let message = kind == .sourceCertificateRejected
+            ? String(localized: "This server's security certificate isn't trusted.")
+            : engineMessage
+        return PlaybackFailure(message: message, category: category(for: kind))
     }
 
     /// A forced subtitle track captions content the audio doesn't carry in the
@@ -868,6 +968,10 @@ final class AetherPlaybackEngine: PlaybackEngine {
         try await engine.reloadAtCurrentPosition { $0.objectAudioRendering = engineRendering }
         spatialAudio = rendering
         spatialBedRoute = currentSpatialBedRoute()
+    }
+
+    func setNightAudio(_ on: Bool) {
+        engine.setAudioShaping(Self.nightAudioShaping(on))
     }
 
     // MARK: Spatial Audio across a route change

@@ -184,7 +184,8 @@ final class AssetDetailViewModelTests: XCTestCase {
                 return try MockURLProtocol.encodedJSONResponse(for: request, value: seriesDto)
             case "/Shows/series-1/Seasons":
                 return try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDtoQueryResult(items: [seasonDto], totalRecordCount: 1))
-            case "/Items/series-1/Similar", "/Users/user-1/Items":
+            case "/Items/series-1/Similar", "/Users/user-1/Items",
+                 "/Shows/series-1/Episodes": // the show's watched episodes (#437)
                 return try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDtoQueryResult(items: [], totalRecordCount: 0))
             default:
                 XCTFail("unexpected request to \(request.url?.path ?? "?")")
@@ -293,7 +294,8 @@ final class AssetDetailViewModelTests: XCTestCase {
                 return try MockURLProtocol.encodedJSONResponse(for: request, value: itemDto)
             case "/Shows/series-1/Seasons":
                 return MockURLProtocol.jsonResponse(for: request, status: 500, body: Data())
-            case "/Items/series-1/Similar", "/Users/user-1/Items", "/Shows/NextUp":
+            case "/Items/series-1/Similar", "/Users/user-1/Items", "/Shows/NextUp",
+                 "/Shows/series-1/Episodes": // the show's watched episodes (#437)
                 return try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDtoQueryResult(items: [], totalRecordCount: 0))
             default:
                 XCTFail("unexpected request to \(request.url?.path ?? "?")")
@@ -811,7 +813,8 @@ final class AssetDetailViewModelTests: XCTestCase {
 
         let task = Task { await viewModel.toggleFavorite(itemID: "movie-1", currentlyFavorite: false) }
         viewModel.track(task)
-        try? await Task.sleep(for: .milliseconds(50))
+        // The poll has begun once its first re-fetch has been asked.
+        try? await waitUntil { refetchCount >= 1 }
         viewModel.cancelBackgroundWork()
         await task.value
 
@@ -866,6 +869,9 @@ final class AssetDetailViewModelTests: XCTestCase {
                     id: "ep-7", name: "Ep 7", type: .episode,
                     userData: UserItemDataDto(playbackPositionTicks: nil, playedPercentage: 100, played: true)
                 ))
+            case "/Shows/series-1/Episodes":
+                // The show's watched episodes, re-read after playback (#437).
+                return try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDtoQueryResult(items: [], totalRecordCount: 0))
             default:
                 XCTFail("refreshItem() should re-fetch ep-7 (the selected episode), not series-1 — got \(request.url?.path ?? "?")")
                 return try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDtoQueryResult(items: [], totalRecordCount: 0))
@@ -1197,6 +1203,23 @@ final class AssetDetailViewModelTests: XCTestCase {
     /// the change — `userDataCommitPollSchedule`'s whole reason for
     /// existing — pinning that `refreshItem()` actually keeps polling
     /// rather than giving up after the first miss.
+    /// #528: a return from the background fetches once, even when nothing
+    /// changed, rather than running the commit poll's seven attempts.
+    func test_refreshItem_withASingleStepSchedule_fetchesOnce() async {
+        let viewModel = makeViewModel(itemID: "movie-1")
+        var fetches = 0
+        MockURLProtocol.requestHandler = { request in
+            if request.url?.path == "/Users/user-1/Items/movie-1" { fetches += 1 }
+            return try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDto(id: "movie-1", name: "Arrival", type: .movie))
+        }
+        await viewModel.load()
+        fetches = 0
+
+        await viewModel.refreshItem(pollSchedule: [0])
+
+        XCTAssertEqual(fetches, 1)
+    }
+
     func test_refreshItem_serverConfirmsOnALaterAttempt_stillPicksUpTheChange() async {
         let staleTicks: Int64 = 10_000_000_000 // 1000s / ~16.7min
         let updatedTicks: Int64 = 90_000_000_000 // 9000s / 150min
@@ -1679,7 +1702,9 @@ final class AssetDetailViewModelTests: XCTestCase {
             case "/Users/user-1/Items/series-1":
                 return try MockURLProtocol.encodedJSONResponse(for: request, value: seriesDto)
             case "/Shows/series-1/Episodes":
-                capturedEpisodesRequestURL = request.url
+                // The season-scoped lookup, not the show-wide one All Watched
+                // (#437) makes.
+                if request.url?.query?.contains("seasonId") == true { capturedEpisodesRequestURL = request.url }
                 return try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDtoQueryResult(items: [season2FirstEpisode], totalRecordCount: 1))
             case "/Shows/NextUp":
                 nextUpWasConsulted = true
@@ -1905,6 +1930,131 @@ final class AssetDetailViewModelTests: XCTestCase {
 
         XCTAssertEqual(viewModel.preferredMediaSourceID(forPlayableItem: "ep-5"), "src-1080p")
         XCTAssertNil(viewModel.preferredMediaSourceID(forPlayableItem: "series-1"))
+    }
+
+    // MARK: playbackDecision(for:isResume:) (#289)
+
+    /// Two sources labelled by filename ("Original", "Director's Cut"), so the
+    /// expected versions don't depend on stream metadata.
+    private func twoNamedSources() -> [MediaSourceInfo] {
+        [
+            MediaSourceInfo(id: "movie-1-original", name: "Arrival", container: "mkv"),
+            MediaSourceInfo(id: "movie-1-cut", name: "Arrival - Director's Cut", container: "mkv")
+        ]
+    }
+
+    private var twoNamedVersions: [MediaVersion] {
+        [MediaVersion(id: "movie-1-original", label: "Original"), MediaVersion(id: "movie-1-cut", label: "Director's Cut")]
+    }
+
+    /// A row's item comes from a listing without `MediaSources`, so its
+    /// versions are unknown until the item is fetched: the decision fetches
+    /// it rather than playing the server's default without asking.
+    func test_playbackDecision_listItemWithoutSources_fetchesFullItem() async {
+        var full = BaseItemDto(id: "movie-1", name: "Arrival", type: .movie)
+        full.mediaSources = twoNamedSources()
+        MockURLProtocol.requestHandler = { request in
+            guard request.url?.path == "/Users/user-1/Items/movie-1" else {
+                XCTFail("unexpected request to \(request.url?.path ?? "?")")
+                return MockURLProtocol.jsonResponse(for: request, status: 500, body: Data())
+            }
+            return try MockURLProtocol.encodedJSONResponse(for: request, value: full)
+        }
+        let listed = MediaItem(dto: BaseItemDto(id: "movie-1", name: "Arrival", type: .movie), images: ImageURLBuilder(baseURL: baseURL, accessToken: "tok"))
+        let viewModel = makeViewModel(itemID: "collection-1")
+
+        let decision = await viewModel.playbackDecision(for: listed, isResume: false)
+
+        XCTAssertEqual(decision, .ask(versions: twoNamedVersions, lastPlayedID: nil))
+        let query = MockURLProtocol.lastRequest?.url?.query ?? ""
+        XCTAssertTrue(query.contains("MediaSources"), "the fetch must ask for the item's sources")
+    }
+
+    /// The fetch failing doesn't block playback: the server picks, as it did
+    /// before versions were asked about.
+    func test_playbackDecision_fetchFails_playsServerDefault() async {
+        MockURLProtocol.requestHandler = { request in
+            MockURLProtocol.jsonResponse(for: request, status: 500, body: Data())
+        }
+        let listed = MediaItem(dto: BaseItemDto(id: "movie-1", name: "Arrival", type: .movie), images: ImageURLBuilder(baseURL: baseURL, accessToken: "tok"))
+        let viewModel = makeViewModel(itemID: "collection-1")
+
+        let decision = await viewModel.playbackDecision(for: listed, isResume: false)
+
+        XCTAssertEqual(decision, .play(mediaSourceID: nil))
+    }
+
+    /// A resume continues the remembered version without asking, decided
+    /// from the sources the item already carries (no request).
+    func test_playbackDecision_resume_usesStoredPreference() async {
+        MockURLProtocol.requestHandler = { request in
+            XCTFail("unexpected request to \(request.url?.path ?? "?")")
+            return MockURLProtocol.jsonResponse(for: request, status: 500, body: Data())
+        }
+        var dto = BaseItemDto(id: "movie-1", name: "Arrival", type: .movie)
+        dto.mediaSources = twoNamedSources()
+        let item = MediaItem(dto: dto, images: ImageURLBuilder(baseURL: baseURL, accessToken: "tok"))
+        let viewModel = makeViewModel(itemID: "movie-1", preloadedItem: item)
+        viewModel.setPreferredMediaSourceID("movie-1-cut", forPlayableItem: "movie-1")
+
+        let decision = await viewModel.playbackDecision(for: item, isResume: true)
+
+        XCTAssertEqual(decision, .play(mediaSourceID: "movie-1-cut"))
+    }
+
+    /// Restart on a part-watched title decides as Resume does: the title's
+    /// resume point, not the button, is what counts (Benjamin, 2026-11-13),
+    /// so the remembered version plays without asking.
+    func test_playbackDecision_restartWithResumePoint_playsTheRememberedPick() async {
+        MockURLProtocol.requestHandler = { request in
+            XCTFail("unexpected request to \(request.url?.path ?? "?")")
+            return MockURLProtocol.jsonResponse(for: request, status: 500, body: Data())
+        }
+        var dto = BaseItemDto(
+            id: "movie-1", name: "Arrival", type: .movie,
+            userData: UserItemDataDto(playbackPositionTicks: 600 * 10_000_000, playedPercentage: 20, played: false)
+        )
+        dto.mediaSources = twoNamedSources()
+        let item = MediaItem(dto: dto, images: ImageURLBuilder(baseURL: baseURL, accessToken: "tok"))
+        let viewModel = makeViewModel(itemID: "movie-1", preloadedItem: item)
+        viewModel.setPreferredMediaSourceID("movie-1-cut", forPlayableItem: "movie-1")
+
+        XCTAssertTrue(item.canResume)
+        let decision = await viewModel.playbackDecision(for: item, isResume: item.canResume)
+
+        XCTAssertEqual(decision, .play(mediaSourceID: "movie-1-cut"))
+    }
+
+    /// Auto-advance with nothing the player could hand over (its own fetch
+    /// hadn't landed): the page decides afresh, continuing the label just
+    /// played.
+    func test_continuationDecision_fetchesSources_andMatchesThePreviousLabel() async {
+        var full = BaseItemDto(id: "ep-2", name: "Two", type: .episode)
+        full.mediaSources = [
+            MediaSourceInfo(id: "ep-2-4k", container: "mkv", mediaStreams: [MediaStream(index: 0, type: "Video", width: 3840, height: 2160, videoRangeType: "HDR10")]),
+            MediaSourceInfo(id: "ep-2-1080p", container: "mkv", mediaStreams: [MediaStream(index: 0, type: "Video", width: 1920, height: 1080)])
+        ]
+        MockURLProtocol.requestHandler = { request in
+            try MockURLProtocol.encodedJSONResponse(for: request, value: full)
+        }
+        let viewModel = makeViewModel(itemID: "series-1")
+
+        let decision = await viewModel.continuationDecision(forItemID: "ep-2", previousVersionLabel: "1080p")
+
+        XCTAssertEqual(decision, .play(mediaSourceID: "ep-2-1080p"))
+    }
+
+    /// The continuation's fetch failing plays the server's default rather
+    /// than stalling the advance.
+    func test_continuationDecision_fetchFails_playsServerDefault() async {
+        MockURLProtocol.requestHandler = { request in
+            MockURLProtocol.jsonResponse(for: request, status: 500, body: Data())
+        }
+        let viewModel = makeViewModel(itemID: "series-1")
+
+        let decision = await viewModel.continuationDecision(forItemID: "ep-2", previousVersionLabel: "1080p")
+
+        XCTAssertEqual(decision, .play(mediaSourceID: nil))
     }
 
     // MARK: delete()
@@ -2193,6 +2343,8 @@ final class AssetDetailViewModelTests: XCTestCase {
                 var series = BaseItemDto(id: "series-1", name: "Severance", type: .series)
                 series.recursiveItemCount = 5
                 return try MockURLProtocol.encodedJSONResponse(for: request, value: series)
+            case ("/Users/user-1/Items/ep-1", _):
+                return try MockURLProtocol.encodedJSONResponse(for: request, value: seasonOne[0])
             case ("/Shows/series-1/Seasons", _):
                 return try MockURLProtocol.encodedJSONResponse(
                     for: request, value: BaseItemDtoQueryResult(items: seasons, totalRecordCount: seasons.count))
@@ -2206,9 +2358,11 @@ final class AssetDetailViewModelTests: XCTestCase {
         }
     }
 
-    private func loadedFolderlessShow(deletes: DeletedPathRecorder, failingEpisodeID: String? = nil) async -> AssetDetailViewModel {
+    private func loadedFolderlessShow(
+        deletes: DeletedPathRecorder, failingEpisodeID: String? = nil, itemID: String = "series-1"
+    ) async -> AssetDetailViewModel {
         stubFolderlessShow(deletes: deletes, failingEpisodeID: failingEpisodeID)
-        let viewModel = makeViewModel(itemID: "series-1")
+        let viewModel = makeViewModel(itemID: itemID)
         await viewModel.load()
         await viewModel.loadSeasonDeletability(seasonID: "season-1")
         return viewModel
@@ -2265,9 +2419,11 @@ final class AssetDetailViewModelTests: XCTestCase {
         do {
             try await viewModel.delete(try XCTUnwrap(viewModel.seasons.first))
             XCTFail("expected a partial failure")
-        } catch let error as AssetDetailViewModel.PartialSeasonDeletionError {
+        } catch let error as AssetDetailViewModel.PartialDeletionError {
             XCTAssertEqual(error.deletedCount, 1)
             XCTAssertEqual(error.totalCount, 3)
+            XCTAssertEqual(error.removedIDs, ["ep-1"])
+            XCTAssertEqual(error.outcome, .stayAndRefresh)
         }
         XCTAssertEqual(deletes.paths, ["/Items/ep-1", "/Items/ep-2"], "nothing after the failure is attempted")
         XCTAssertEqual(viewModel.seasons.map(\.id), ["season-1", "season-2"])
@@ -2275,6 +2431,313 @@ final class AssetDetailViewModelTests: XCTestCase {
             viewModel.folderlessSeasonEpisodes["season-1"]?.map(\.id), ["ep-2", "ep-3"],
             "a retry must not ask for the deleted episode again"
         )
+    }
+
+    /// #491: a pushed episode page whose episode went before the failure
+    /// pops once the message is read, rather than turning into the show's.
+    func test_delete_folderlessSeason_partialFailure_fromAPushedEpisodeItTook_popsOneLevel() async throws {
+        let viewModel = await loadedFolderlessShow(
+            deletes: DeletedPathRecorder(), failingEpisodeID: "ep-2", itemID: "ep-1"
+        )
+        XCTAssertEqual(viewModel.item?.id, "ep-1", "precondition")
+        let season = try XCTUnwrap(viewModel.seasons.first { $0.id == "season-1" })
+        do {
+            try await viewModel.delete(season)
+            XCTFail("expected a partial failure")
+        } catch let error as AssetDetailViewModel.PartialDeletionError {
+            XCTAssertEqual(error.outcome, .popOneLevel)
+        }
+    }
+
+    // MARK: All Watched (#437)
+
+    /// A show of two seasons. s1e1 and s1e2 watched, s1e3 part-watched, s2e1
+    /// watched, s2e2 not, s2e3 watched but missing (`Virtual`, no file).
+    /// Deletions and watched writes stick, as on the server.
+    private final class WatchedShowStub: @unchecked Sendable {
+        let lock = NSLock()
+        var played: Set<String> = ["s1e1", "s1e2", "s2e1", "s2e3"]
+        var deleted: [String] = []
+        var notDeletable: Set<String> = []
+        var failing: String?
+        /// Jellyfin can take minutes to commit a watched write: off, the
+        /// write answers 204 and reads keep the old value.
+        var commitsWatched = true
+        /// The series lookup after a deletion answers 500 (a timeout or a
+        /// server error), not 404.
+        var seriesLookupFails = false
+        /// While set, episode lists are read as if only these had been
+        /// deleted: the answer to a request sent before a deletion, held
+        /// until after it (#491).
+        var deletedAsSent: [String]?
+        let virtual: Set<String> = ["s2e3"]
+        let all = ["s1e1", "s1e2", "s1e3", "s2e1", "s2e2", "s2e3"]
+
+        func locked<T>(_ body: () -> T) -> T { lock.lock(); defer { lock.unlock() }; return body() }
+
+        func episode(_ id: String) -> BaseItemDto {
+            var episode = BaseItemDto(id: id, name: id, type: .episode)
+            episode.seriesId = "series-1"
+            episode.seasonId = id.hasPrefix("s1") ? "season-1" : "season-2"
+            episode.locationType = virtual.contains(id) ? "Virtual" : "FileSystem"
+            episode.canDelete = !virtual.contains(id) && !notDeletable.contains(id)
+            episode.userData = UserItemDataDto(
+                playbackPositionTicks: id == "s1e3" ? 6_000_000_000 : 0,
+                playedPercentage: id == "s1e3" ? 25 : 0,
+                played: played.contains(id),
+                isFavorite: false
+            )
+            return episode
+        }
+
+        func handle(_ request: URLRequest) throws -> (HTTPURLResponse, Data) {
+            let path = request.url?.path ?? ""
+            if path.hasPrefix("/Users/user-1/PlayedItems/") {
+                let id = String(path.dropFirst("/Users/user-1/PlayedItems/".count))
+                locked {
+                    guard commitsWatched else { return }
+                    if request.httpMethod == "POST" { played.insert(id) } else { played.remove(id) }
+                }
+                return MockURLProtocol.jsonResponse(for: request, status: 204, body: Data())
+            }
+            if request.httpMethod == "DELETE", path.hasPrefix("/Items/") {
+                let id = String(path.dropFirst("/Items/".count))
+                if id == locked({ failing }) { return MockURLProtocol.jsonResponse(for: request, status: 500, body: Data()) }
+                locked { deleted.append(id) }
+                return MockURLProtocol.jsonResponse(for: request, status: 204, body: Data())
+            }
+            let remaining = locked {
+                let gone = path.hasSuffix("/Episodes") ? deletedAsSent ?? deleted : deleted
+                return all.filter { !gone.contains($0) }.map(episode)
+            }
+            switch (path, request.queryDictionary["seasonId"]) {
+            case ("/Users/user-1/Items/series-1", _):
+                if locked({ seriesLookupFails && !deleted.isEmpty }) {
+                    return MockURLProtocol.jsonResponse(for: request, status: 500, body: Data())
+                }
+                let withFiles = remaining.filter { $0.locationType != "Virtual" }
+                guard !withFiles.isEmpty else { return MockURLProtocol.jsonResponse(for: request, status: 404, body: Data()) }
+                var series = BaseItemDto(id: "series-1", name: "House of Games", type: .series)
+                series.recursiveItemCount = withFiles.count
+                series.canDelete = true
+                return try MockURLProtocol.encodedJSONResponse(for: request, value: series)
+            case let (itemPath, _) where itemPath.hasPrefix("/Users/user-1/Items/"):
+                let id = String(itemPath.dropFirst("/Users/user-1/Items/".count))
+                guard let match = remaining.first(where: { $0.id == id }) else {
+                    return MockURLProtocol.jsonResponse(for: request, status: 404, body: Data())
+                }
+                return try MockURLProtocol.encodedJSONResponse(for: request, value: match)
+            case ("/Shows/series-1/Seasons", _):
+                let seasons = [1, 2].map { BaseItemDto(id: "season-\($0)", name: "Season \($0)", type: .season) }
+                return try MockURLProtocol.encodedJSONResponse(
+                    for: request, value: BaseItemDtoQueryResult(items: seasons, totalRecordCount: 2))
+            case ("/Shows/series-1/Episodes", let seasonID):
+                let items = remaining.filter { seasonID == nil || $0.seasonId == seasonID }
+                return try MockURLProtocol.encodedJSONResponse(
+                    for: request, value: BaseItemDtoQueryResult(items: items, totalRecordCount: items.count))
+            default:
+                return try MockURLProtocol.encodedJSONResponse(
+                    for: request, value: BaseItemDtoQueryResult(items: [], totalRecordCount: 0))
+            }
+        }
+    }
+
+    private func loadedWatchedShow(_ stub: WatchedShowStub, itemID: String = "series-1") async -> AssetDetailViewModel {
+        MockURLProtocol.requestHandler = { try stub.handle($0) }
+        let viewModel = makeViewModel(itemID: itemID)
+        await viewModel.load()
+        return viewModel
+    }
+
+    func test_loadWatchedEpisodes_countsPlayedEpisodesWithFiles() async throws {
+        let viewModel = await loadedWatchedShow(WatchedShowStub())
+        let deletion = try XCTUnwrap(viewModel.watchedEpisodes)
+        XCTAssertEqual(deletion.watched.map(\.id), ["s1e1", "s1e2", "s2e1"], "not the part-watched or the missing one")
+        XCTAssertEqual(deletion.totalCount, 5)
+        XCTAssertEqual(deletion.show.id, "series-1")
+    }
+
+    func test_loadWatchedEpisodes_nilWhenAWatchedEpisodeIsNotDeletable() async {
+        let stub = WatchedShowStub()
+        stub.notDeletable = ["s1e2"]
+        let viewModel = await loadedWatchedShow(stub)
+        XCTAssertNil(viewModel.watchedEpisodes)
+    }
+
+    func test_loadWatchedEpisodes_nilWhenNothingIsWatched() async {
+        let stub = WatchedShowStub()
+        stub.played = []
+        let viewModel = await loadedWatchedShow(stub)
+        XCTAssertNil(viewModel.watchedEpisodes)
+    }
+
+    /// Review Focus 1: marked watched, then straight to Delete.
+    func test_toggleWatched_reloadsWatchedEpisodes() async throws {
+        let viewModel = await loadedWatchedShow(WatchedShowStub())
+        await viewModel.toggleWatched(itemID: "s2e2", currentlyWatched: false)
+        XCTAssertEqual(viewModel.watchedEpisodes?.watched.count, 4)
+    }
+
+    /// The server can take minutes to commit a watched write, so the count
+    /// follows the write itself, not only the server's reading of it (final
+    /// review, I1).
+    func test_toggleWatched_countsTheEpisodeBeforeTheServerCommitsIt() async throws {
+        let stub = WatchedShowStub()
+        let viewModel = await loadedWatchedShow(stub)
+        stub.locked { stub.commitsWatched = false }
+        await viewModel.toggleWatched(itemID: "s2e2", currentlyWatched: false)
+        XCTAssertEqual(viewModel.watchedEpisodes?.watched.map(\.id), ["s1e1", "s1e2", "s2e1", "s2e2"])
+    }
+
+    /// Marking a whole season watched counts every episode with a file in it.
+    func test_toggleWatched_season_countsItsEpisodesBeforeTheServerCommits() async throws {
+        let stub = WatchedShowStub()
+        let viewModel = await loadedWatchedShow(stub)
+        stub.locked { stub.commitsWatched = false }
+        await viewModel.toggleWatched(itemID: "season-2", currentlyWatched: false)
+        XCTAssertEqual(
+            viewModel.watchedEpisodes?.watched.map(\.id), ["s1e1", "s1e2", "s2e1", "s2e2"],
+            "Season 2's missing episode stays out"
+        )
+    }
+
+    /// A lookup that fails for another reason (a timeout, a 5xx) isn't the
+    /// show being gone: screens beneath keep it, and the page stays (final
+    /// review, I2).
+    func test_deleteWatched_seriesLookupFailing_doesNotAnnounceTheShowGone() async throws {
+        DeletedItemBroadcaster.shared.reset()
+        let stub = WatchedShowStub()
+        stub.seriesLookupFails = true
+        let viewModel = await loadedWatchedShow(stub)
+        let outcome = try await viewModel.delete(.watchedEpisodes(try XCTUnwrap(viewModel.watchedEpisodes)))
+        XCTAssertEqual(outcome, .stayAndRefresh)
+        XCTAssertEqual(DeletedItemBroadcaster.shared.lastDeletedItemID, "s2e1")
+    }
+
+    /// Review Focus 3 and 4: neither the missing nor the part-watched
+    /// episode is touched.
+    func test_deleteWatched_deletesOnlyTheSnapshot() async throws {
+        let stub = WatchedShowStub()
+        let viewModel = await loadedWatchedShow(stub)
+        let outcome = try await viewModel.delete(.watchedEpisodes(try XCTUnwrap(viewModel.watchedEpisodes)))
+        XCTAssertEqual(stub.locked { stub.deleted }, ["s1e1", "s1e2", "s2e1"])
+        XCTAssertEqual(outcome, .stayAndRefresh)
+        XCTAssertNil(viewModel.watchedEpisodes, "nothing watched is left")
+    }
+
+    func test_deleteWatched_dropsAnEmptiedSeason() async throws {
+        let stub = WatchedShowStub()
+        stub.played.insert("s1e3")
+        let viewModel = await loadedWatchedShow(stub)
+        _ = try await viewModel.delete(.watchedEpisodes(try XCTUnwrap(viewModel.watchedEpisodes)))
+        XCTAssertEqual(viewModel.seasons.map(\.id), ["season-2"], "Season 1 lost every episode, though the server still lists it")
+    }
+
+    func test_deleteWatched_stopsAtTheFirstFailure() async throws {
+        let stub = WatchedShowStub()
+        stub.failing = "s1e2"
+        let viewModel = await loadedWatchedShow(stub)
+        do {
+            try await viewModel.delete(.watchedEpisodes(try XCTUnwrap(viewModel.watchedEpisodes)))
+            XCTFail("expected a partial failure")
+        } catch let error as AssetDetailViewModel.PartialDeletionError {
+            XCTAssertEqual(error.deletedCount, 1)
+            XCTAssertEqual(error.totalCount, 3)
+            XCTAssertEqual(error.removedIDs, ["s1e1"], "what iOS removes downloads of")
+            XCTAssertEqual(error.outcome, .stayAndRefresh)
+        }
+        XCTAssertEqual(stub.locked { stub.deleted }, ["s1e1"], "nothing after the failure is attempted")
+        XCTAssertEqual(viewModel.watchedEpisodes?.watched.map(\.id), ["s1e2", "s2e1"])
+    }
+
+    /// #491: a season emptied before the failure leaves the page, as after a
+    /// full run.
+    func test_deleteWatched_partialFailure_dropsAnEmptiedSeason() async throws {
+        let stub = WatchedShowStub()
+        stub.played.insert("s1e3")
+        stub.failing = "s2e1"
+        let viewModel = await loadedWatchedShow(stub)
+        do {
+            try await viewModel.delete(.watchedEpisodes(try XCTUnwrap(viewModel.watchedEpisodes)))
+            XCTFail("expected a partial failure")
+        } catch let error as AssetDetailViewModel.PartialDeletionError {
+            XCTAssertEqual(error.removedIDs, ["s1e1", "s1e2", "s1e3"])
+            XCTAssertEqual(error.outcome, .stayAndRefresh)
+        }
+        XCTAssertEqual(viewModel.seasons.map(\.id), ["season-2"])
+    }
+
+    /// #491: an episode's own page, its episode deleted before the failure.
+    func test_deleteWatched_partialFailure_fromAPushedEpisodeItTook_popsOneLevel() async throws {
+        let stub = WatchedShowStub()
+        stub.failing = "s2e1"
+        let viewModel = await loadedWatchedShow(stub, itemID: "s1e1")
+        XCTAssertEqual(viewModel.item?.id, "s1e1", "precondition")
+        do {
+            try await viewModel.delete(.watchedEpisodes(try XCTUnwrap(viewModel.watchedEpisodes)))
+            XCTFail("expected a partial failure")
+        } catch let error as AssetDetailViewModel.PartialDeletionError {
+            XCTAssertEqual(error.outcome, .popOneLevel)
+        }
+    }
+
+    /// #491: a read sent before a deletion and answered after the repair's
+    /// mustn't put the deleted episodes back in the menu.
+    func test_loadWatchedEpisodes_aStaleAnswerDoesNotOverwriteANewerOne() async throws {
+        let stub = WatchedShowStub()
+        let viewModel = await loadedWatchedShow(stub)
+        let deletion = try XCTUnwrap(viewModel.watchedEpisodes)
+
+        let held = expectation(description: "the early read is held")
+        nonisolated(unsafe) var holding = true
+        MockURLProtocol.holdsRequest = { request in
+            guard holding, request.url?.path == "/Shows/series-1/Episodes" else { return false }
+            holding = false
+            held.fulfill()
+            return true
+        }
+        let early = Task { await viewModel.loadWatchedEpisodes() }
+        await fulfillment(of: [held], timeout: 5)
+
+        try await viewModel.delete(.watchedEpisodes(deletion))
+        XCTAssertNil(viewModel.watchedEpisodes, "precondition: the repair's read found nothing watched")
+
+        stub.locked { stub.deletedAsSent = [] }
+        MockURLProtocol.releaseHeldRequests()
+        await early.value
+        XCTAssertNil(viewModel.watchedEpisodes, "the early read's answer is dropped")
+    }
+
+    /// Review Focus 2: every episode watched empties the show, which Jellyfin
+    /// then drops.
+    func test_deleteWatched_everyEpisode_popsOffTheEmptiedShow() async throws {
+        let stub = WatchedShowStub()
+        stub.played = Set(stub.all)
+        let onShow = await loadedWatchedShow(stub)
+        XCTAssertEqual(onShow.watchedEpisodes?.remainingCount, 0)
+        let showOutcome = try await onShow.delete(.watchedEpisodes(try XCTUnwrap(onShow.watchedEpisodes)))
+        XCTAssertEqual(showOutcome, .popOneLevel, "the show's own page pops onto what listed it")
+
+        let again = WatchedShowStub()
+        again.played = Set(again.all)
+        let onEpisode = await loadedWatchedShow(again, itemID: "s2e2")
+        let episodeOutcome = try await onEpisode.delete(.watchedEpisodes(try XCTUnwrap(onEpisode.watchedEpisodes)))
+        XCTAssertEqual(episodeOutcome, .popToRoot, "the show beneath is gone too")
+    }
+
+    /// Review Focus 5: an episode's own page, its episode among those deleted.
+    func test_deleteWatched_fromAPushedEpisodeAmongThem_popsOneLevel() async throws {
+        let viewModel = await loadedWatchedShow(WatchedShowStub(), itemID: "s1e1")
+        XCTAssertEqual(viewModel.item?.id, "s1e1", "precondition")
+        let outcome = try await viewModel.delete(.watchedEpisodes(try XCTUnwrap(viewModel.watchedEpisodes)))
+        XCTAssertEqual(outcome, .popOneLevel)
+    }
+
+    func test_deleteWatched_announcesOnce() async throws {
+        DeletedItemBroadcaster.shared.reset()
+        let viewModel = await loadedWatchedShow(WatchedShowStub())
+        _ = try await viewModel.delete(.watchedEpisodes(try XCTUnwrap(viewModel.watchedEpisodes)))
+        XCTAssertEqual(DeletedItemBroadcaster.shared.lastDeletedItemID, "s2e1")
     }
 
     /// Failing on the very first episode is an ordinary failed delete, with
@@ -2287,7 +2750,7 @@ final class AssetDetailViewModelTests: XCTestCase {
             try await viewModel.delete(try XCTUnwrap(viewModel.seasons.first))
             XCTFail("expected a failure")
         } catch {
-            XCTAssertFalse(error is AssetDetailViewModel.PartialSeasonDeletionError, "was \(error)")
+            XCTAssertFalse(error is AssetDetailViewModel.PartialDeletionError, "was \(error)")
         }
         XCTAssertEqual(deletes.paths, ["/Items/ep-1"])
     }
@@ -2320,6 +2783,343 @@ final class AssetDetailViewModelTests: XCTestCase {
 
     private func mediaItem(_ dto: BaseItemDto) -> MediaItem {
         MediaItem(dto: dto, images: ImageURLBuilder(baseURL: baseURL, accessToken: "tok"))
+    }
+
+    // MARK: - Trailers (#34)
+
+    /// A show whose series has a YouTube link, season 1 a file and season 2
+    /// nothing; `trailers` answers `/LocalTrailers` for any item.
+    private func loadedTrailerShow(itemID: String = "series-1", trailers: [BaseItemDto] = []) async -> AssetDetailViewModel {
+        var series = BaseItemDto(id: "series-1", name: "The Last of Us", type: .series)
+        series.remoteTrailers = [MediaUrl(url: "https://www.youtube.com/watch?v=Kv6apbWxb5M", name: "Trailer")]
+        var season1 = BaseItemDto(id: "s1", name: "Season 1", type: .season, seriesName: "The Last of Us", indexNumber: 1)
+        season1.localTrailerCount = 1
+        let season2 = BaseItemDto(id: "s2", name: "Season 2", type: .season, seriesName: "The Last of Us", indexNumber: 2)
+        let episode = BaseItemDto(id: "ep-1", name: "Pilot", type: .episode, seriesId: "series-1", seasonId: "s2")
+        let viewModel = makeViewModel(itemID: itemID)
+        MockURLProtocol.requestHandler = { request in
+            let path = request.url?.path ?? ""
+            switch path {
+            case "/Users/user-1/Items/series-1":
+                return try MockURLProtocol.encodedJSONResponse(for: request, value: series)
+            case "/Users/user-1/Items/ep-1":
+                return try MockURLProtocol.encodedJSONResponse(for: request, value: episode)
+            case "/Shows/series-1/Seasons":
+                return try MockURLProtocol.encodedJSONResponse(
+                    for: request, value: BaseItemDtoQueryResult(items: [season1, season2], totalRecordCount: 2))
+            case _ where path.hasSuffix("/LocalTrailers"):
+                return try MockURLProtocol.encodedJSONResponse(for: request, value: trailers)
+            default:
+                return try MockURLProtocol.encodedJSONResponse(
+                    for: request, value: BaseItemDtoQueryResult(items: [], totalRecordCount: 0))
+            }
+        }
+        await viewModel.load()
+        return viewModel
+    }
+
+    /// iOS's rail and the Apple TV's menu list every level's own trailer,
+    /// broadest first: the show's, then the season's (Benjamin, 2026-12-04),
+    /// each a file or a link as that item has.
+    func test_trailerChoices_listsTheShowThenTheSeason() async {
+        let viewModel = await loadedTrailerShow()
+        let series = viewModel.seriesItem!
+        let season1 = viewModel.seasons.first { $0.id == "s1" }!
+        XCTAssertEqual(
+            viewModel.trailerChoices(selectedSeasonID: "s1"),
+            [.youTube(videoID: "Kv6apbWxb5M", owner: series), .serverFile(owner: season1)])
+        XCTAssertEqual(viewModel.trailerChoices(selectedSeasonID: "s2").map(\.owner.id), ["series-1"])
+    }
+
+    /// An episode page with no trailer of its own, in a season without one,
+    /// lists the show's.
+    func test_trailerChoices_onAnEpisodePageWithoutOwn() async {
+        let viewModel = await loadedTrailerShow(itemID: "ep-1")
+        XCTAssertEqual(viewModel.item?.kind, .episode)
+        XCTAssertEqual(viewModel.trailerChoices(selectedSeasonID: nil).map(\.owner.id), ["series-1"])
+    }
+
+    /// An episode's own trailer comes last, after its season's and the show's.
+    func test_trailerChoices_onAnEpisodeEndsWithItsOwn() async {
+        let viewModel = await loadedTrailerShow()
+        var own = BaseItemDto(id: "ep-3", name: "Third", type: .episode, seriesId: "series-1", seasonId: "s1")
+        own.localTrailerCount = 1
+        XCTAssertEqual(
+            viewModel.trailerChoices(selectedSeasonID: nil, on: mediaItem(own)).map(\.owner.id), ["series-1", "s1", "ep-3"]
+        )
+    }
+
+    func test_trailerChoices_movieUsesItself() async {
+        var movie = BaseItemDto(id: "movie-1", name: "A Grand Day Out", type: .movie)
+        movie.localTrailerCount = 1
+        let viewModel = makeViewModel(itemID: "movie-1")
+        MockURLProtocol.requestHandler = { request in
+            if request.url?.path == "/Users/user-1/Items/movie-1" {
+                return try MockURLProtocol.encodedJSONResponse(for: request, value: movie)
+            }
+            return try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDtoQueryResult(items: [], totalRecordCount: 0))
+        }
+        await viewModel.load()
+        XCTAssertEqual(viewModel.trailerChoices(selectedSeasonID: nil), [.serverFile(owner: viewModel.item!)])
+    }
+
+    func test_trailerFileRequest_carriesTheTitle() async throws {
+        let viewModel = await loadedTrailerShow(trailers: [BaseItemDto(id: "trailer-1", name: "Trailer", type: .unknown)])
+        let season3 = mediaItem(BaseItemDto(id: "s3", name: "Season 3", type: .season, seriesName: "The Last of Us", indexNumber: 3))
+        let request = try await viewModel.trailerFileRequest(for: season3)
+        XCTAssertEqual(request?.itemID, "trailer-1")
+        XCTAssertEqual(request?.startFromBeginning, true)
+        XCTAssertEqual(request?.trailerTitle, "Trailer - The Last of Us S3")
+    }
+
+    /// Review Focus 2: the count says one, the file has gone.
+    func test_trailerFileRequest_staleCountGivesNoRequest() async throws {
+        let viewModel = await loadedTrailerShow(trailers: [])
+        let request = try await viewModel.trailerFileRequest(for: viewModel.seasons[0])
+        XCTAssertNil(request)
+    }
+
+    /// Review Focus 1: closing the trailer's player hands back its own outcome.
+    func test_trailersOutcome_leavesTheTitlesProgressAlone() async {
+        let viewModel = makeViewModel(itemID: "movie-1")
+        MockURLProtocol.requestHandler = { request in
+            try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDto(
+                id: "movie-1", name: "A Grand Day Out", type: .movie, runTimeTicks: 100 * 10_000_000,
+                userData: UserItemDataDto(playbackPositionTicks: 10 * 10_000_000, playedPercentage: 10, played: false)
+            ))
+        }
+        await viewModel.load()
+        let before = viewModel.item?.dto.userData
+        viewModel.applyOptimisticPlaybackPosition(PlaybackSessionOutcome(itemID: "trailer-1", positionSeconds: 40, durationSeconds: 40))
+        XCTAssertEqual(viewModel.item?.dto.userData, before)
+    }
+
+    /// Final review (#34): Jellyfin marks a short trailer played after a few
+    /// seconds, and taken as "the episode just played" that moved a show's
+    /// page to Next Up. A trailer's outcome is not the page's.
+    func test_trailersOutcome_neverAdvancesAShowPage() async {
+        let viewModel = await loadedEpisodeViewModel()
+        viewModel.applyOptimisticPlaybackPosition(
+            PlaybackSessionOutcome(itemID: "trailer-1", positionSeconds: 20, durationSeconds: 90, isTrailer: true))
+        MockURLProtocol.requestHandler = { request in
+            switch request.url?.path {
+            case "/Users/user-1/Items/trailer-1":
+                return try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDto(
+                    id: "trailer-1", name: "Trailer", type: .unknown,
+                    userData: UserItemDataDto(playbackPositionTicks: 0, playedPercentage: 100, played: true)))
+            case "/Shows/NextUp":
+                return try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDtoQueryResult(
+                    items: [BaseItemDto(id: "ep-6", name: "Ep 6", type: .episode, seriesId: "series-1", seasonId: "season-2")],
+                    totalRecordCount: 1))
+            case "/Users/user-1/Items/ep-6":
+                return try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDto(
+                    id: "ep-6", name: "Ep 6", type: .episode, seriesId: "series-1", seasonId: "season-2"))
+            default:
+                return try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDtoQueryResult(items: [], totalRecordCount: 0))
+            }
+        }
+        await viewModel.refreshItem()
+        XCTAssertEqual(viewModel.item?.id, "ep-5", "the page stays on its episode")
+    }
+
+    func test_playbackRequest_trailerTitleIsPartOfItsIdentity() {
+        XCTAssertNotEqual(
+            PlaybackRequest(itemID: "t", startFromBeginning: true).id,
+            PlaybackRequest(itemID: "t", startFromBeginning: true, trailerTitle: "Trailer - X").id)
+    }
+
+    // MARK: - What a play link plays (#406)
+
+    /// Loads `item` with every other request answered empty, except those in
+    /// `answers`, keyed by path (and `ParentId` for `/Users/user-1/Items`).
+    private func loadedForLink(_ item: BaseItemDto, answers: [String: [BaseItemDto]] = [:]) async -> AssetDetailViewModel {
+        let viewModel = makeViewModel(itemID: item.id)
+        MockURLProtocol.requestHandler = { request in
+            let path = request.url?.path ?? ""
+            if path == "/Users/user-1/Items/\(item.id)" {
+                return try MockURLProtocol.encodedJSONResponse(for: request, value: item)
+            }
+            if path == "/Playlists/\(item.id)/Users/user-1" {
+                return try MockURLProtocol.encodedJSONResponse(for: request, value: PlaylistUserPermissions(userId: "user-1", canEdit: false))
+            }
+            let key = path == "/Users/user-1/Items" ? "\(path)?ParentId=\(request.queryDictionary["ParentId"] ?? "")" : path
+            let items = answers[key] ?? []
+            return try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDtoQueryResult(items: items, totalRecordCount: items.count))
+        }
+        await viewModel.load()
+        XCTAssertEqual(viewModel.loadState, .loaded)
+        return viewModel
+    }
+
+    func test_linkPlaybackTarget_videoPlaysItself() async {
+        let movie = await loadedForLink(BaseItemDto(id: "movie-1", name: "Arrival", type: .movie, mediaType: "Video"))
+        XCTAssertEqual(movie.linkPlaybackTarget?.id, "movie-1")
+        let episode = await loadedForLink(BaseItemDto(id: "ep-1", name: "Pilot", type: .episode, mediaType: "Video"))
+        XCTAssertEqual(episode.linkPlaybackTarget?.id, "ep-1")
+    }
+
+    func test_linkPlaybackTarget_nothingForAFolderOrAudio() async {
+        let folder = await loadedForLink(BaseItemDto(id: "folder-1", name: "Movies", type: .collectionFolder))
+        XCTAssertNil(folder.linkPlaybackTarget)
+        let album = await loadedForLink(BaseItemDto(id: "album-1", name: "Blue", type: .musicAlbum, mediaType: "Audio"))
+        XCTAssertNil(album.linkPlaybackTarget)
+    }
+
+    /// A show plays what its page's Play would: Next Up.
+    func test_linkPlaybackTarget_showPlaysItsPlayEpisode() async {
+        let next = BaseItemDto(id: "ep-4", name: "Four", type: .episode, mediaType: "Video")
+        let show = await loadedForLink(
+            BaseItemDto(id: "series-1", name: "The Wire", type: .series),
+            answers: ["/Shows/NextUp": [next]]
+        )
+        XCTAssertEqual(show.linkPlaybackTarget?.id, "ep-4")
+    }
+
+    /// A playlist plays its Play target (the first member not yet played);
+    /// its page queues the rest.
+    func test_linkPlaybackTarget_playlistPlaysItsPlayTarget() async {
+        let watched = BaseItemDto(id: "movie-1", name: "Toy Story", type: .movie, userData: UserItemDataDto(played: true))
+        let unwatched = BaseItemDto(id: "movie-2", name: "Cars", type: .movie, userData: UserItemDataDto(played: false))
+        let playlist = await loadedForLink(
+            BaseItemDto(id: "playlist-1", name: "Movie Night", type: .playlist, mediaType: "Video"),
+            answers: ["/Playlists/playlist-1/Items": [watched, unwatched]]
+        )
+        XCTAssertEqual(playlist.linkPlaybackTarget?.id, "movie-2")
+    }
+
+    /// A collection plays its first title alone (Benjamin, 2026-11-11).
+    func test_linkPlaybackTarget_collectionPlaysItsFirstTitle() async {
+        let first = BaseItemDto(id: "movie-1", name: "Part One", type: .movie, mediaType: "Video")
+        let second = BaseItemDto(id: "movie-2", name: "Part Two", type: .movie, mediaType: "Video")
+        let collection = await loadedForLink(
+            BaseItemDto(id: "collection-1", name: "The Trilogy", type: .boxSet),
+            answers: ["/Users/user-1/Items?ParentId=collection-1": [first, second]]
+        )
+        XCTAssertEqual(collection.linkPlaybackTarget?.id, "movie-1")
+        let empty = await loadedForLink(BaseItemDto(id: "collection-2", name: "Nothing Yet", type: .boxSet))
+        XCTAssertNil(empty.linkPlaybackTarget)
+    }
+
+    // MARK: - The session a play link starts (#406)
+
+    private func playlistForLink() async -> AssetDetailViewModel {
+        let first = BaseItemDto(id: "movie-1", name: "Toy Story", type: .movie, userData: UserItemDataDto(played: false), mediaType: "Video")
+        let second = BaseItemDto(id: "movie-2", name: "Cars", type: .movie, userData: UserItemDataDto(played: false), mediaType: "Video")
+        return await loadedForLink(
+            BaseItemDto(id: "playlist-1", name: "Movie Night", type: .playlist, mediaType: "Video"),
+            answers: ["/Playlists/playlist-1/Items": [first, second]]
+        )
+    }
+
+    /// No overrides: the request is exactly what Play would make, with the
+    /// version remembered for the title.
+    func test_linkPlaybackRequest_plainLink_isWhatPlayWouldStart() async {
+        MediaVersionPreferenceStore(defaults: defaults).setPreferredMediaSourceID("v-remembered", forItem: "movie-1", userID: "user-1")
+        let movie = await loadedForLink(BaseItemDto(id: "movie-1", name: "Arrival", type: .movie, mediaType: "Video"))
+        XCTAssertEqual(
+            movie.linkPlaybackRequest(overrides: .init()),
+            PlaybackRequest(itemID: "movie-1", mediaSourceID: "v-remembered")
+        )
+    }
+
+    /// The link's version beats the remembered one, and its overrides ride along.
+    func test_linkPlaybackRequest_carriesTheLinksVersionAndOverrides() async {
+        MediaVersionPreferenceStore(defaults: defaults).setPreferredMediaSourceID("v-remembered", forItem: "movie-1", userID: "user-1")
+        let movie = await loadedForLink(BaseItemDto(id: "movie-1", name: "Arrival", type: .movie, mediaType: "Video"))
+        let overrides = PlaybackLinkOverrides(start: .time(90), mediaSourceID: "v-linked", audioStreamIndex: 2, showsStats: true)
+        let request = movie.linkPlaybackRequest(overrides: overrides)
+        XCTAssertEqual(request?.mediaSourceID, "v-linked")
+        XCTAssertEqual(request?.linkOverrides, overrides)
+    }
+
+    /// `?playlist=` plays that member from the playlist's page, which queues
+    /// the rest after it.
+    func test_linkPlaybackRequest_playsTheNamedMember() async {
+        let playlist = await playlistForLink()
+        let request = playlist.linkPlaybackRequest(memberID: "movie-2", overrides: .init())
+        XCTAssertEqual(request?.itemID, "movie-2")
+        XCTAssertNil(request?.linkOverrides)
+        XCTAssertEqual(playlist.orderedPlaylistItems.map(\.id), ["movie-1", "movie-2"])
+    }
+
+    /// A title that isn't in the playlist plays alone, and the link says so.
+    func test_linkPlaybackRequest_aNonMemberPlaysAlone_withANotice() async {
+        let playlist = await playlistForLink()
+        let request = playlist.linkPlaybackRequest(memberID: "movie-9", overrides: .init(notices: ["Couldn't read the start time."]))
+        XCTAssertEqual(request?.itemID, "movie-9")
+        XCTAssertEqual(request?.linkOverrides?.notices, [
+            "Couldn't read the start time.", "That title isn't in this playlist, so it plays alone.",
+        ])
+    }
+
+    func test_linkPlaybackRequest_nothingToPlay_isNil() async {
+        let folder = await loadedForLink(BaseItemDto(id: "folder-1", name: "Movies", type: .collectionFolder))
+        XCTAssertNil(folder.linkPlaybackRequest(overrides: .init(start: .time(5))))
+    }
+
+    // MARK: - A play link's version question (#289)
+
+    private func twoVersionMovieForLink(userData: UserItemDataDto? = nil) async -> AssetDetailViewModel {
+        var dto = BaseItemDto(id: "movie-1", name: "Arrival", type: .movie, userData: userData, mediaType: "Video")
+        dto.mediaSources = twoNamedSources()
+        return await loadedForLink(dto)
+    }
+
+    /// The Top Shelf's Play follows the page's rule: a title with no resume
+    /// point asks, the remembered pick marked, and the request leaves the
+    /// version to that answer. `fromTopShelf` alone gives the session nothing
+    /// to apply.
+    func test_linkPlayback_fromTopShelf_freshStart_asks() async {
+        MediaVersionPreferenceStore(defaults: defaults).setPreferredMediaSourceID("movie-1-cut", forItem: "movie-1", userID: "user-1")
+        let movie = await twoVersionMovieForLink()
+        let overrides = PlaybackLinkOverrides(fromTopShelf: true)
+
+        let request = movie.linkPlaybackRequest(overrides: overrides)
+        let decision = await movie.linkVersionDecision(overrides: overrides)
+
+        XCTAssertEqual(request?.itemID, "movie-1")
+        XCTAssertNil(request?.mediaSourceID, "the question's answer fills it in")
+        XCTAssertNil(request?.linkOverrides)
+        XCTAssertEqual(decision, .ask(versions: twoNamedVersions, lastPlayedID: "movie-1-cut"))
+    }
+
+    /// From the Top Shelf, a title with a resume point plays its remembered
+    /// version, as Resume on its page does.
+    func test_linkPlayback_fromTopShelf_resume_playsTheRememberedPick() async {
+        MediaVersionPreferenceStore(defaults: defaults).setPreferredMediaSourceID("movie-1-cut", forItem: "movie-1", userID: "user-1")
+        let movie = await twoVersionMovieForLink(userData: UserItemDataDto(playbackPositionTicks: 600_000_000, played: false))
+
+        let decision = await movie.linkVersionDecision(overrides: PlaybackLinkOverrides(fromTopShelf: true))
+
+        XCTAssertEqual(decision, .play(mediaSourceID: "movie-1-cut"))
+    }
+
+    /// iOS has no Top Shelf and reads a shelf link as a plain one
+    /// (`ignoringTopShelf`, in `DeepLinkPlaybackCue`): the remembered
+    /// version plays, never the server's default, and nothing asks.
+    func test_linkPlayback_fromTopShelf_ignoredOnIOS_playsTheRememberedPick() async {
+        MediaVersionPreferenceStore(defaults: defaults).setPreferredMediaSourceID("movie-1-cut", forItem: "movie-1", userID: "user-1")
+        let movie = await twoVersionMovieForLink()
+        let overrides = PlaybackLinkOverrides(fromTopShelf: true).ignoringTopShelf
+
+        XCTAssertFalse(overrides.fromTopShelf)
+        XCTAssertEqual(movie.linkPlaybackRequest(overrides: overrides), PlaybackRequest(itemID: "movie-1", mediaSourceID: "movie-1-cut"))
+        let decision = await movie.linkVersionDecision(overrides: overrides)
+        XCTAssertNil(decision)
+    }
+
+    /// A plain play link never asks (D3): the remembered pick, else the
+    /// server's default. So does a Top Shelf link naming a `source`.
+    func test_linkPlayback_plainLink_neverAsks() async {
+        MediaVersionPreferenceStore(defaults: defaults).setPreferredMediaSourceID("movie-1-cut", forItem: "movie-1", userID: "user-1")
+        let movie = await twoVersionMovieForLink()
+
+        let plain = await movie.linkVersionDecision(overrides: .init())
+        let named = await movie.linkVersionDecision(overrides: PlaybackLinkOverrides(mediaSourceID: "movie-1-original", fromTopShelf: true))
+
+        XCTAssertNil(plain)
+        XCTAssertNil(named)
+        XCTAssertEqual(movie.linkPlaybackRequest(overrides: .init())?.mediaSourceID, "movie-1-cut")
     }
 }
 

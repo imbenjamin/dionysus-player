@@ -73,15 +73,19 @@ class UITestCase: XCTestCase {
     ///     only for journeys about the welcome itself.
     ///   - extraArguments: Appended verbatim, for a test that needs to force
     ///     one of the app's own `@AppStorage` keys.
+    ///   - environment: The app's environment variables, e.g. `TZ` for a
+    ///     time zone other than the Simulator's.
     @discardableResult
     func launch(
         scenario: String = "standard",
         signedIn: Bool = true,
         resetsState: Bool = true,
         skipsWelcome: Bool = true,
-        extraArguments: [String] = []
+        extraArguments: [String] = [],
+        environment: [String: String] = [:]
     ) -> XCUIApplication {
         let app = XCUIApplication()
+        app.launchEnvironment.merge(environment) { _, new in new }
         app.launchArguments = [
             "-UITestMode", "YES",
             "-UITestScenario", scenario,
@@ -181,12 +185,27 @@ extension XCUIElement {
         return self
     }
 
-    /// Waits until the element's frame holds still across two reads, then
-    /// returns. A tap resolves the element when it's issued, so one still
-    /// moving lands where it was: on iPadOS 27 a form sheet slides up to
-    /// clear the keyboard after typing, and a Create tap issued then fell
-    /// outside the sheet and dismissed it. Gives up quietly after `timeout`.
-    func awaitStableFrame(timeout: TimeInterval = 3) {
+    /// Readies an element for a tap straight after `typeText`: waits for the
+    /// software keyboard to be up, then for the element's frame to hold
+    /// still across two reads. A tap resolves the element when it's issued,
+    /// so one still moving lands where it was.
+    ///
+    /// On the iPad, from iPadOS 27, the keyboard leaves for a moment once
+    /// XCUITest has typed and then comes back, and a layout that sits above
+    /// it moves when it does. On 27.2 (TQ-20, sampled every 100 ms) the
+    /// fallback sign-in form held still at its keyboard-less position for
+    /// 0.8 s, with no keyboard in the tree, then jumped 128pt: a frame
+    /// check alone passed during the still spell, and the tap missed Sign
+    /// In. Other taps it cost: Connect landing on the address sheet's Use
+    /// HTTPS toggle, and Create falling outside the New Playlist sheet and
+    /// dismissing it. Waiting for the keyboard first is what makes the
+    /// still frame mean anything.
+    ///
+    /// Gives up quietly on each wait (a Simulator with a hardware keyboard
+    /// never shows the software one), leaving the caller's next wait to
+    /// report what went wrong.
+    func awaitStillAfterTyping(keyboard: XCUIElement, timeout: TimeInterval = 3) {
+        _ = keyboard.waitForExistence(timeout: 2)
         var previous = exists ? frame : .zero
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
@@ -216,10 +235,15 @@ extension XCUIElement {
     /// runs. So this checks the outcome instead of guessing a delay.
     ///
     /// Gives up quietly after `attempts`, leaving the caller's next wait to
-    /// report what never appeared.
-    func tapToLeave(attempts: Int = 3, settle: TimeInterval = 5) {
+    /// report what never appeared. `point`, when given, is tapped instead of
+    /// the element's own hit point (see `HomeScreen.openLibrary`).
+    func tapToLeave(
+        attempts: Int = 3,
+        settle: TimeInterval = 5,
+        at point: (() -> XCUICoordinate)? = nil
+    ) {
         for _ in 1...attempts {
-            tap()
+            if let point { point().tap() } else { tap() }
             let gone = XCTNSPredicateExpectation(
                 predicate: NSPredicate(format: "exists == false"),
                 object: self
@@ -260,24 +284,75 @@ extension XCUIApplication {
     ///
     /// iOS 26 identifies it `BackButton`. iOS 18 gives it no identifier at
     /// all, only a label, which is localized and so off-limits here (see
-    /// `A11yID`). There it's the bar's leading button with no identifier,
+    /// `A11yID`). There it's a bar's leading button with no identifier,
     /// found by position: every toolbar item this app adds carries an
-    /// identifier, and none sits at the leading edge. iPadOS 27 can draw it
-    /// outside any `NavigationBar` element (seen on a detail page under the
-    /// floating tab bar), so the identifier is also looked for app-wide.
+    /// identifier, and none sits at the leading edge. The edge is the bar's,
+    /// not the screen's: on an iPad, Profile's detail column has its own bar,
+    /// starting past the sidebar. iPadOS 27 can draw it outside any
+    /// `NavigationBar` element (seen on a detail page under the floating tab
+    /// bar), so the identifier is also looked for app-wide.
     var navigationBackButton: XCUIElement {
         let identified = navigationBars.buttons["BackButton"]
         if identified.exists { return identified }
         let floating = buttons.matching(identifier: "BackButton").firstMatch
         if floating.exists { return floating }
 
-        let unidentified = navigationBars.buttons.matching(NSPredicate(format: "identifier == ''"))
-        for index in 0..<unidentified.count {
-            let candidate = unidentified.element(boundBy: index)
-            if candidate.frame.minX < 20 {
-                return candidate
+        for bar in navigationBars.allElementsBoundByIndex {
+            let unidentified = bar.buttons.matching(NSPredicate(format: "identifier == ''"))
+            for index in 0..<unidentified.count {
+                let candidate = unidentified.element(boundBy: index)
+                if candidate.frame.minX - bar.frame.minX < 20 {
+                    return candidate
+                }
             }
         }
         return identified
+    }
+}
+
+// MARK: - Downloads
+
+/// Shared by `DownloadsJourneyTests` and the downloaded pages' audits.
+extension UITestCase {
+    /// Downloads `itemID` from its detail page, opened from Home, answering
+    /// the audio-track prompt when the item has more than one track.
+    func download(_ itemID: String) {
+        let home = HomeScreen(app: app)
+        home.awaitLoaded()
+        home.openItem(itemID)
+        let detail = AssetDetailScreen(app: app)
+        detail.awaitLoaded()
+        detail.downloadButton.tap()
+        let audioChoice = app.buttons["ENG EAC3"]
+        if audioChoice.waitForExistence(timeout: 3) { audioChoice.tap() }
+        detail.awaitDownloadCompletion()
+    }
+
+    /// Relaunches with the server unreachable, keeping the download, and
+    /// opens the Downloads tab.
+    func relaunchOffline() -> DownloadsScreen {
+        launch(scenario: "offline", resetsState: false)
+        TabBar(app: app).downloads.awaitExistence("the Downloads tab, offline").tap()
+        return DownloadsScreen(app: app)
+    }
+
+    /// Opens the show's page from the Shows library and downloads every
+    /// season in `seasonIDs` through the season download button, which asks
+    /// nothing for a show without versions (any scenario but
+    /// `multipleVersions`). The first season is the one the page opens on.
+    func downloadSeasons(_ seasonIDs: [String]) {
+        let home = HomeScreen(app: app)
+        home.awaitLoaded()
+        home.openItem(UITestFixtureIdentity.showsLibraryID)
+        let collection = CollectionScreen(app: app)
+        collection.awaitLoaded(UITestFixtureIdentity.seriesID)
+        collection.card(UITestFixtureIdentity.seriesID).tap()
+
+        let detail = AssetDetailScreen(app: app)
+        detail.awaitLoaded()
+        for (index, seasonID) in seasonIDs.enumerated() {
+            if index > 0 { detail.selectSeason(seasonID) }
+            detail.downloadSeasonAndWait()
+        }
     }
 }

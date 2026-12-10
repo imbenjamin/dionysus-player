@@ -6,7 +6,7 @@ import UIKit
 /// Recently Added Shows.
 struct HomeView: View {
     @Environment(AppState.self) private var appState
-    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
+    @VoiceOverEnabled private var voiceOverEnabled
     @State private var viewModel: HomeViewModel?
     /// Whether Home is the selected tab, from `MainTabView`'s `selectedTab`.
     /// Threaded through to `HeroRailView` so its auto-advance timer idles
@@ -98,6 +98,12 @@ struct HomeView: View {
         // partial pop that doesn't reach root doesn't fire it.
         .onChange(of: path.wrappedValue) { oldPath, newPath in
             guard !oldPath.isEmpty, newPath.isEmpty else { return }
+            Task { await viewModel?.softRefresh() }
+        }
+        // Soft refresh on the app's return from the background (#528), while
+        // Home's root is on show: a pushed page refreshes itself.
+        .onChange(of: ForegroundRefreshBroadcaster.shared.token) {
+            guard isActiveTab, path.wrappedValue.isEmpty else { return }
             Task { await viewModel?.softRefresh() }
         }
         // Measured on this view's own frame, not inside the scrolled content:
@@ -192,7 +198,11 @@ struct HomeView: View {
                 Task { await viewModel?.retryLoadIfNeeded() }
             }
         case .empty:
-            ErrorStateView(message: String(localized: "Nothing here yet."), retry: nil)
+            ErrorStateView(
+                message: String(localized: "Nothing here yet."),
+                retry: nil,
+                identifier: A11yID.Home.emptyState
+            )
         }
     }
 

@@ -40,6 +40,10 @@ struct ErrorStateView: View {
     /// in this same file rather than inventing a new shape.
     var secondaryActionTitle: String?
     var secondaryAction: (() -> Void)?
+    /// `State.error` for a failure; a caller showing an outcome that isn't
+    /// one (Home's empty library) passes its own, so a test can tell them
+    /// apart.
+    var identifier: String = A11yID.State.error
 
     var body: some View {
         VStack(spacing: 12) {
@@ -63,8 +67,11 @@ struct ErrorStateView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         // On the container, not the message `Text`: a test asserting "this
         // screen failed" wants the state to exist, and the message itself
-        // is localized copy that changes.
-        .accessibilityIdentifier(A11yID.State.error)
+        // is localized copy that changes. `.contain` keeps it on the
+        // container: without it the identifier landed on every child, Try
+        // Again's own `retryButton` included, so nothing could find it.
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(identifier)
     }
 }
 
@@ -100,6 +107,8 @@ struct OfflineStateView: View {
         }
         .padding()
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // A container, as `ErrorStateView`'s, so Try Again keeps its own id.
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier(A11yID.State.offline)
     }
 }

@@ -60,6 +60,28 @@ private enum ProfileSettingsPane: Identifiable, Hashable {
     }
 }
 
+/// The screens pushed inside Profile, by value so a `dionysus://profile`
+/// link (#406) can push one (`ProfileView.open(_:)`).
+private enum ProfileSubpage: Hashable {
+    case advancedPlayback
+    case nightMode
+    /// A push on the one list only; the split layout has a Downloads pane.
+    case downloads
+    case license
+    case privacyPolicy
+
+    @ViewBuilder
+    var destination: some View {
+        switch self {
+        case .advancedPlayback: AdvancedPlaybackSettingsView()
+        case .nightMode: NightModeSettingsView()
+        case .downloads: DownloadsSettingsView()
+        case .license: LicenseView()
+        case .privacyPolicy: PrivacyPolicyView()
+        }
+    }
+}
+
 /// Account/server settings: who's signed in and where, plus sign out and
 /// change server.
 ///
@@ -81,6 +103,9 @@ private enum ProfileSettingsPane: Identifiable, Hashable {
 /// per layout — a `NavigationSplitView` inside a `NavigationStack` is not
 /// supported.
 struct ProfileView: View {
+    /// A page a `dionysus://profile` or `quickconnect` link asked for (#406).
+    var linkedPage: LinkedProfilePage?
+
     @Environment(AppState.self) private var appState
     @AppStorage(themePreferenceStorageKey) private var themePreference: ThemePreference = .system
     /// Default `true`, matching `HeroHeaderView`'s default for this key. An
@@ -116,6 +141,18 @@ struct ProfileView: View {
     /// something" placeholder, like Settings.app. Declared `Optional` because
     /// that's what `List(selection:)` binds to.
     @State private var selectedPane: ProfileSettingsPane? = .appearance
+    /// What each layout's stack has pushed; bound so a link can push.
+    @State private var compactPath = NavigationPath()
+    @State private var detailPath = NavigationPath()
+    /// The one list's sections, for a link to scroll to.
+    @State private var compactScrollTarget: LinkedProfileScroll?
+    /// A sub-page a link asked for in a pane other than the one showing,
+    /// pushed once that pane's stack has mounted (`push(_:in:)`).
+    @State private var pendingDetailSubpage: ProfileSubpage?
+    /// A Quick Connect code a link asked to approve, for the Account rows.
+    @State private var linkedQuickConnect: QuickConnectLink?
+    /// The link last opened, so a change of layout doesn't open it again.
+    @State private var openedLinkID: UUID?
 
     /// See `SettingsLayout` for why this ANDs both size classes rather than
     /// testing width alone like the Home/Search/Downloads grids, and for the
@@ -195,16 +232,26 @@ struct ProfileView: View {
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { containerWidth = $0 }
+        // Once the width is known, which picks the layout the page opens in.
+        .task(id: linkedPage?.id) {
+            guard let link = linkedPage, link.id != openedLinkID else { return }
+            for _ in 0..<20 where containerWidth == 0 {
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+            openedLinkID = link.id
+            open(link.page)
+        }
         .task(id: appState.currentUser?.id) { await loadAvatarImageURL() }
         .sheet(isPresented: $showsSpatialAudioHelp) { SpatialAudioHelpView() }
         // Sign Out and Change Server close the sheet first and run from here,
         // once it's gone — see `AccountAction`.
         .sheet(isPresented: $showAccountDetails, onDismiss: {
+            linkedQuickConnect = nil
             guard let action = pendingAccountAction else { return }
             pendingAccountAction = nil
             action.perform(on: appState)
         }) {
-            AccountDetailsSheet { action in
+            AccountDetailsSheet(quickConnectLink: linkedQuickConnect) { action in
                 pendingAccountAction = action
                 showAccountDetails = false
             }
@@ -231,35 +278,49 @@ struct ProfileView: View {
     /// iPhone, and any non-iPad regular-width container (see
     /// `usesSplitLayout`). One list, every section inline.
     private var compactLayout: some View {
-        NavigationStack {
-            List {
-                Section { accountCard }
+        NavigationStack(path: $compactPath) {
+            ScrollViewReader { proxy in
+                List {
+                    Section { accountCard }
+                        .id(LinkedProfileScroll.Section.top)
 
-                Section("Appearance") { appearanceRows }
+                    Section("Appearance") { appearanceRows }
+                        .id(LinkedProfileScroll.Section.appearance)
 
-                Section {
-                    playbackRows
-                } header: {
-                    Text("Playback")
-                } footer: {
-                    playbackFooter
+                    Section {
+                        playbackRows
+                    } header: {
+                        Text("Playback")
+                    } footer: {
+                        playbackFooter
+                    }
+                    .id(LinkedProfileScroll.Section.playback)
+
+                    spatialAudioSection
+
+                    Section { downloadsRow }
+
+                    Section("About") { aboutRows }
+                        .id(LinkedProfileScroll.Section.about)
+
+                    // Page-wide footer, not tied to the section above it: the
+                    // build's branch/commit, plus a GitHub repo link.
+                    Section {
+                    } footer: {
+                        versionFooter
+                    }
                 }
-
-                spatialAudioSection
-
-                Section { downloadsRow }
-
-                Section("About") { aboutRows }
-
-                // Page-wide footer, not tied to the section above it: the
-                // build's branch/commit, plus a GitHub repo link.
-                Section {
-                } footer: {
-                    versionFooter
+                .navigationTitle("Profile & Settings")
+                .navigationDestination(for: AppRoute.self, destination: AppRouteDestinationView.init)
+                .navigationDestination(for: ProfileSubpage.self) { $0.destination }
+                .task(id: compactScrollTarget) {
+                    guard let target = compactScrollTarget else { return }
+                    // After the list has laid out, when the tab has only just
+                    // been chosen by the link.
+                    try? await Task.sleep(for: .milliseconds(300))
+                    withAnimation { proxy.scrollTo(target.section, anchor: .top) }
                 }
             }
-            .navigationTitle("Profile & Settings")
-            .navigationDestination(for: AppRoute.self, destination: AppRouteDestinationView.init)
         }
     }
 
@@ -277,10 +338,14 @@ struct ProfileView: View {
             // screen pushed from the previous pane can't be stranded on top of
             // the new one's root. Costs the pane's scroll position on return.
             let pane = selectedPane ?? .appearance
-            NavigationStack {
+            NavigationStack(path: $detailPath) {
                 detailContent(for: pane)
                     .navigationDestination(for: AppRoute.self, destination: AppRouteDestinationView.init)
+                    .navigationDestination(for: ProfileSubpage.self) { $0.destination }
             }
+            // A task per stack, since `.id(pane)` below rebuilds it: a link's
+            // sub-page is pushed here, once the stack has mounted.
+            .task { await pushPendingDetailSubpage() }
             .id(pane)
         }
         // `.balanced` is what actually keeps the sidebar beside the detail in
@@ -294,7 +359,7 @@ struct ProfileView: View {
     }
 
     private var sidebar: some View {
-        List(selection: $selectedPane) {
+        List(selection: Binding(get: { selectedPane }, set: { select($0) })) {
             // Tagged, so it selects the Account pane like any other sidebar
             // row — no `Button`, no sheet. No chevron, which would imply a
             // push; selection highlight is the affordance.
@@ -339,7 +404,7 @@ struct ProfileView: View {
         switch pane {
         case .account:
             // The same rows the iPhone shows in a sheet.
-            AccountDetailsContent()
+            AccountDetailsContent(quickConnectLink: linkedQuickConnect)
                 .navigationTitle("Account")
         case .appearance:
             List { Section { appearanceRows } }
@@ -373,6 +438,95 @@ struct ProfileView: View {
                 }
             }
             .navigationTitle("About")
+        }
+    }
+
+    // MARK: Links
+
+    /// A pane chosen in the sidebar starts at its own root.
+    private func select(_ pane: ProfileSettingsPane?) {
+        selectedPane = pane
+        detailPath = NavigationPath()
+        pendingDetailSubpage = nil
+    }
+
+    /// Shows `pane` with `subpage` pushed on it, for a link.
+    ///
+    /// Changing the pane rebuilds the detail stack (`.id(pane)`), and on
+    /// iOS 18 a path filled then doesn't hold: the pane opened at its root
+    /// (seen on an iPad on 18.6, where `profile/about/license` showed About
+    /// with License unpushed; iOS 27 pushed it), whether the sub-page was
+    /// appended in the same update or as the new stack's task began. So for
+    /// another pane the sub-page waits for `pushPendingDetailSubpage()`; for
+    /// the pane already showing, the stack is live and takes it at once.
+    private func push(_ subpage: ProfileSubpage, in pane: ProfileSettingsPane) {
+        let isShowing = (selectedPane ?? .appearance) == pane
+        select(pane)
+        if isShowing {
+            detailPath.append(subpage)
+        } else {
+            pendingDetailSubpage = subpage
+        }
+    }
+
+    /// Pushes the sub-page a link left pending for the pane just shown, and
+    /// sees that it stays: it's appended a beat after the stack mounts, and
+    /// again if the path is emptied under it, until it has held for two
+    /// checks running (or about two seconds have passed). Selecting another
+    /// pane cancels this with the stack it belongs to.
+    private func pushPendingDetailSubpage() async {
+        guard let subpage = pendingDetailSubpage else { return }
+        var held = 0
+        for _ in 0..<14 where held < 2 {
+            try? await Task.sleep(for: .milliseconds(150))
+            guard !Task.isCancelled, pendingDetailSubpage == subpage else { return }
+            if detailPath.isEmpty {
+                detailPath.append(subpage)
+                held = 0
+            } else {
+                held += 1
+            }
+        }
+        pendingDetailSubpage = nil
+    }
+
+    /// Opens a page a link asked for (#406): in the split layout its pane,
+    /// with a sub-page pushed in the detail column; in the one list its
+    /// section scrolled to, or its screen pushed, or the Account sheet.
+    private func open(_ page: DeepLink.ProfilePage) {
+        if usesSplitLayout {
+            switch page {
+            case .root: break
+            case .account: select(.account)
+            case .quickConnect(let code):
+                select(.account)
+                linkedQuickConnect = QuickConnectLink(code: code)
+            case .appearance: select(.appearance)
+            case .playback: select(.playback)
+            case .downloads: select(.downloads)
+            case .about: select(.about)
+            case .advancedPlayback: push(.advancedPlayback, in: .playback)
+            case .nightMode: push(.nightMode, in: .playback)
+            case .license: push(.license, in: .about)
+            case .privacyPolicy: push(.privacyPolicy, in: .about)
+            }
+            return
+        }
+        compactPath = NavigationPath()
+        switch page {
+        case .root: compactScrollTarget = LinkedProfileScroll(section: .top)
+        case .account: showAccountDetails = true
+        case .quickConnect(let code):
+            linkedQuickConnect = QuickConnectLink(code: code)
+            showAccountDetails = true
+        case .appearance: compactScrollTarget = LinkedProfileScroll(section: .appearance)
+        case .playback: compactScrollTarget = LinkedProfileScroll(section: .playback)
+        case .about: compactScrollTarget = LinkedProfileScroll(section: .about)
+        case .downloads: compactPath.append(ProfileSubpage.downloads)
+        case .advancedPlayback: compactPath.append(ProfileSubpage.advancedPlayback)
+        case .nightMode: compactPath.append(ProfileSubpage.nightMode)
+        case .license: compactPath.append(ProfileSubpage.license)
+        case .privacyPolicy: compactPath.append(ProfileSubpage.privacyPolicy)
         }
     }
 
@@ -500,14 +654,18 @@ struct ProfileView: View {
             }
             .accessibilityIdentifier(A11yID.Profile.audioOffsetReset)
         }
+        NavigationLink(value: ProfileSubpage.nightMode) {
+            LabeledContent("Night Mode") {
+                NightModeController.shared.settings.isOn ? Text("On") : Text("Off")
+            }
+        }
+        .accessibilityIdentifier(A11yID.Profile.nightLink)
         // Streaming mode/bitrate and the Playback Stats toggle live on their
         // own pushed screen — see `AdvancedPlaybackSettingsView`. "Advanced"
         // is also `DownloadsQualityLadderView`'s link text, so the identifier
         // is what tells the two apart.
-        NavigationLink("Advanced") {
-            AdvancedPlaybackSettingsView()
-        }
-        .accessibilityIdentifier(A11yID.Profile.advancedPlaybackLink)
+        NavigationLink("Advanced", value: ProfileSubpage.advancedPlayback)
+            .accessibilityIdentifier(A11yID.Profile.advancedPlaybackLink)
     }
 
     /// TrueHD Atmos and DTS:X as Spatial Audio (Benjamin, 2026-10-19): a
@@ -583,14 +741,12 @@ struct ProfileView: View {
     }
 
     private var playbackFooter: some View {
-        Text("Next Episode Countdown sets how long before the end of an episode to count down the next one, if end credits aren't detected. Chapters in Scrubber overlays chapter markers on the scrubber with magnetic snapping while dragging. Subtitle Style can follow your choices in Settings › Accessibility › Subtitles & Captioning. Audio Offset delays or advances audio to correct lip sync for your TV or receiver. Titles can override it from the player's Audio panel.")
+        Text("Next Episode Countdown sets how long before the end of an episode to count down the next one, if end credits aren't detected. Chapters in Scrubber overlays chapter markers on the scrubber with magnetic snapping while dragging. Subtitle Style can follow your choices in Settings › Accessibility › Subtitles & Captioning. Audio Offset delays or advances audio to correct lip sync for your TV or receiver. Titles can override it from the player's Audio panel. Night Mode quiets and dims playback, by hand or on a schedule.")
             .readableSettingsFooter()
     }
 
     private var downloadsRow: some View {
-        NavigationLink {
-            DownloadsSettingsView()
-        } label: {
+        NavigationLink(value: ProfileSubpage.downloads) {
             LabeledContent("Downloads", value: downloadsStorageUsedText)
                 // `LabeledContent` folds title and value into one combined
                 // label rather than a label/value pair, so
@@ -606,14 +762,10 @@ struct ProfileView: View {
 
     @ViewBuilder
     private var aboutRows: some View {
-        NavigationLink("License") {
-            LicenseView()
-        }
-        .accessibilityIdentifier(A11yID.Profile.licenseLink)
-        NavigationLink("Privacy Policy") {
-            PrivacyPolicyView()
-        }
-        .accessibilityIdentifier(A11yID.Profile.privacyPolicyLink)
+        NavigationLink("License", value: ProfileSubpage.license)
+            .accessibilityIdentifier(A11yID.Profile.licenseLink)
+        NavigationLink("Privacy Policy", value: ProfileSubpage.privacyPolicy)
+            .accessibilityIdentifier(A11yID.Profile.privacyPolicyLink)
     }
 
     private var versionFooter: some View {
@@ -645,4 +797,12 @@ struct ProfileView: View {
 #Preview {
     ProfileView()
         .environment(AppState())
+}
+
+/// A section of Profile's one list a link scrolls to; a new id scrolls
+/// again even to the same section.
+private struct LinkedProfileScroll: Equatable {
+    enum Section: Hashable { case top, appearance, playback, about }
+    let id = UUID()
+    let section: Section
 }

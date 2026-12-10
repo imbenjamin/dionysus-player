@@ -1,9 +1,8 @@
 import XCTest
 
-/// Profile coverage: the two destructive account actions reachable through
-/// the account card (`ProfileScreen`'s doc comment explains why this
-/// stays scoped to just those — the rest of Profile forks by device in a
-/// way this suite doesn't yet absorb).
+/// Profile coverage: the Playback settings, Quick Connect approval, the
+/// account actions, and the Downloads and About pages. `ProfileScreen`
+/// absorbs the iPad's split layout, where each section is a pane.
 final class ProfileJourneyTests: UITestCase {
     /// The stepper steps 10 ms; Reset shows only off 0 ms.
     func testAudioOffsetStepperAndReset() {
@@ -100,6 +99,149 @@ final class ProfileJourneyTests: UITestCase {
         XCTAssertTrue(learnMore.isHittable, "Done returns to the settings")
     }
 
+    // MARK: Night Mode
+
+    /// Profile → Playback → Night Mode, from its row.
+    private func openNightMode(extraArguments: [String] = [], environment: [String: String] = [:]) {
+        launch(extraArguments: extraArguments, environment: environment)
+        HomeScreen(app: app).awaitLoaded()
+        TabBar(app: app).profile.tap()
+        ProfileScreen(app: app).openPlaybackSettings()
+        let row = app.buttons[A11yID.Profile.nightLink]
+        for _ in 0..<8 where !row.isHittable { ProfileScreen(app: app).scrollSettings() }
+        row.awaitExistence("the Night Mode row")
+        row.tap()
+        app.switches[A11yID.Profile.nightToggle].awaitExistence("the Night Mode page")
+    }
+
+    /// `value` can't be read through an `NSPredicate` reliably, so it's
+    /// polled.
+    private func poll(timeout: TimeInterval = 5, _ condition: () -> Bool) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        repeat {
+            if condition() { return true }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+        } while Date() < deadline
+        return false
+    }
+
+    /// The page's switch and levels are the player's: on here, a level
+    /// stepped, and Profile's row reads On on the way back.
+    func testNightModePageSetsTheSwitchAndLevels() {
+        launch()
+        HomeScreen(app: app).awaitLoaded()
+        TabBar(app: app).profile.tap()
+        ProfileScreen(app: app).openPlaybackSettings()
+        let row = app.buttons[A11yID.Profile.nightLink]
+        for _ in 0..<8 where !row.isHittable { ProfileScreen(app: app).scrollSettings() }
+        row.awaitExistence("the Night Mode row")
+        // The row's reading is localized, so it's compared before and after
+        // rather than to "On".
+        let before = "\(row.label)|\(row.value as? String ?? "")"
+        row.tap()
+        app.switches[A11yID.Profile.nightToggle].awaitExistence("the Night Mode page")
+        let toggle = app.switches[A11yID.Profile.nightToggle]
+        XCTAssertEqual(toggle.value as? String, "0", "Off by default")
+        let brightness = app.staticTexts[A11yID.Profile.nightBrightness]
+        XCTAssertEqual(brightness.value as? String, "100%")
+        XCTAssertFalse(app.buttons[A11yID.Profile.nightControl("brightness", "increase")].isEnabled, "+ does nothing at 100%")
+
+        toggle.switches.firstMatch.tap()
+        XCTAssertTrue(poll { (toggle.value as? String) == "1" })
+        app.buttons[A11yID.Profile.nightControl("brightness", "decrease")].tap()
+        XCTAssertTrue(poll { (brightness.value as? String) == "95%" })
+        app.buttons[A11yID.Profile.nightControl("volume", "min")].tap()
+        XCTAssertTrue(poll { (app.staticTexts[A11yID.Profile.nightVolume].value as? String) == "0%" })
+
+        // Not the bar's first button: on the iPhone Duo the bars are one
+        // vertical side bar, and that found nothing (nightly, 2026-11-18).
+        app.navigationBackButton.tap()
+        row.awaitExistence("the Night Mode row, back on Profile")
+        XCTAssertTrue(poll { "\(row.label)|\(row.value as? String ?? "")" != before }, "Row still reads \(before)")
+    }
+
+    /// The schedule's times show while it's on; Turn On set to 21:30 with
+    /// its picker's wheels reaches the player's summary. A 24-hour locale,
+    /// so the wheels and the summary read as the spec writes them.
+    func testNightModeScheduleTurnOnReachesThePlayer() {
+        openNightMode(extraArguments: ["-AppleLocale", "en_GB"])
+        let turnOn = app.datePickers[A11yID.Profile.nightTurnOn]
+        XCTAssertFalse(turnOn.exists, "No times while the schedule is off")
+        app.switches[A11yID.Profile.nightSchedule].switches.firstMatch.tap()
+        turnOn.awaitExistence("Turn On's picker")
+        XCTAssertTrue(app.datePickers[A11yID.Profile.nightTurnOff].exists, "Turn Off's picker")
+
+        turnOn.tap()
+        let wheels = app.pickerWheels
+        wheels.element(boundBy: 0).awaitExistence("the time wheels")
+        wheels.element(boundBy: 0).adjust(toPickerWheelValue: "21")
+        wheels.element(boundBy: 1).adjust(toPickerWheelValue: "30")
+        // Closes the wheels' popover.
+        app.navigationBars.firstMatch.tap()
+        wheels.element(boundBy: 0).awaitDisappearance("the time wheels, closed")
+
+        TabBar(app: app).home.tap()
+        let home = HomeScreen(app: app)
+        home.awaitLoaded()
+        home.openItem(UITestFixtureIdentity.primaryMovieID)
+        AssetDetailScreen(app: app).play()
+        let player = PlayerScreen(app: app)
+        player.awaitControls()
+        player.nightButton.tap()
+        player.nightScheduleSummary.awaitExistence("the schedule's summary")
+        XCTAssertEqual(player.nightScheduleSummary.label, "Schedule: 21:30–07:00")
+    }
+
+    /// The same outside GMT: the picker shows and stores wall-clock times
+    /// in the device's own zone (New York, five hours behind GMT in
+    /// winter), so 22:00 reads 22:00 and 21:30 reaches the player as
+    /// 21:30, never shifted by the zone.
+    func testNightModeScheduleTurnOnReachesThePlayerOutsideGMT() {
+        openNightMode(
+            extraArguments: ["-AppleLocale", "en_GB", "-UITestShowTimeZone", "YES"],
+            environment: ["TZ": "America/New_York"]
+        )
+        let zone = app.staticTexts[A11yID.UITest.timeZone]
+        zone.awaitExistence("the time zone probe")
+        XCTAssertEqual(zone.label, "America/New_York", "The app runs in New York's zone")
+        app.switches[A11yID.Profile.nightSchedule].switches.firstMatch.tap()
+        let turnOn = app.datePickers[A11yID.Profile.nightTurnOn]
+        turnOn.awaitExistence("Turn On's picker")
+        XCTAssertTrue(turnOn.debugDescription.contains("22:00"), "Turn On shows 22:00, read \(turnOn.debugDescription)")
+
+        turnOn.tap()
+        let wheels = app.pickerWheels
+        wheels.element(boundBy: 0).awaitExistence("the time wheels")
+        wheels.element(boundBy: 0).adjust(toPickerWheelValue: "21")
+        wheels.element(boundBy: 1).adjust(toPickerWheelValue: "30")
+        app.navigationBars.firstMatch.tap()
+        wheels.element(boundBy: 0).awaitDisappearance("the time wheels, closed")
+
+        TabBar(app: app).home.tap()
+        let home = HomeScreen(app: app)
+        home.awaitLoaded()
+        home.openItem(UITestFixtureIdentity.primaryMovieID)
+        AssetDetailScreen(app: app).play()
+        let player = PlayerScreen(app: app)
+        player.awaitControls()
+        player.nightButton.tap()
+        player.nightScheduleSummary.awaitExistence("the schedule's summary")
+        XCTAssertEqual(player.nightScheduleSummary.label, "Schedule: 21:30–07:00")
+    }
+
+    /// Both times the same: the page says the schedule never acts. Set
+    /// through `UserDefaults`' argument domain, as strings.
+    func testNightModeEqualTimesShowTheNote() {
+        openNightMode(extraArguments: [
+            "-nightMode.schedule.enabled", "YES",
+            "-nightMode.schedule.turnOn", "420",
+        ])
+        let note = app.staticTexts[A11yID.Profile.nightSameTimesNote]
+        for _ in 0..<4 where !note.exists { ProfileScreen(app: app).scrollSettings() }
+        note.awaitExistence("the equal-times note")
+        XCTAssertEqual(note.label, "The schedule never turns Night Mode on or off while both times are the same.")
+    }
+
     func testQuickConnectApprovesACode() {
         launch()
         HomeScreen(app: app).awaitLoaded()
@@ -187,5 +329,133 @@ final class ProfileJourneyTests: UITestCase {
 
         ServerSetupScreen(app: app).awaitLoaded()
         XCTAssertFalse(app.descendants(matching: .any)[A11yID.Profile.accountSheet].exists)
+    }
+
+    // MARK: - Downloads settings and About (TQ-11)
+
+    /// Simultaneous Downloads is 3 by default and its slider's far left is
+    /// Unlimited; Wi-Fi Only starts on and turns off.
+    func testDownloadsSettingsSliderReachesUnlimited() {
+        launch()
+        HomeScreen(app: app).awaitLoaded()
+        TabBar(app: app).profile.tap()
+        let settings = ProfileScreen(app: app).openDownloadsSettings()
+
+        let slider = settings.simultaneousSlider.awaitExistence("the Simultaneous Downloads slider")
+        XCTAssertEqual(slider.value as? String, "3")
+        slider.adjust(toNormalizedSliderPosition: 0)
+        XCTAssertEqual(slider.value as? String, "Unlimited")
+
+        let wifiOnly = settings.wifiOnlyToggle
+        XCTAssertEqual(wifiOnly.value as? String, "1", "Wi-Fi Only is on by default")
+        wifiOnly.switches.firstMatch.tap()
+        XCTAssertEqual(wifiOnly.value as? String, "0")
+    }
+
+    /// A ladder override shows in Downloads settings' Quality on return; a
+    /// cell's reset puts back its default, and Reset All, once confirmed,
+    /// every cell's.
+    func testQualityLadderOverrideShowsInDownloadsSettingsAndResets() {
+        launch()
+        HomeScreen(app: app).awaitLoaded()
+        TabBar(app: app).profile.tap()
+        let settings = ProfileScreen(app: app).openDownloadsSettings()
+        let defaultQuality = settings.qualityReading
+
+        let ladder = settings.openQualityLadder()
+        let resolution = QualityLadderScreen.defaultResolution
+        let field = ladder.revealField(resolution, "normal")
+        let defaultKbps = field.value as? String
+        XCTAssertFalse(ladder.resetAll.isEnabled, "Nothing to reset yet")
+
+        ladder.type("2000", into: field)
+        XCTAssertEqual(field.value as? String, "2000")
+        ladder.resetButton(resolution, "normal").awaitExistence("the cell's reset, once overridden")
+        ladder.dismissNumberPad(from: field)
+        XCTAssertTrue(ladder.resetAll.isEnabled)
+
+        app.navigationBackButton.tap()
+        settings.qualityPicker.awaitExistence("Downloads settings, back from the ladder")
+        let showsOverride = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in settings.qualityReading != defaultQuality }, object: nil
+        )
+        XCTAssertEqual(
+            XCTWaiter().wait(for: [showsOverride], timeout: 5), .completed,
+            "Quality should show the override, still \(defaultQuality)"
+        )
+
+        settings.openQualityLadder()
+        _ = ladder.revealField(resolution, "normal")
+        ladder.resetButton(resolution, "normal").tap()
+        XCTAssertEqual(field.value as? String, defaultKbps)
+        ladder.resetButton(resolution, "normal").awaitDisappearance("the cell's reset, back at its default")
+        XCTAssertFalse(ladder.resetAll.isEnabled)
+
+        ladder.type("2000", into: field)
+        ladder.dismissNumberPad(from: field)
+        ladder.resetAll.tap()
+        ladder.resetAllConfirm.awaitExistence("Reset All's confirmation").tap()
+        XCTAssertEqual(field.value as? String, defaultKbps)
+        XCTAssertFalse(ladder.resetAll.isEnabled)
+
+        app.navigationBackButton.tap()
+        settings.qualityPicker.awaitExistence("Downloads settings, after Reset All")
+        XCTAssertEqual(settings.qualityReading, defaultQuality)
+    }
+
+    /// License opens on the app's own licence, with a heading per bundled
+    /// library (`LicenseDocumentTests` checks which).
+    func testLicenseShowsTheAppsLicenceAndEachLibrary() {
+        launch()
+        HomeScreen(app: app).awaitLoaded()
+        TabBar(app: app).profile.tap()
+        ProfileScreen(app: app).openAboutPage(A11yID.Profile.licenseLink)
+
+        let appLicense = app.staticTexts[A11yID.About.appLicense].awaitExistence("the app's licence")
+        XCTAssertTrue(appLicense.label.contains("GNU GENERAL PUBLIC LICENSE"), "The app's own licence (GPLv3) comes first")
+        for library in ["AetherEngine", "FFmpeg"] {
+            app.staticTexts[A11yID.About.licenseComponent(library)].awaitExistence("the \(library) heading")
+        }
+    }
+
+    /// Privacy Policy renders the bundled `PRIVACY.md`, not its fallback.
+    func testPrivacyPolicyShowsTheBundledPolicy() {
+        launch()
+        HomeScreen(app: app).awaitLoaded()
+        TabBar(app: app).profile.tap()
+        ProfileScreen(app: app).openAboutPage(A11yID.Profile.privacyPolicyLink)
+
+        let policy = app.staticTexts[A11yID.About.privacyPolicyText].awaitExistence("the privacy policy")
+        // Its first heading, in the document rather than the app's strings.
+        XCTAssertTrue(policy.label.contains("Privacy Policy"), "Got: \(policy.label.prefix(80))")
+        XCTAssertGreaterThan(policy.label.count, 1_000, "The whole policy, not the unavailable message")
+    }
+
+    // MARK: - Certificate row (#466)
+
+    /// A server whose certificate the user trusted shows it in the account
+    /// details. `certificateChangesMidSession` seeds an https server trusting
+    /// `selfSignedA`, which the stub presents until its trigger path is hit.
+    func testTrustedServerShowsTheCertificateRow() {
+        launch(scenario: "certificateChangesMidSession")
+        HomeScreen(app: app).awaitLoaded()
+        TabBar(app: app).profile.tap()
+        let profile = ProfileScreen(app: app)
+        profile.openAccountDetails()
+        profile.certificateRow.awaitExistence("the Certificate row")
+        // LabeledContent reads as one element, its value in the label.
+        let reading = "\(profile.certificateRow.label) \(profile.certificateRow.value as? String ?? "")"
+        XCTAssertTrue(reading.contains("self-signed"), "Got: \(reading)")
+    }
+
+    /// A plain-HTTP server has no trust to show.
+    func testUntrustedServerHasNoCertificateRow() {
+        launch()
+        HomeScreen(app: app).awaitLoaded()
+        TabBar(app: app).profile.tap()
+        let profile = ProfileScreen(app: app)
+        profile.openAccountDetails()
+        app.buttons[A11yID.Profile.signOutButton].awaitExistence("the account details")
+        XCTAssertFalse(profile.certificateRow.exists, "No trust, no Certificate row")
     }
 }

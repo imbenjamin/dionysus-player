@@ -17,7 +17,10 @@ inputs:
     description: >-
       Where to write the .xcresult bundle. The caller uploads this as an
       artifact on failure — it's the only way to see *which* test failed
-      without re-running locally.
+      without re-running locally. If the test runner crashes before running a
+      test and the plan is run again (see the "Test" step), the second run
+      writes `<name>-attempt-2.xcresult` beside it, which the caller uploads
+      too.
     required: false
     default: .build/TestResults.xcresult
   test-plan:
@@ -43,12 +46,12 @@ inputs:
     default: iPhone 16
   ios-version:
     description: >-
-      Runtime version of `platform`, e.g. "27.0". The runner must already
+      Runtime version of `platform`, e.g. "27.2". The runner must already
       carry it: there's no download fallback here, because Xcode won't
       download an iOS 18 runtime at all. ui-tests.yml installs the floor's
       from the Actions cache before calling this.
     required: false
-    default: "27.0"
+    default: "27.2"
   retry-tests-on-failure:
     description: >-
       Pass `-retry-tests-on-failure` on top of the plan's own repetition
@@ -56,11 +59,20 @@ inputs:
       flaky rather than as a break.
     required: false
     default: "false"
+  run-tests-until-failure:
+    description: >-
+      Pass `-run-tests-until-failure`: run the plan again and again until a
+      test fails, at most `test-iterations` times (xcodebuild's default is
+      100). For the nightly flake hunt. Can't be combined with
+      `retry-tests-on-failure`.
+    required: false
+    default: "false"
   test-iterations:
     description: >-
       With `retry-tests-on-failure`, how many attempts a failing test gets in
       all (`-test-iterations`). Empty keeps xcodebuild's default, 3. A test
       that passes is never run again, so this costs nothing on a green run.
+      With `run-tests-until-failure`, the most times the plan runs.
     required: false
     default: ""
   only-testing:
@@ -76,10 +88,37 @@ inputs:
     description: >-
       A UI test (`Target/Class/test_name`) run once between the build and the
       plan, its result ignored. Empty runs none. On CI the first UI test of a
-      job could read an accessibility tree seconds behind the app (see
-      TESTING.md, "The first test's warm-up").
+      job could read an accessibility tree seconds behind the app on tvOS,
+      and on iOS meet a menu that ignores taps (#431; see TESTING.md, "The
+      first test's warm-up").
     required: false
     default: ""
+
+  code-coverage:
+    description: >-
+      Build with code coverage and gather it as the plan runs, into the result
+      bundle (`xcrun xccov view --report <bundle>`). ui-tests.yml turns it on
+      for the iOS 18.6 floor in the nightly (#456).
+    required: false
+    default: "false"
+
+  duo-pose:
+    description: >-
+      The iPhone Duo's pose ("closed", "open", "book" or "tabletop") when the
+      caller has set one, so a rerun after rebooting the Simulator (see the
+      "Test" step) can set it again with Scripts/duo-pose/set-duo-pose.sh.
+      Empty for any other device.
+    required: false
+    default: ""
+
+outputs:
+  retried:
+    description: >-
+      "true" when a test passed only on a retry, or was run again after the
+      Simulator shut down under it: the job passes, so a caller uploads the
+      result bundle on this as well as on failure, or the flake leaves
+      nothing to read but its name.
+    value: ${{ steps.summarize.outputs.retried }}
 
 runs:
   using: composite
@@ -100,17 +139,25 @@ runs:
         #
         # The image's own device is preferred when it has one — it's what the
         # suite ran on before this action created devices — and a new one is
-        # created only when it doesn't (e.g. iPhone 16 on iOS 27.0). Either
+        # created only when it doesn't (e.g. iPhone 16 on iOS 27.2). Either
         # behaves the same as far as measured: PR #258 briefly blamed three
         # iPad audit failures on freshly created devices, but they failed on
         # the image's own iPad too, and turned out to have failed every night
         # for weeks behind a missing `pipefail` (see TESTING.md).
         #
         # Matched on the runtime's version string exactly: macos-15 carries
-        # both 18.5 and 18.6, and a prefix match would pick either.
+        # both 18.5 and 18.6, and a prefix match would pick either. Among
+        # several with that version, the one that supports the device type:
+        # `xcode-27` carries two iOS 27.2 runtimes, the iPhone Duo's own
+        # (iOS-27-2-iPhone19-4, which runs nothing else) and the one for every
+        # other iPhone and iPad, and taking the first failed to create an
+        # iPhone 16 on the Duo's (PR #474, 2026-11-16). A runtime that lists
+        # no supported device types falls back to the first match.
         runtime=$(xcrun simctl list runtimes available -j \
-          | jq -r --arg v "$IOS_VERSION" --arg p "$PLATFORM" '.runtimes[] | select(.platform == $p and .version == $v) | .identifier' \
-          | head -1)
+          | jq -r --arg v "$IOS_VERSION" --arg p "$PLATFORM" --arg name "$DEVICE_TYPE" '
+              [.runtimes[] | select(.platform == $p and .version == $v)]
+              | (map(select(any(.supportedDeviceTypes[]?; .name == $name))) + .)
+              | first | .identifier // empty')
         if [ -z "$runtime" ]; then
           echo "::error::No $PLATFORM $IOS_VERSION runtime on this runner image. It can't be downloaded; run this environment on an image that carries it (see ui-tests.yml)." >&2
           xcrun simctl list runtimes
@@ -136,26 +183,91 @@ runs:
       # build reports success, because the pipeline's status becomes
       # xcbeautify's.
       shell: bash
+      env:
+        CODE_COVERAGE: ${{ inputs.code-coverage }}
       run: |
+        # Coverage has to be on for the build as well as the run ("Test").
+        coverage=()
+        if [ "$CODE_COVERAGE" = "true" ]; then coverage=(-enableCodeCoverage YES); fi
         xcodebuild build-for-testing \
           -scheme "${{ inputs.scheme }}" \
           -project "${{ inputs.project }}" \
           -testPlan "${{ inputs.test-plan }}" \
+          -clonedSourcePackagesDirPath .build/SourcePackages \
           -destination "platform=${{ inputs.platform }} Simulator,id=${{ steps.select_simulator.outputs.udid }}" \
+          "${coverage[@]}" \
           | xcbeautify --renderer github-actions
+
+    - name: Wait for the simulator
+      shell: bash
+      env:
+        UDID: ${{ steps.select_simulator.outputs.udid }}
+        DEVICE_TYPE: ${{ inputs.device-type }}
+        IOS_VERSION: ${{ inputs.ios-version }}
+        PLATFORM: ${{ inputs.platform }}
+      run: |
+        # Boots the device after the build (unless the Duo job already has)
+        # and blocks until it is ready, so the test runner launches against a
+        # booted Simulator; booting during the build slowed the build up to
+        # six-fold (TESTING.md, "Where they run in CI").
+        # Composite steps can't use `timeout-minutes`, and macOS has no
+        # `timeout`, so the 15-minute bound is a poll on bootstatus. Its
+        # output is kept, and its tail printed if it fails or runs out.
+        #
+        # A boot that fails outright is tried once more. On runner image
+        # 20261104 a tvOS 27.0 Simulator found at "Select simulator" refused
+        # to boot four minutes later with "Unable to boot device because we
+        # cannot determine the runtime bundle" (nightly, 2026-11-11), the
+        # same image whose tvOS Simulators shut down mid-plan (#445).
+        # Listing the runtimes makes CoreSimulator look for them again.
+        limit=900
+        start=$SECONDS
+        out=$(mktemp "${RUNNER_TEMP:-/tmp}/bootstatus.XXXXXX")
+        for attempt in 1 2; do
+          xcrun simctl bootstatus "$UDID" -b > "$out" 2>&1 &
+          pid=$!
+          while kill -0 "$pid" 2>/dev/null; do
+            if [ $((SECONDS - start)) -ge "$limit" ]; then
+              kill "$pid" 2>/dev/null || true
+              echo "::error::The '$DEVICE_TYPE' simulator ($PLATFORM $IOS_VERSION, $UDID) wasn't ready after $((SECONDS - start)) s." >&2
+              tail -n 20 "$out"
+              exit 1
+            fi
+            sleep 2
+          done
+          if wait "$pid"; then
+            break
+          fi
+          if [ "$attempt" = 2 ]; then
+            echo "::error::'simctl bootstatus' failed twice for the '$DEVICE_TYPE' simulator ($PLATFORM $IOS_VERSION, $UDID), after $((SECONDS - start)) s." >&2
+            tail -n 20 "$out"
+            exit 1
+          fi
+          echo "::warning::'simctl bootstatus' failed for the '$DEVICE_TYPE' simulator ($PLATFORM $IOS_VERSION, $UDID) after $((SECONDS - start)) s; trying once more."
+          tail -n 20 "$out"
+          xcrun simctl shutdown "$UDID" 2>/dev/null || true
+          xcrun simctl list runtimes
+          sleep 10
+        done
+        echo "The simulator was ready after $((SECONDS - start)) s of waiting"
+        # For "Summarize results".
+        echo "SIMULATOR_WAIT_SECONDS=$((SECONDS - start))" >> "$GITHUB_ENV"
 
     - name: Warm up
       if: inputs.warm-up-test != ''
       shell: bash
       run: |
         # Its result doesn't count: the plan runs this test again. No result
-        # bundle, so the uploaded one holds only the plan's run.
+        # bundle, so the uploaded one holds only the plan's run, and no
+        # diagnostics, which a failure would wait up to 10 minutes for.
         if xcodebuild test-without-building \
           -scheme "${{ inputs.scheme }}" \
           -project "${{ inputs.project }}" \
           -testPlan "${{ inputs.test-plan }}" \
           -destination "platform=${{ inputs.platform }} Simulator,id=${{ steps.select_simulator.outputs.udid }}" \
+          -clonedSourcePackagesDirPath .build/SourcePackages \
           -only-testing:"${{ inputs.warm-up-test }}" \
+          -collect-test-diagnostics never \
           | xcbeautify --renderer github-actions; then
           echo "Warm-up test passed"
         else
@@ -163,30 +275,105 @@ runs:
         fi
 
     - name: Test
+      # Scripts/ci/run-test-plan.sh runs the plan, and runs it once more on a
+      # rebooted Simulator if the test runner crashed before running a test
+      # or the Simulator's runtime went mid-plan (TESTING.md, "Where they run
+      # in CI"); Scripts/ci/ holds its tests.
+      # It sets pipefail itself, for the pipe into xcbeautify.
       shell: bash
       env:
-        # Via env, not `${{ }}` in the script: they're word-split into
-        # arguments below, never pasted into the script text.
-        ONLY_TESTING: ${{ inputs.only-testing }}
+        # Via env, not `${{ }}` in a script: read as values, never pasted
+        # into script text.
+        SCHEME: ${{ inputs.scheme }}
+        PROJECT: ${{ inputs.project }}
+        TEST_PLAN: ${{ inputs.test-plan }}
+        PLATFORM: ${{ inputs.platform }}
+        UDID: ${{ steps.select_simulator.outputs.udid }}
+        RESULT_BUNDLE_PATH: ${{ inputs.result-bundle-path }}
+        RETRY_TESTS_ON_FAILURE: ${{ inputs.retry-tests-on-failure }}
+        RUN_TESTS_UNTIL_FAILURE: ${{ inputs.run-tests-until-failure }}
         TEST_ITERATIONS: ${{ inputs.test-iterations }}
+        ONLY_TESTING: ${{ inputs.only-testing }}
+        DUO_POSE: ${{ inputs.duo-pose }}
+        CODE_COVERAGE: ${{ inputs.code-coverage }}
+      run: Scripts/ci/run-test-plan.sh
+
+    - name: Summarize results
+      id: summarize
+      # Lists the tests that failed and the ones that passed only on a retry
+      # on the job's summary, with a ::warning per flaky test, so a retry never
+      # hides a flake. Never fails the job: every problem becomes a warning.
+      # Bundles: attempt 1's, and attempt 2's if "Test" ran the plan again
+      # after an infrastructure failure; attempt 2 is then the result. After
+      # a rerun of only the tests the Simulator's shutdown killed or that hung
+      # past the time allowance (.build/test-crash-rerun.txt), attempt 1 is the result and attempt 2
+      # settles those tests.
+      if: always()
+      shell: bash
+      env:
+        RESULT_BUNDLE_PATH: ${{ inputs.result-bundle-path }}
+        TEST_PLAN: ${{ inputs.test-plan }}
       run: |
-        retry=()
-        if [ "${{ inputs.retry-tests-on-failure }}" = "true" ]; then
-          retry=(-retry-tests-on-failure)
-          if [ -n "$TEST_ITERATIONS" ]; then
-            retry+=(-test-iterations "$TEST_ITERATIONS")
-          fi
+        # No `set -e`: nothing here may fail the step.
+        summary=${GITHUB_STEP_SUMMARY:-/dev/stdout}
+        here="$GITHUB_ACTION_PATH/../../../Scripts/ci"
+        bundle=$RESULT_BUNDLE_PATH
+        attempt2="${RESULT_BUNDLE_PATH%.xcresult}-attempt-2.xcresult"
+        crash_rerun=
+        if [ -f .build/test-crash-rerun.txt ]; then
+          [ -d "$attempt2" ] && crash_rerun=$attempt2
+        elif [ -d "$attempt2" ]; then
+          bundle=$attempt2
         fi
-        only=()
-        for test in $ONLY_TESTING; do
-          only+=("-only-testing:$test")
-        done
-        xcodebuild test-without-building \
-          -scheme "${{ inputs.scheme }}" \
-          -project "${{ inputs.project }}" \
-          -testPlan "${{ inputs.test-plan }}" \
-          -destination "platform=${{ inputs.platform }} Simulator,id=${{ steps.select_simulator.outputs.udid }}" \
-          "${retry[@]}" \
-          "${only[@]}" \
-          -resultBundlePath "${{ inputs.result-bundle-path }}" \
-          | xcbeautify --renderer github-actions
+        {
+          echo "### Test results: $TEST_PLAN"
+          echo
+          if [ ! -d "$bundle" ]; then
+            echo "No result bundle was written; the job failed before testing started."
+            exit 0
+          fi
+          if [ -f .build/test-rerun.txt ]; then
+            if [ -d "$attempt2" ]; then
+              echo "**The plan ran twice.** The test runner failed (\`$(cat .build/test-rerun.txt)\`), so the Simulator was rebooted and the plan run again. Below is the second run."
+            else
+              echo "**The plan ran twice.** The test runner failed (\`$(cat .build/test-rerun.txt)\`), so the Simulator was rebooted and the plan run again, but the rerun wrote no result bundle. Below is the first attempt's."
+            fi
+            echo
+          fi
+          if [ -f .build/test-crash-rerun.txt ]; then
+            echo "**Tests were lost mid-run** (the Simulator shut down, or a test hung past its time allowance, which no retry reaches): $(tr '\n' ' ' < .build/test-crash-rerun.txt | sed 's/ *$//'), so only those tests were run again.$([ -z "$crash_rerun" ] && echo " The rerun wrote no result bundle.") Below is the plan's run, with the rerun's outcome for those tests."
+            echo
+          fi
+          # xcodebuild's "Testing started completed" figure is printed when
+          # testing finishes: the whole test run's duration, not the time to
+          # the first test.
+          for n in 1 2; do
+            log=.build/test-attempt-$n.log
+            [ -f "$log" ] || continue
+            seconds=$(grep -o 'IDETestOperationsObserverDebug: [0-9.]* elapsed -- Testing started completed' "$log" | head -1 | awk '{print $2}')
+            echo "- Attempt $n: xcodebuild testing took ${seconds:-unknown} s (launch to finish)"
+          done
+          [ -n "$SIMULATOR_WAIT_SECONDS" ] && echo "- Waited ${SIMULATOR_WAIT_SECONDS} s for the Simulator after the build"
+          echo
+        } >> "$summary"
+        json=$(mktemp "${RUNNER_TEMP:-/tmp}/test-results.XXXXXX")
+        if xcrun xcresulttool get test-results tests --path "$bundle" > "$json"; then
+          rerun_args=()
+          if [ -n "$crash_rerun" ]; then
+            rerun_json=$(mktemp "${RUNNER_TEMP:-/tmp}/test-results-rerun.XXXXXX")
+            if xcrun xcresulttool get test-results tests --path "$crash_rerun" > "$rerun_json"; then
+              rerun_args=(--rerun "$rerun_json")
+            else
+              echo "::warning::Couldn't read $crash_rerun with xcresulttool, so the summary lists the crashed tests as failed."
+            fi
+          fi
+          warnings=$(mktemp "${RUNNER_TEMP:-/tmp}/test-warnings.XXXXXX")
+          python3 "$here/xcresult_summary.py" "$json" "${rerun_args[@]}" >> "$summary" 2> "$warnings" || true
+          cat "$warnings" >&2
+          if grep -qE 'title=(Flaky test|Rerun after a crash)::' "$warnings"; then
+            echo "retried=true" >> "$GITHUB_OUTPUT"
+          fi
+        else
+          echo "::warning::Couldn't read $bundle with xcresulttool, so the test summary is missing."
+        fi
+        exit 0

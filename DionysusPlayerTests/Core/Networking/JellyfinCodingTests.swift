@@ -78,4 +78,18 @@ final class JellyfinCodingTests: XCTestCase {
         let wrapper = try JSONDecoder().decode(KindWrapper.self, from: #"{"type":"SomeFuturePluginType"}"#.data(using: .utf8)!)
         XCTAssertEqual(wrapper.type, .unknown)
     }
+
+    // MARK: Trailers (#34)
+
+    func test_baseItemDto_decodesTrailerFields() throws {
+        let json = #"{"Id":"m","Name":"M","Type":"Movie","LocalTrailerCount":1,"RemoteTrailers":[{"Url":"https://www.youtube.com/watch?v=Kv6apbWxb5M","Name":"Trailer"}]}"#
+        let dto = try JellyfinJSON.decoder.decode(BaseItemDto.self, from: Data(json.utf8))
+        XCTAssertEqual(dto.localTrailerCount, 1)
+        XCTAssertEqual(dto.remoteTrailers?.first?.url, "https://www.youtube.com/watch?v=Kv6apbWxb5M")
+        XCTAssertEqual(dto.remoteTrailers?.first?.name, "Trailer")
+
+        let bare = try JellyfinJSON.decoder.decode(BaseItemDto.self, from: Data(#"{"Id":"m","Name":"M","Type":"Movie"}"#.utf8))
+        XCTAssertNil(bare.localTrailerCount)
+        XCTAssertNil(bare.remoteTrailers)
+    }
 }

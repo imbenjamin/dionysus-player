@@ -139,6 +139,29 @@ final class AccessibilityAuditTests: TVUITestCase {
         try audit(app)
     }
 
+    /// Full Details for a title with two versions (#289): its version tabs.
+    func test_fullDetails_withVersions() throws {
+        let app = launchAtHome(scenario: "multipleVersions")
+        app.open(URL(string: "dionysus://item/\(UITestFixtureIdentity.primaryMovieID)?section=details")!)
+        let details = app.buttons[A11yID.TV.Detail.details]
+        XCTAssertTrue(waitForFocus(details, timeout: 10))
+        press(.select)
+        let tab = app.buttons[A11yID.TV.Detail.versionTab("\(UITestFixtureIdentity.primaryMovieID)-4k")]
+        XCTAssertTrue(waitForFocus(tab))
+        try audit(app)
+    }
+
+    /// The version question (#289), asked by Play on an unwatched title with
+    /// two versions.
+    func test_versionPicker() throws {
+        let app = launchAtHome(scenario: "multipleVersions")
+        app.open(URL(string: "dionysus://item/\(UITestFixtureIdentity.primaryMovieID)")!)
+        XCTAssertTrue(waitForFocus(app.buttons[A11yID.TV.Detail.play], timeout: 10))
+        press(.select)
+        XCTAssertTrue(waitForFocus(app.buttons[A11yID.TV.versionOption("\(UITestFixtureIdentity.primaryMovieID)-4k")], timeout: 10))
+        try audit(app)
+    }
+
     func test_boxSet() throws {
         let app = launchAtHome()
         openLibraryTile(UITestFixtureIdentity.boxSetID, inLibrary: UITestFixtureIdentity.boxSetsLibraryID, app)
@@ -213,6 +236,19 @@ final class AccessibilityAuditTests: TVUITestCase {
         pressDown(until: app.buttons[A11yID.TV.Profile.advanced], presses: 16)
         press(.select)
         XCTAssertTrue(waitForFocus(app.buttons[A11yID.TV.Profile.streamingMode]))
+        try audit(app)
+    }
+
+    /// Night Mode's cover with the schedule on, so the time rows are
+    /// audited too.
+    func test_profileNightMode() throws {
+        let app = openProfile()
+        pressDown(until: app.buttons[A11yID.TV.Profile.nightMode], presses: 16)
+        press(.select)
+        XCTAssertTrue(waitForFocus(app.buttons[A11yID.TV.Profile.nightToggle]))
+        pressDown(until: app.buttons[A11yID.TV.Profile.nightSchedule], presses: 8)
+        press(.select)
+        XCTAssertTrue(app.buttons[A11yID.TV.Profile.nightTimeControl("turnOn", "increase")].waitForExistence(timeout: 5))
         try audit(app)
     }
 
@@ -331,6 +367,25 @@ final class AccessibilityAuditTests: TVUITestCase {
         try audit(app)
     }
 
+    /// The Night tab, with Night Mode on so the moon by the time is audited
+    /// too.
+    func test_playerNightPanel() throws {
+        let app = openPlayer(extraArguments: ["-UITestDisableControlAutoHide", "YES"])
+        press(.down)
+        XCTAssertTrue(waitForPlayerFocus(app, "tab.info"))
+        press(.right, times: 4)
+        XCTAssertTrue(waitForPlayerFocus(app, "tab.night"))
+        press(.down)
+        XCTAssertTrue(waitForPlayerFocus(app, "content.night.0"))
+        press(.select)
+        XCTAssertTrue(app.descendants(matching: .any)[A11yID.TV.Player.nightIndicator].waitForExistence(timeout: 3))
+        // Onto Volume Limit's −, so a level's controls are audited focused.
+        press(.down, times: 2)
+        XCTAssertTrue(waitForPlayerFocus(app, "content.night.3"))
+        XCTAssertTrue(app.descendants(matching: .any)[A11yID.TV.Player.nightControl("volume", "max")].exists)
+        try audit(app)
+    }
+
     func test_playerNextUp() throws {
         let app = launch(scenario: "earlyCredits", seedSession: true)
         waitForHomeThenFirstTile(app)
@@ -383,6 +438,54 @@ final class AccessibilityAuditTests: TVUITestCase {
         try audit(app)
     }
 
+    /// The HTTP fallback's port page (#429), with 8096 silent.
+    func test_findYourServer_httpPort() throws {
+        let app = launch(scenario: "customHTTPPort")
+        chooseUnencryptedHTTP(app)
+        XCTAssertTrue(waitForFocus(app.textFields[A11yID.TV.Onboarding.httpPortField], timeout: 10))
+        try audit(app)
+    }
+
+    /// The HTTP fallback's question (#429), Cancel focused.
+    func test_findYourServer_insecureFallbackConfirmation() throws {
+        let app = launch()
+        chooseUnencryptedHTTP(app)
+        XCTAssertTrue(waitForFocus(app.buttons[A11yID.TV.confirmationCancel], timeout: 10))
+        try audit(app)
+    }
+
+    /// The certificate trust offer's page (#466), Cancel focused.
+    func test_findYourServer_certificateTrust() throws {
+        let app = launch(scenario: "selfSignedCertificate")
+        openCertificateTrustOffer(app)
+        try audit(app)
+    }
+
+    /// The changed-certificate warning (#466), both certificates, on Not Now.
+    func test_certificateWarning_changed() throws {
+        let app = launch(scenario: "changedCertificate", seedSession: true)
+        XCTAssertTrue(waitForFocus(app.buttons[A11yID.TV.CertificateWarning.notNow], timeout: 10))
+        try audit(app)
+    }
+
+    /// The warning's `untrusted` kind: the setup offer's details.
+    func test_certificateWarning_untrusted() throws {
+        let app = launch(scenario: "untrustedCertificate", seedSession: true)
+        XCTAssertTrue(waitForFocus(app.buttons[A11yID.TV.CertificateWarning.notNow], timeout: 10))
+        try audit(app)
+    }
+
+    /// The question "Trust New Certificate" asks, Cancel focused.
+    func test_certificateWarning_trustConfirmation() throws {
+        let app = launch(scenario: "changedCertificate", seedSession: true)
+        XCTAssertTrue(waitForFocus(app.buttons[A11yID.TV.CertificateWarning.notNow], timeout: 10))
+        press(.up, times: 2)
+        XCTAssertTrue(waitForFocus(app.buttons[A11yID.TV.CertificateWarning.trust]))
+        press(.select)
+        XCTAssertTrue(waitForFocus(app.buttons[A11yID.TV.confirmationCancel], timeout: 10))
+        try audit(app)
+    }
+
     func test_whosWatching() throws {
         let app = launch()
         connectToDiscoveredServer(app)
@@ -406,13 +509,6 @@ final class AccessibilityAuditTests: TVUITestCase {
         press(.select)
         XCTAssertTrue(waitForFocus(app.secureTextFields[A11yID.TV.Onboarding.passwordField]))
         try audit(app)
-    }
-
-    private func connectToDiscoveredServer(_ app: XCUIApplication) {
-        let server = app.buttons[A11yID.TV.Onboarding.serverRow(UITestFixtureIdentity.discoveredServerID)]
-        XCTAssertTrue(waitForFocus(server, timeout: 10))
-        press(.select)
-        XCTAssertTrue(app.staticTexts[A11yID.TV.Onboarding.whosWatchingTitle].waitForExistence(timeout: 10))
     }
 
     private func audit(_ app: XCUIApplication) throws {

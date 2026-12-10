@@ -1,5 +1,7 @@
 #if DEBUG
 import Foundation
+import os
+import Security
 import UIKit
 
 /// Serves `UITestFixtureLibrary` in place of a real Jellyfin server.
@@ -46,11 +48,16 @@ final class UITestStubURLProtocol: URLProtocol, @unchecked Sendable {
             return
         }
 
-        // No fixture is served over HTTPS: every `https://` request fails the
-        // way a certificate issued for another name does, which is what
-        // `ServerSetupViewModel.connect(to:)`'s plain-HTTP fallback reacts to.
-        if url.scheme?.lowercased() == "https" {
-            finish(.failure(URLError(.serverCertificateUntrusted)))
+        // An `https://` request presents the scenario's certificate to the
+        // app's own trust registry, as a TLS challenge would (#466): one the
+        // registry accepts is served like `http://`; anything else fails as a
+        // certificate the system refuses, carrying it as the peer trust, and
+        // the registry reports the refusal for the configured server, which
+        // raises the changed-certificate warning. What `ServerSetupViewModel`
+        // offers to trust, and its plain-HTTP fallback for a discovered
+        // server, both start here.
+        if url.scheme?.lowercased() == "https", !Self.registryAccepts(url, scenario: scenario) {
+            finish(.failure(Self.certificateFailure(for: url, scenario: scenario)))
             return
         }
 
@@ -63,7 +70,13 @@ final class UITestStubURLProtocol: URLProtocol, @unchecked Sendable {
         // data endpoints, and failing artwork too would park every assertion on
         // a placeholder. `.slowLogoImage` is the one exception.
         if path.contains("/Images/") || path.hasSuffix("/Branding/Splashscreen") {
-            if scenario == .slowLogoImage, path.hasSuffix("/Images/Logo") {
+            if UITestHarness.isHeldSlowLogo(url) {
+                // Held from *this* request, so each `LogoImageView` asking
+                // for the logo starts its own clock: `RemoteImageLoader`
+                // neither caches these logos nor shares one request between
+                // callers under this scenario
+                // (`UITestHarness.bypassesImageCache(for:)`).
+                //
                 // Scheduled on a background queue, *never* `Thread.sleep`ed
                 // here. `startLoading()` runs on one serial queue per
                 // `URLSession`, so sleeping in it delays every other request
@@ -156,6 +169,10 @@ final class UITestStubURLProtocol: URLProtocol, @unchecked Sendable {
             }
             return
         }
+        if scenario == .revokedSessions, path.hasSuffix("/Users/AuthenticateByName") || path.hasSuffix("/Users/Me") {
+            finish(.success((401, Data("{}".utf8), "application/json")))
+            return
+        }
         if scenario == .slowSignIn, path.hasSuffix("/Users/AuthenticateByName") || path.hasSuffix("/Users/Me") {
             let request = request
             DispatchQueue.global().asyncAfter(deadline: .now() + Self.slowSignInDelay) {
@@ -231,6 +248,11 @@ final class UITestStubURLProtocol: URLProtocol, @unchecked Sendable {
                 && UITestFixtureLibrary.seasons.contains { $0.id == itemID }
             guard scenario != .noDeletePermission, !isFolderlessSeason else {
                 finish(.success((401, Data("{}".utf8), "application/json")))
+                return
+            }
+            if scenario == .watchedEpisodesPartialFailure,
+               itemID == UITestFixtureIdentity.episodeID(season: 1, episode: 3) {
+                finish(.success((500, Data("{}".utf8), "application/json")))
                 return
             }
             Self.recordDeletion(of: itemID)
@@ -382,7 +404,8 @@ final class UITestStubURLProtocol: URLProtocol, @unchecked Sendable {
     /// back, and the Apple TV journey for that had nothing to see.
     nonisolated(unsafe) private static var watchedOverrides: [String: Bool] = [:]
 
-    private static func setWatched(_ watched: Bool, itemID: String) {
+    /// Also `UITestHarness`'s, for `-UITestWatchedWhileAway`.
+    static func setWatched(_ watched: Bool, itemID: String) {
         lock.lock()
         defer { lock.unlock() }
         watchedOverrides[itemID] = watched
@@ -583,14 +606,18 @@ final class UITestStubURLProtocol: URLProtocol, @unchecked Sendable {
         // `.noDeletePermission` fails nothing wholesale: the standard catalogue
         // with `canDelete` cleared, and only `DELETE` refused in `startLoading`,
         // which has the method.
-        case .standard, .emptyLibrary, .offline, .noDeletePermission, .folderlessSeasons, .noPlaylistEditPermission,
+        case .standard, .emptyLibrary, .offline, .noDeletePermission, .folderlessSeasons, .watchedEpisodes,
+             .watchedEpisodesPartialFailure, .multipleVersions, .noPlaylistEditPermission,
              .slowLogoImage, .slowSubtitleFonts, .showWithoutEpisodes, .customHTTPPort,
              .quickConnectDisabled, .quickConnectExpiring, .quickConnectPending, .hiddenUsers, .slowScan,
              .slowVideoDownload, .slowPlaybackInfo, .slowBoxSet, .emptyBoxSet, .slowItems, .manyLibraries, .manyUsers,
-             .slowPublicUsers, .slowSignIn:
+             .slowPublicUsers, .slowSignIn, .revokedSessions, .showTrailers:
             return nil
         case .largeCast, .noBackdrop, .missingTileArtwork, .manyGenres, .failingLibrary, .failingHome, .thinDynamicRails, .skipIntro, .earlyCredits,
-             .audioOffsetUnavailable, .rebuffering, .slowSeek, .introBeforeResume:
+             .audioOffsetUnavailable, .transcode, .rebuffering, .slowSeek, .introBeforeResume,
+             .reconnecting, .pictureInPicture, .scrubThumbnails, .anamorphicVideo,
+             .selfSignedCertificate, .nameMismatchCertificate, .changedCertificate, .untrustedCertificate,
+             .certificateChangesMidSession, .lapsedNameCertificate:
             return nil
         case .failingDetail:
             return path.hasSuffix("/Items/\(UITestFixtureIdentity.movieID(3))") ? 500 : nil
@@ -836,11 +863,22 @@ final class UITestStubURLProtocol: URLProtocol, @unchecked Sendable {
         // Arbitrary bytes fail that and land in `.failed` — correct behaviour,
         // but it makes a completed download untestable. Playback never reaches
         // here, since the fake engine never opens its URL.
+        // Before the video route, which shares its prefix.
+        case path.contains("/Trickplay/"):
+            return UITestTrickplay.sheetJPEG
+
         case path.contains("/Videos/"):
             return syntheticMP4(durationSeconds: runtimeSeconds(forVideoPath: path))
 
+        case path.hasSuffix("/LocalTrailers"):
+            return try encode(localTrailers(forPath: path))
+
         case path.hasSuffix("/PlaybackInfo"):
-            return try encode(playbackInfo(forPath: path))
+            return try encode(playbackInfo(
+                forPath: path,
+                mediaSourceID: requestedMediaSourceID(query: query, request: request),
+                scenario: UITestConfiguration.scenario
+            ))
 
         // A single item. Checked before the collection route, which shares its
         // prefix.
@@ -865,6 +903,11 @@ final class UITestStubURLProtocol: URLProtocol, @unchecked Sendable {
             // the fixture, so it falls as episodes are deleted.
             if resolved.type == .series {
                 resolved.recursiveItemCount = remainingEpisodeCount(seriesID: itemID)
+            }
+            if UITestConfiguration.scenario == .scrubThumbnails,
+               let source = resolved.mediaSources?.first?.id,
+               (query.first { $0.name.caseInsensitiveCompare("Fields") == .orderedSame }?.value ?? "").contains("Trickplay") {
+                resolved.trickplay = [source: [String(UITestTrickplay.info.width): UITestTrickplay.info]]
             }
             return try encode(resolved)
 
@@ -1027,7 +1070,7 @@ final class UITestStubURLProtocol: URLProtocol, @unchecked Sendable {
             if watched { copy.userData?.playbackPositionTicks = 0 }
         }
         if UITestConfiguration.scenario == .manyGenres, item.type == .movie {
-            copy.genres = ["Genre \(item.id)"]
+            copy.genres = (0..<10).map { "Genre \(item.id) \($0)" }
         }
         guard UITestConfiguration.scenario == .noDeletePermission else { return copy }
         copy.canDelete = false
@@ -1067,6 +1110,12 @@ final class UITestStubURLProtocol: URLProtocol, @unchecked Sendable {
     /// Segments for the player scenarios; none otherwise.
     private static func mediaSegments(forItem itemID: String) -> [MediaSegmentDto] {
         let ticksPerSecond: Int64 = 10_000_000
+        if itemID == UITestConfiguration.earlyCreditsItemID {
+            return [MediaSegmentDto(
+                id: "outro-\(itemID)", itemId: itemID, type: .outro,
+                startTicks: 5 * ticksPerSecond, endTicks: 2880 * ticksPerSecond
+            )]
+        }
         switch UITestConfiguration.scenario {
         case .skipIntro:
             // Listed twice, the shorter first, as a server with two segment
@@ -1079,7 +1128,8 @@ final class UITestStubURLProtocol: URLProtocol, @unchecked Sendable {
             return [MediaSegmentDto(
                 id: "intro-\(itemID)", itemId: itemID, type: .intro, startTicks: 0, endTicks: 60 * ticksPerSecond
             )]
-        case .earlyCredits where UITestFixtureLibrary.allItems[itemID]?.type == .episode:
+        case .earlyCredits where UITestFixtureLibrary.allItems[itemID]?.type == .episode
+            || UITestFixtureLibrary.playlistMembers.contains(where: { $0.id == itemID }):
             return [MediaSegmentDto(
                 id: "outro-\(itemID)", itemId: itemID, type: .outro,
                 startTicks: 5 * ticksPerSecond, endTicks: 2880 * ticksPerSecond
@@ -1089,15 +1139,42 @@ final class UITestStubURLProtocol: URLProtocol, @unchecked Sendable {
         }
     }
 
-    private static func playbackInfo(forPath path: String) -> PlaybackInfoResponse {
+    /// The `MediaSourceId` a `/PlaybackInfo` request names: in the query, as
+    /// Jellyfin reads it, or in the JSON body, where `JellyfinAPIClient` sends
+    /// it. Matched case-insensitively on the key, as the server's binding is.
+    private static func requestedMediaSourceID(query: [URLQueryItem], request: URLRequest) -> String? {
+        if let fromQuery = query.first(where: { $0.name.caseInsensitiveCompare("MediaSourceId") == .orderedSame })?.value {
+            return fromQuery
+        }
+        guard let body = requestBody(of: request),
+              let object = try? JSONSerialization.jsonObject(with: body) as? [String: Any] else { return nil }
+        return object.first { $0.key.caseInsensitiveCompare("MediaSourceId") == .orderedSame }?.value as? String
+    }
+
+    /// Every source of the item, or only the one `mediaSourceID` names, as
+    /// Jellyfin's `MediaInfoHelper` answers (id compared case-insensitively).
+    static func playbackInfo(
+        forPath path: String, mediaSourceID: String?, scenario: UITestScenario
+    ) -> PlaybackInfoResponse {
         let itemID = path.components(separatedBy: "/Items/").last?
             .components(separatedBy: "/").first ?? ""
-        let source = UITestFixtureLibrary.allItems[itemID]?.mediaSources?.first
+        var sources = UITestFixtureLibrary.allItems[itemID]
+            .map { UITestFixtureLibrary.mediaSources(for: $0, scenario: scenario) } ?? []
+        if let mediaSourceID {
+            sources = sources.filter { $0.id?.caseInsensitiveCompare(mediaSourceID) == .orderedSame }
+        }
         return PlaybackInfoResponse(
-            mediaSources: source.map { [$0] } ?? [],
+            mediaSources: sources,
             playSessionId: "uitest-play-session",
             errorCode: nil
         )
+    }
+
+    /// `/Items/{id}/LocalTrailers`: the trailer file for its movie and for
+    /// Season 1 (whose count says it has one under `.showTrailers`), else none.
+    static func localTrailers(forPath path: String) -> [BaseItemDto] {
+        let owners = [UITestFixtureIdentity.trailerFileMovieID, "season-1"]
+        return owners.contains { path.hasSuffix("/Items/\($0)/LocalTrailers") } ? [UITestFixtureLibrary.trailerFile] : []
     }
 
     private static func encode(_ value: some Encodable) throws -> Data {
@@ -1221,36 +1298,33 @@ final class UITestStubURLProtocol: URLProtocol, @unchecked Sendable {
 
     // MARK: - Artwork
 
-    /// How long `.slowLogoImage` holds a `Logo` response: past
-    /// `LogoImageView.fallbackRevealDelay` so the reveal is deterministically
-    /// observable, but inside `HeroLogoFallbackUITests`' disappearance budget.
+    /// How long `.slowLogoImage` holds a `Logo` response, counted from that
+    /// request: past `LogoImageView.fallbackRevealDelay` so the reveal is
+    /// deterministically observable, but inside `HeroLogoFallbackUITests`'
+    /// disappearance budget.
     ///
-    /// The window this has to land in is bounded on *both* sides, and by
-    /// events that happen at different times in the run, which is why it is
-    /// this much larger than the 1s reveal delay it only has to beat on
-    /// paper:
+    /// The window is bounded on one side only, by the watched view itself.
+    /// Each request is held from its own start, and `RemoteImageLoader`
+    /// neither caches a held logo nor joins one caller to another's request
+    /// (`UITestHarness.bypassesImageCache(for:)`), so the view a test watches
+    /// makes its own request when it mounts and can't be handed a logo Home
+    /// asked for at launch. However slow Home or the navigation is, the
+    /// fallback reveals 1s after the watched view mounts and stays up for the
+    /// rest of the hold.
     ///
-    /// - **Too short** and the logo is already resolved (or cached) by the
-    ///   time the view being watched mounts, so its fallback never reveals
-    ///   at all and the `awaitExistence` half fails. The clock does *not*
-    ///   start at that view: `RemoteImageLoader` de-duplicates in-flight
-    ///   requests and caches the result, and Home's hero rail asks for the
-    ///   same item's logo before either journey has navigated anywhere. So
-    ///   this must outlast Home → detail (→ player) navigation plus the 1s
-    ///   reveal delay, not just the reveal delay.
-    /// - **Too long** and the logo hasn't arrived within the
-    ///   `awaitDisappearance` that follows, so the other half fails.
+    /// Until 2026-11-03 the clock started at the first request, Home's hero
+    /// at launch, so the window was bounded on both sides and depended on
+    /// navigation speed: a Duo runner took 25-42s from launch to the detail
+    /// page (PR checks run 41442838318, both attempts), the logo was cached
+    /// by then, and the fallback never showed.
     ///
-    /// - **Not 20s or more**, which is `RemoteImageLoader`'s request timeout:
-    ///   a held response past it times out and retries instead of arriving.
-    ///
-    /// 18s, up from 10s. 10s assumed the navigation takes ~2-4s, as it does
-    /// locally, but a loaded release runner took ~10s to get from launch to the
-    /// player (v1.1.0-alpha.5, twice in a row), so the logo was cached before
-    /// the title row mounted. 18s allows ~17s for it while staying under the
-    /// timeout. It widens the window rather than removing the dependency on
-    /// navigation speed; anchoring the hold on navigation instead runs into
-    /// that same timeout, since Home's hero asks at launch.
+    /// What still bounds it: the hold has to outlast the time from the
+    /// watched view mounting to the test's first look (the detail page's
+    /// `awaitLoaded` and book-spread probe, or the player's `awaitControls`;
+    /// ~13s on that same slow runner), and stay under 20s,
+    /// `RemoteImageLoader`'s request timeout, past which a held response
+    /// times out and retries instead of arriving. 18s keeps the most margin
+    /// under that timeout.
     static let slowLogoImageDelay: TimeInterval = 18
 
     /// How long `.slowSubtitleFonts` holds an attachment response. Far past any
@@ -1341,6 +1415,80 @@ final class UITestStubURLProtocol: URLProtocol, @unchecked Sendable {
         case let .failure(error):
             client?.urlProtocol(self, didFailWithError: error)
         }
+    }
+}
+
+// MARK: - Certificate failures (#466)
+
+extension UITestStubURLProtocol {
+    /// The error an `https://` request with no trust fails with: a certificate
+    /// refusal carrying the peer trust, as `URLSession` reports one.
+    static func certificateFailure(for url: URL, scenario: UITestScenario) -> URLError {
+        guard let trust = fixtureTrust(for: scenario) else {
+            return URLError(.serverCertificateUntrusted)
+        }
+        return URLError(.serverCertificateUntrusted, userInfo: [
+            NSURLErrorFailingURLErrorKey: url,
+            NSURLErrorFailingURLPeerTrustErrorKey: trust
+        ])
+    }
+
+    /// Whether the app's trust registry accepts the scenario's certificate
+    /// for `url`'s origin, decided as a challenge is (`decide`, which also
+    /// reports a refusal). Off the main actor: the stub loads on its own
+    /// queue.
+    private static func registryAccepts(_ url: URL, scenario: UITestScenario) -> Bool {
+        if scenario == .certificateChangesMidSession, let trigger = UITestConfiguration.certificateSwitchPath,
+           url.path.hasSuffix(trigger) {
+            certificateSwitch.withLock { $0 = true }
+        }
+        guard let origin = ServerOrigin(url: url), let trust = fixtureTrust(for: scenario) else { return false }
+        return ServerTrustRegistry.shared.decide(trust, host: origin.host, port: origin.port) == .accept
+    }
+
+    /// `selfSignedB` under `.changedCertificate` (the seeded trust is A's);
+    /// `selfSignedA` otherwise, or in the name case `nameLeaf` with `testCA`
+    /// as its only anchor, evaluated at a date inside the leaf's 800 days (as
+    /// `ServerTrustPolicyTests.nameLeafVerifyDate`). Under
+    /// `.lapsedNameCertificate`, `nameLeaf` with no anchor, so its chain
+    /// fails as a lapsed one would. Never fetches.
+    private static func fixtureTrust(for scenario: UITestScenario) -> SecTrust? {
+        let nameCase = scenario == .nameMismatchCertificate
+        let presentsB = scenario == .changedCertificate
+            || (scenario == .certificateChangesMidSession && certificateSwitch.withLock { $0 })
+        let name = nameCase || scenario == .lapsedNameCertificate ? "nameLeaf" : presentsB ? "selfSignedB" : "selfSignedA"
+        guard let leaf = fixtureCertificate(name) else { return nil }
+        var trust: SecTrust?
+        guard SecTrustCreateWithCertificates(leaf, SecPolicyCreateSSL(true, nil), &trust) == errSecSuccess,
+              let trust else { return nil }
+        SecTrustSetNetworkFetchAllowed(trust, false)
+        if nameCase, let ca = fixtureCertificate("testCA") {
+            SecTrustSetAnchorCertificates(trust, [ca] as CFArray)
+            SecTrustSetAnchorCertificatesOnly(trust, true)
+            SecTrustSetVerifyDate(trust, nameLeafVerifyDate as CFDate)
+        }
+        return trust
+    }
+
+    /// Whether `.certificateChangesMidSession` has seen its trigger, after
+    /// which `selfSignedB` is presented for the rest of the launch.
+    private static let certificateSwitch = OSAllocatedUnfairLock(initialState: false)
+
+    /// 2026-12-23, inside `nameLeaf`'s validity.
+    private static let nameLeafVerifyDate = Date(timeIntervalSince1970: 1_797_984_000)
+
+    /// The DER copies in `UITestSupport/Fixtures`, bundled in Debug builds
+    /// only (`project.yml`'s Release `EXCLUDED_SOURCE_FILE_NAMES`).
+    private static func fixtureCertificate(_ name: String) -> SecCertificate? {
+        guard let data = fixtureCertificateDER(name) else { return nil }
+        return SecCertificateCreateWithData(nil, data as CFData)
+    }
+
+    /// The DER bytes of `uitest-<name>.der`; the harness seeds
+    /// `.changedCertificate`'s trust from `selfSignedA`'s.
+    static func fixtureCertificateDER(_ name: String) -> Data? {
+        guard let url = Bundle.main.url(forResource: "uitest-\(name)", withExtension: "der") else { return nil }
+        return try? Data(contentsOf: url)
     }
 }
 

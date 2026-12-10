@@ -125,6 +125,33 @@ struct ServerSetupScreen: Screen {
         app.alerts.buttons.matching(identifier: A11yID.ServerSetup.httpPortConfirmButton).firstMatch
     }
 
+    // The certificate trust offer (#466), a sheet.
+    var certificateTrustSheet: XCUIElement { app.descendants(matching: .any)[A11yID.ServerSetup.certificateTrustSheet] }
+    var certificateTrustButton: XCUIElement { app.buttons[A11yID.ServerSetup.certificateTrustTrustButton] }
+    var certificateTrustHTTPButton: XCUIElement { app.buttons[A11yID.ServerSetup.certificateTrustHTTPButton] }
+    var certificateTrustCancelButton: XCUIElement { app.buttons[A11yID.ServerSetup.certificateTrustCancelButton] }
+    var certificateTrustReason: XCUIElement { app.descendants(matching: .any)[A11yID.ServerSetup.certificateTrustReason] }
+    var certificateTrustFingerprint: XCUIElement { app.descendants(matching: .any)[A11yID.ServerSetup.certificateTrustFingerprint] }
+
+    private static let trustEvaluationTimeout: TimeInterval = 120
+
+    /// Taps the stub's HTTPS server and waits for its trust offer.
+    func openCertificateTrustOffer(file: StaticString = #filePath, line: UInt = #line) {
+        scanForStubServer(file: file, line: line)
+        discoveredServer(UITestFixtureIdentity.serverSystemID).tap()
+        // The offer waits on SecTrust evaluations, which a freshly booted
+        // Simulator's trustd can take well over 15s to answer: the first
+        // journey of a CI shard on iOS 18.6 timed out on both attempts (#531).
+        certificateTrustSheet.awaitExistence("the trust offer", timeout: Self.trustEvaluationTimeout, file: file, line: line)
+        certificateTrustButton.awaitExistence("the trust offer's Trust button", file: file, line: line)
+    }
+
+    /// Through the trust offer to today's HTTP fallback (#429).
+    func chooseUnencryptedHTTP(file: StaticString = #filePath, line: UInt = #line) {
+        openCertificateTrustOffer(file: file, line: line)
+        certificateTrustHTTPButton.tap()
+    }
+
     func awaitLoaded(file: StaticString = #filePath, line: UInt = #line) {
         manualEntryButton.awaitExistence("the Enter Address Manually button", file: file, line: line)
     }
@@ -150,11 +177,47 @@ struct ServerSetupScreen: Screen {
         openAddressSheet(file: file, line: line)
         addressField.tap()
         addressField.typeText(address)
+        connectButton.awaitStillAfterTyping(keyboard: app.keyboards.firstMatch)
         connectButton.tap()
     }
 }
 
 // MARK: - Login
+
+// MARK: - Certificate warning (#466)
+
+/// The changed-certificate warning, full screen over the app.
+struct CertificateWarningScreen: Screen {
+    let app: XCUIApplication
+
+    var page: XCUIElement { app.descendants(matching: .any)[A11yID.CertificateWarning.page] }
+    var message: XCUIElement { app.descendants(matching: .any)[A11yID.CertificateWarning.message] }
+    var trustButton: XCUIElement { app.buttons[A11yID.CertificateWarning.trustButton] }
+    var changeServerButton: XCUIElement { app.buttons[A11yID.CertificateWarning.changeServerButton] }
+    var notNowButton: XCUIElement { app.buttons[A11yID.CertificateWarning.notNowButton] }
+    var previousFingerprint: XCUIElement { app.descendants(matching: .any)[A11yID.CertificateWarning.previousFingerprint] }
+    var newFingerprint: XCUIElement { app.descendants(matching: .any)[A11yID.CertificateWarning.newFingerprint] }
+    /// The alert "Trust New Certificate" asks first with.
+    var trustConfirmButton: XCUIElement {
+        app.alerts.buttons.matching(identifier: A11yID.CertificateWarning.trustConfirmButton).firstMatch
+    }
+    /// The confirmation dialog Change Server asks first with: an action sheet
+    /// on iPhone, a popover on iPad, so not scoped to `.sheets`.
+    var changeServerConfirmButton: XCUIElement {
+        app.buttons.matching(identifier: A11yID.CertificateWarning.changeServerConfirmButton).firstMatch
+    }
+
+    func awaitShown(file: StaticString = #filePath, line: UInt = #line) {
+        notNowButton.awaitExistence("the certificate warning's Not Now button", file: file, line: line)
+    }
+
+    func awaitGone(file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(
+            notNowButton.waitForNonExistence(timeout: UITestCase.defaultTimeout),
+            "The certificate warning should close.", file: file, line: line
+        )
+    }
+}
 
 struct LoginScreen: Screen {
     let app: XCUIApplication
@@ -190,6 +253,7 @@ struct LoginScreen: Screen {
         passwordField.awaitExistence("the password field", file: file, line: line)
         passwordField.tap()
         passwordField.typeText(password)
+        signInButton.awaitStillAfterTyping(keyboard: app.keyboards.firstMatch)
         signInButton.tap()
     }
 
@@ -215,6 +279,7 @@ struct LoginScreen: Screen {
         usernameField.typeText(username)
         passwordField.tap()
         passwordField.typeText(password)
+        signInButton.awaitStillAfterTyping(keyboard: app.keyboards.firstMatch)
         signInButton.tap()
     }
 }
@@ -271,11 +336,21 @@ struct QuickConnectScreen: Screen {
 /// On an iPhone Duo, where the tab bar joins the vertical bar at the side
 /// (closed, and the inner display held wide), it is neither: there is no
 /// `TabBar`, the tabs are buttons in a `Toolbar` beside any toolbar items, and
-/// on a tab's root screen they carry no identifier (on a pushed screen they
-/// do). Measured on the iPhone Duo Simulator, iOS 27.1, 2026-10-28. So the
-/// last fallback is the toolbars' unidentified buttons, by the same order.
+/// on a tab's root screen they can carry no identifier at first (on a pushed
+/// screen they do; see the paragraph below). Measured on the iPhone Duo Simulator, iOS 27.1, 2026-10-28. So the
+/// last fallback is the toolbars' buttons, by the same order.
 /// Which of the three shapes is up isn't known until the bar has drawn, so
 /// this waits for any of them before choosing.
+///
+/// On a tab's root the side bar's tabs are unidentified only some of the
+/// time: the same launch can draw them without identifiers and gain them a
+/// moment later (CI, iPhone Duo closed, iOS 27.1, 2026-11-01: the wait saw
+/// unidentified buttons, chose this fallback, and the failure's tree had
+/// `tab.home` and no unidentified button, so the chosen element was gone for
+/// good; locally, iOS 27.2, two launches in three drew them unidentified for
+/// the first ~0.3s). So the fallback counts a toolbar button that is either unidentified
+/// or a tab's, and keeps pointing at the same tab whichever way the bar
+/// settles; other toolbar items carry identifiers of their own and stay out.
 struct TabBar: Screen {
     let app: XCUIApplication
 
@@ -288,7 +363,7 @@ struct TabBar: Screen {
         let identified = app.buttons.matching(identifier: identifier).firstMatch
         let inTabBar = app.tabBars.buttons.element(boundBy: index)
         let inVerticalBar = app.toolbars.buttons
-            .matching(NSPredicate(format: "identifier == ''"))
+            .matching(NSPredicate(format: "identifier == '' OR identifier BEGINSWITH %@", A11yID.Tabs.prefix))
             .element(boundBy: index)
         let anyShown = XCTNSPredicateExpectation(
             predicate: NSPredicate { _, _ in identified.exists || inTabBar.exists || inVerticalBar.exists },
@@ -308,6 +383,20 @@ struct HomeScreen: Screen {
     let app: XCUIApplication
 
     var heroCarousel: XCUIElement { app.descendants(matching: .any)[A11yID.Home.heroCarousel] }
+    var heroNextButton: XCUIElement { app.buttons[A11yID.Home.heroNext] }
+    /// VoiceOver-only: mounted under `-UITestSimulateVoiceOver`.
+    var refreshButton: XCUIElement { app.buttons[A11yID.Home.refreshButton] }
+    /// The harness's record of the last VoiceOver announcement, as its label.
+    /// Mounted only under `-UITestSimulateVoiceOver`.
+    var lastAnnouncement: XCUIElement { app.staticTexts[A11yID.UITest.lastAnnouncement] }
+
+    /// Every hero card's label, off-screen pages and the carousel's looping
+    /// copies included: what a hero announcement may say.
+    var heroCardLabels: Set<String> {
+        let cards = heroCarousel.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH %@", A11yID.Media.card("")))
+        return Set(cards.allElementsBoundByIndex.map(\.label))
+    }
 
     /// The "Recently Added Movies" rail's header link (title and chevron), pushing the
     /// Movies library's collection grid. The identifier key mirrors
@@ -392,13 +481,35 @@ struct HomeScreen: Screen {
     /// empty"): that's a wide window (an iPhone Duo's inner display, 669pt
     /// tall under its hero), where all four cards fit and the tap scrolls
     /// to them.
+    ///
+    /// On the closed iPhone Duo in CI (iOS 27.1) the swiped-in Playlists card
+    /// can report a frame far wider than any library card (1137pt for a
+    /// 160pt card, its leading edge right; held for the whole attempt), and
+    /// XCUITest then aims at the screen's edge under the side bar, so every
+    /// tap misses (nightlies 2026-11-01 to 11-05, `grid tile for
+    /// playlist-…` timeouts; never seen locally on iOS 27.2, where it reads
+    /// 160pt). A frame that wide is tapped from its leading edge instead,
+    /// a card's half width in, which lands on the card either way.
     func openLibrary(_ libraryID: String, file: StaticString = #filePath, line: UInt = #line) {
         let rail = app.descendants(matching: .any)[A11yID.Home.libraryRail]
         if rail.exists, rail.isHittable {
             rail.swipeLeft()
         }
-        openItem(libraryID, file: file, line: line)
+        let tile = card(libraryID)
+        tile.awaitExistence("the tile for \(libraryID)", file: file, line: line)
+        guard tile.frame.width > Self.widestLibraryCard else {
+            tile.tapToLeave()
+            return
+        }
+        tile.tapToLeave(at: {
+            tile.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
+                .withOffset(CGVector(dx: Self.narrowestLibraryCard / 2, dy: 0))
+        })
     }
+
+    /// `LibraryRailView`'s card widths: 160 compact, 200 regular.
+    private static let narrowestLibraryCard: CGFloat = 160
+    private static let widestLibraryCard: CGFloat = 200
 }
 
 // MARK: - Collection grid
@@ -489,6 +600,29 @@ struct AssetDetailScreen: Screen {
     }
     /// Only present for a part-watched item, alongside Resume.
     var restartButton: XCUIElement { app.buttons[A11yID.AssetDetail.restartButton] }
+    /// The trailer cards below the tabs (#34), broadest first; none without a
+    /// trailer. `trailerCard` is the first.
+    var trailerCards: XCUIElementQuery {
+        app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", A11yID.AssetDetail.trailerButtonPrefix))
+    }
+    var trailerCard: XCUIElement { trailerCards.firstMatch }
+    func trailerCard(ownerID: String) -> XCUIElement { app.buttons[A11yID.AssetDetail.trailerButton(ownerID)] }
+    /// The alert's buttons, scoped to it: the system lists its Cancel twice.
+    var trailerOpenYouTubeButton: XCUIElement { app.alerts.buttons[A11yID.AssetDetail.trailerOpenYouTubeButton].firstMatch }
+    var trailerCancelButton: XCUIElement { app.alerts.buttons[A11yID.AssetDetail.trailerCancelButton].firstMatch }
+    /// What `TrailerLauncher.open` was last asked for, under the harness.
+    var openedURL: String {
+        app.descendants(matching: .any)[A11yID.UITest.openedURL].value as? String ?? ""
+    }
+
+    /// Scrolls the trailer card on screen and taps it. The swipe is on the
+    /// synopsis, as `openTab` does (never `app.swipeUp()`).
+    func tapTrailer(file: StaticString = #filePath, line: UInt = #line) {
+        awaitLoaded(file: file, line: line)
+        trailerCard.awaitExistence("the trailer card", file: file, line: line)
+        for _ in 0..<5 where !trailerCard.isHittable && synopsis.exists { synopsis.swipeUp() }
+        trailerCard.tap()
+    }
     var favoriteButton: XCUIElement { app.buttons[A11yID.AssetDetail.favoriteButton] }
     var watchedButton: XCUIElement { app.buttons[A11yID.AssetDetail.watchedButton] }
     /// The About panel's synopsis text; see `A11yID.AssetDetail.synopsis`.
@@ -521,8 +655,48 @@ struct AssetDetailScreen: Screen {
     /// Reaches the delete affordance inside the overflow and taps it.
     func openDelete(file: StaticString = #filePath, line: UInt = #line) {
         openActionsOverflow(file: file, line: line)
-        deleteButton.awaitExistence("the delete action", file: file, line: line)
-        deleteButton.tap()
+        tapOverflowRow(deleteButton, "the delete action", file: file, line: line)
+    }
+
+    /// How long a tapped overflow row may stay on screen before the menu
+    /// counts as dead. A live tap takes it away within a second, into a
+    /// submenu as well (measured on a show page, 2026-11-18).
+    private static let deadMenuTimeout: TimeInterval = 5
+
+    /// Taps a row of the open overflow, and if the menu ignores the tap,
+    /// closes it and taps the row again in a fresh one (#431).
+    ///
+    /// In the first launch after an iOS 27.2 Simulator boots, the menu can be
+    /// drawn and stay up while taking no touches: the row is hittable, but a
+    /// tap, a second tap and 15 seconds all leave it there, while a tap
+    /// outside it reaches the page beneath. It did in about two of three cold
+    /// first runs of the Add to Playlist audit, the first test in the bundle
+    /// to open a menu, and never in a relaunch in the same boot (2026-11-18).
+    /// Nothing re-renders the menu while it's open, and pausing before
+    /// querying it changed nothing. Closed and opened again, the menu worked
+    /// 10 times in 11; the plan's retry, a relaunch, covers the eleventh.
+    private func tapOverflowRow(
+        _ row: XCUIElement, _ description: String,
+        file: StaticString, line: UInt
+    ) {
+        row.awaitExistence(description, file: file, line: line)
+        row.tap()
+        guard !row.waitForNonExistence(timeout: Self.deadMenuTimeout) else { return }
+
+        // Left of the menu, level with its first row: the navigation bar's
+        // empty middle, so the tap that falls through the dead menu does
+        // nothing but close it.
+        let frame = row.frame
+        app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: frame.minX - 40, dy: frame.midY))
+            .tap()
+        XCTAssertTrue(
+            row.waitForNonExistence(timeout: Self.deadMenuTimeout),
+            "The dead overflow menu didn't close.", file: file, line: line
+        )
+        openActionsOverflow(file: file, line: line)
+        row.awaitExistence(description, file: file, line: line)
+        row.tap()
     }
 
     /// One row of the Show/Season/Episode submenu `openDelete()` opens on a
@@ -534,13 +708,25 @@ struct AssetDetailScreen: Screen {
         app.collectionViews.cells.buttons[entityName]
     }
 
+    /// The open Delete submenu's last row: All Watched (#437), which sits
+    /// below its own divider and, being localized copy, can't be found by
+    /// its label (and has no identifier, as above).
+    var lastDeleteRow: XCUIElement {
+        app.collectionViews.cells.allElementsBoundByIndex.last?.buttons.firstMatch
+            ?? app.collectionViews.cells.buttons.firstMatch
+    }
+
+    /// The confirmation dialog's message, as one text.
+    func deleteConfirmationText(containing text: String) -> XCUIElement {
+        app.sheets.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+    }
+
     /// Reaches "Add to Playlist" and taps it, opening `AddToPlaylistSheet`.
     /// On a show/episode page this instead opens the Show/Season/Episode
     /// submenu — see `addToPlaylistScope(_:)`.
     func openAddToPlaylist(file: StaticString = #filePath, line: UInt = #line) {
         openActionsOverflow(file: file, line: line)
-        addToPlaylistButton.awaitExistence("the Add to Playlist action", file: file, line: line)
-        addToPlaylistButton.tap()
+        tapOverflowRow(addToPlaylistButton, "the Add to Playlist action", file: file, line: line)
     }
 
     /// One row of the Add to Playlist submenu on a show/episode page, keyed
@@ -554,6 +740,15 @@ struct AssetDetailScreen: Screen {
     /// `app.sheets` because a bare `app.buttons[...]` subscript matches
     /// labels as well as identifiers, so an unscoped lookup can collide with
     /// the control that raised the dialog.
+    /// The "Couldn't delete" alert's message, as one text.
+    func deleteErrorText(containing text: String) -> XCUIElement {
+        app.alerts.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+    }
+
+    var deleteErrorOKButton: XCUIElement {
+        app.alerts.buttons.matching(identifier: A11yID.AssetDetail.deleteErrorOKButton).firstMatch
+    }
+
     var deleteConfirmButton: XCUIElement {
         app.sheets.buttons.matching(identifier: A11yID.AssetDetail.deleteConfirmButton).firstMatch
     }
@@ -581,6 +776,51 @@ struct AssetDetailScreen: Screen {
         app.buttons[A11yID.AssetDetail.episodeRow(episodeID)]
     }
 
+    /// A show's episode row's thumbnail, which plays that episode.
+    func episodePlayButton(_ episodeID: String) -> XCUIElement {
+        app.buttons[A11yID.AssetDetail.episodePlayButton(episodeID)]
+    }
+
+    /// One button of the "Choose a Version" dialog, by the version's source
+    /// id (`A11yID.Versions.option(_:)`). Matched on the identifier alone:
+    /// `app.buttons[...]` would also match a label.
+    func versionOption(_ mediaSourceID: String) -> XCUIElement {
+        app.buttons.matching(identifier: A11yID.Versions.option(mediaSourceID)).firstMatch
+    }
+
+    /// Any of the dialog's version buttons, to tell whether it is up at all.
+    var anyVersionOption: XCUIElement {
+        app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", A11yID.Versions.option(""))).firstMatch
+    }
+
+    /// Dismisses a version question (the single title's, or a season's)
+    /// without answering it, by a tap outside it, as a person would.
+    ///
+    /// As a popover (an iPad, the iPhone Duo open or closed) the tap goes to
+    /// the popover's dismiss region, near whichever edge, top or bottom, the
+    /// popover is farther from, and 30% across: clear of the Duo's vertical
+    /// side bar, which isn't part of the region (a tap there closed
+    /// nothing), and of a book-pose fold at the centre, where a touch does
+    /// nothing. Never at a point of `app`'s frame: on
+    /// the Duo's inner display XCUITest reports the app's frame in the
+    /// display's native portrait (669 by 951) while the window and every
+    /// element are laid out held wide (951 by 669), so
+    /// `app.coordinate(withNormalizedOffset:)` landed on the Play button the
+    /// popover hangs from and closed nothing (nightly, 2026-11-16: open,
+    /// book and tabletop). Escape doesn't close it either. Without a
+    /// popover (an iPhone's dialog) a tap near the top of the window does,
+    /// above the dialog.
+    func dismissVersionQuestion() {
+        let region = app.otherElements["PopoverDismissRegion"]
+        let popover = app.popovers.firstMatch
+        guard region.exists, popover.exists else {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)).tap()
+            return
+        }
+        let dy: CGFloat = popover.frame.midY > region.frame.midY ? 0.12 : 0.88
+        region.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: dy)).tap()
+    }
+
     func awaitLoaded(file: StaticString = #filePath, line: UInt = #line) {
         playButton.awaitExistence("the detail page's play button", file: file, line: line)
     }
@@ -590,11 +830,38 @@ struct AssetDetailScreen: Screen {
         playButton.tap()
     }
 
+    /// `DetailTabsView`'s segment by `A11yID.AssetDetail.tab(_:)`'s name.
+    func tab(_ name: String) -> XCUIElement { app.buttons[A11yID.AssetDetail.tab(name)] }
+
+    /// Every Cast & Crew card on the page.
+    var castMembers: XCUIElementQuery {
+        app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH %@", A11yID.AssetDetail.castMember("")))
+    }
+    var detailsContainer: XCUIElement { app.staticTexts[A11yID.AssetDetail.detailsContainer] }
+    var detailsVideoCodec: XCUIElement { app.staticTexts[A11yID.AssetDetail.detailsVideoCodec] }
+
+    /// Scrolls the tabs into view, then taps one. The swipe is on the About
+    /// tab's synopsis, never `app.swipeUp()`, which on the Duo starts on the
+    /// fold; the tabs fill only part of a phone's first screen below the hero.
+    func openTab(_ name: String, file: StaticString = #filePath, line: UInt = #line) {
+        awaitLoaded(file: file, line: line)
+        let segment = tab(name)
+        segment.awaitExistence("the \(name) tab", file: file, line: line)
+        for _ in 0..<4 where !segment.isHittable && synopsis.exists { synopsis.swipeUp() }
+        segment.tap()
+    }
+
     /// One playlist member row — see `A11yID.Playlist.row(_:)`'s doc
     /// comment for why this needs its own identifier rather than being
     /// found by label.
     func playlistRow(_ playlistItemID: String) -> XCUIElement {
         app.buttons[A11yID.Playlist.row(playlistItemID)]
+    }
+
+    /// The row's thumbnail, which plays the member.
+    func playlistPlayButton(_ playlistItemID: String) -> XCUIElement {
+        app.buttons[A11yID.Playlist.playButton(playlistItemID)]
     }
 
     /// The row's `.contextMenu` "Remove from Playlist" action — the only
@@ -708,7 +975,7 @@ struct AddToPlaylistScreen: Screen {
         nameField.typeText(name)
 
         createButton.awaitExistence("the Create button", file: file, line: line)
-        createButton.awaitStableFrame()
+        createButton.awaitStillAfterTyping(keyboard: app.keyboards.firstMatch)
         createButton.tap()
 
         createConfirmButton.awaitExistence("the create confirmation", file: file, line: line)
@@ -751,24 +1018,44 @@ struct PlayerScreen: Screen {
     /// button stands in: it exists only while the player is up, which is the
     /// same claim a root identifier would have made.
     var closeButton: XCUIElement { app.buttons[A11yID.Player.closeButton] }
+    var title: XCUIElement { app.descendants(matching: .any)[A11yID.Player.title] }
     var playPauseButton: XCUIElement { app.buttons[A11yID.Player.playPauseButton] }
     var skipForwardButton: XCUIElement { app.buttons[A11yID.Player.skipForwardButton] }
     var skipBackwardButton: XCUIElement { app.buttons[A11yID.Player.skipBackwardButton] }
     var skipSegmentButton: XCUIElement { app.descendants(matching: .any)[A11yID.Player.skipSegmentButton] }
+    /// VoiceOver-only, like `voiceOverControlsButton`.
+    var skipSegmentDismissButton: XCUIElement { app.buttons[A11yID.Player.skipSegmentDismissButton] }
+    /// VoiceOver-only: mounted under `-UITestSimulateVoiceOver`, whether or
+    /// not the controls are showing.
+    var voiceOverControlsButton: XCUIElement { app.buttons[A11yID.Player.voiceOverControlsButton] }
+    var nextUpCard: XCUIElement { app.descendants(matching: .any)[A11yID.Player.nextUpCard] }
+    var nextUpPlayNow: XCUIElement { app.buttons[A11yID.Player.nextUpPlayNow] }
+    var nextUpCancel: XCUIElement { app.buttons[A11yID.Player.nextUpCancel] }
+    var nextUpDeleteAndPlayNext: XCUIElement { app.buttons[A11yID.Player.nextUpDeleteAndPlayNext] }
     var scrubber: XCUIElement { app.descendants(matching: .any)[A11yID.Player.scrubber] }
     var elapsedLabel: XCUIElement { app.descendants(matching: .any)[A11yID.Player.elapsedLabel] }
+    var remainingLabel: XCUIElement { app.descendants(matching: .any)[A11yID.Player.remainingLabel] }
     var tracksButton: XCUIElement { app.buttons[A11yID.Player.tracksButton] }
     var chaptersButton: XCUIElement { app.buttons[A11yID.Player.chaptersButton] }
     var chapterPicker: XCUIElement { app.descendants(matching: .any)[A11yID.Player.chapterPicker] }
     var statsButton: XCUIElement { app.buttons[A11yID.Player.statsButton] }
     var statsPageIndicator: XCUIElement { app.staticTexts[A11yID.Player.statsPageIndicator] }
     var rotationLockButton: XCUIElement { app.buttons[A11yID.Player.rotationLockButton] }
+    /// Mounted only while the engine reports PiP possible (the
+    /// `pictureInPicture` scenario).
+    var pictureInPictureButton: XCUIElement { app.buttons[A11yID.Player.pictureInPictureButton] }
+    var pictureInPictureOverlay: XCUIElement { app.descendants(matching: .any)[A11yID.Player.pictureInPictureOverlay] }
+    var reconnectingLabel: XCUIElement { app.descendants(matching: .any)[A11yID.Player.reconnecting] }
 
     /// The value half of a stats row, keyed by its English label. Rows on
     /// every page resolve — see `A11yID.Player.statsValue(_:)`.
     func statsValue(_ rowLabel: String) -> XCUIElement {
         app.staticTexts[A11yID.Player.statsValue(rowLabel)]
     }
+
+    /// The stats panel's Version value, present only for a title with more
+    /// than one version (#289).
+    var statsVersionValue: XCUIElement { app.staticTexts[A11yID.PlaybackStats.versionValue] }
 
     /// The close button appearing means the controls overlay is up and
     /// drivable, not merely that the cover presented. Launched with
@@ -826,6 +1113,27 @@ struct PlayerScreen: Screen {
     var audioOffsetBack: XCUIElement { app.descendants(matching: .any)[A11yID.Player.audioOffsetBack] }
     func audioOffsetScope(_ key: String) -> XCUIElement { app.buttons[A11yID.Player.audioOffsetScope(key)] }
 
+    /// The top row's moon; its value reads "On" or "Off".
+    var nightButton: XCUIElement { app.buttons[A11yID.Player.nightButton] }
+    /// The Night panel's switches (value "1" or "0"). Tap a switch's own
+    /// knob, `.switches.firstMatch`, as `ProfileJourneyTests` does: the
+    /// row's centre is its label.
+    var nightToggle: XCUIElement { app.switches[A11yID.Player.nightToggle] }
+    var nightAudioToggle: XCUIElement { app.switches[A11yID.Player.nightAudio] }
+    /// A level's value text ("60%"), or under VoiceOver its whole row, one
+    /// adjustable element.
+    var nightVolume: XCUIElement { app.descendants(matching: .any)[A11yID.Player.nightVolume] }
+    var nightBrightness: XCUIElement { app.descendants(matching: .any)[A11yID.Player.nightBrightness] }
+    /// `level` is `volume` or `brightness`; `control` `min`, `decrease`,
+    /// `increase` or `max`.
+    func nightControl(_ level: String, _ control: String) -> XCUIElement {
+        app.buttons[A11yID.Player.nightControl(level, control)]
+    }
+    var nightScheduleSummary: XCUIElement { app.staticTexts[A11yID.Player.nightScheduleSummary] }
+    /// The capsule saying the schedule switched Night Mode; its label is the
+    /// message.
+    var nightModeNotice: XCUIElement { app.descendants(matching: .any)[A11yID.Player.nightModeNotice] }
+
     /// The composited libass bitmap. Present only while an authored ASS
     /// track is selected AND libass has produced a frame, so its mere
     /// existence is the assertion; its `label` carries the cue text.
@@ -849,6 +1157,16 @@ extension AssetDetailScreen {
     /// `DownloadButton`'s one identifier, shared across every state
     /// (idle/resolving/downloading/downloaded) — see its doc comment.
     var downloadButton: XCUIElement { app.buttons[A11yID.AssetDetail.downloadButton] }
+
+    /// Holds the Download button, which opens the advanced options sheet
+    /// instead of starting a download.
+    @discardableResult
+    func openAdvancedDownloadOptions(file: StaticString = #filePath, line: UInt = #line) -> AdvancedDownloadOptionsScreen {
+        downloadButton.awaitExistence("the Download button", file: file, line: line).press(forDuration: 1)
+        let sheet = AdvancedDownloadOptionsScreen(app: app)
+        sheet.downloadButton.awaitExistence("the advanced options sheet's Download", file: file, line: line)
+        return sheet
+    }
 
     /// Waits for the download button to reach its "Downloaded" state.
     ///
@@ -875,6 +1193,73 @@ extension AssetDetailScreen {
     }
 }
 
+// MARK: - Asset detail (season download)
+
+extension AssetDetailScreen {
+    /// `SeasonDownloadButton`, for the season the episode list shows.
+    var seasonDownloadButton: XCUIElement { app.buttons[A11yID.AssetDetail.seasonDownloadButton] }
+
+    /// One option of a season download's single version question
+    /// ("Download Season in Which Version?"), by its label's position.
+    /// Matched on the identifier alone, as `versionOption(_:)` is.
+    func bulkVersionOption(_ index: Int) -> XCUIElement {
+        app.buttons.matching(identifier: A11yID.Versions.bulkOption(index)).firstMatch
+    }
+
+    /// `BulkVersionChoiceSheet`'s Version menu for one episode.
+    func bulkRowPicker(_ episodeID: String) -> XCUIElement {
+        app.buttons.matching(identifier: A11yID.Versions.bulkRowPicker(episodeID)).firstMatch
+    }
+
+    var bulkDownloadButton: XCUIElement { app.buttons[A11yID.Versions.bulkDownloadButton] }
+    var bulkCancelButton: XCUIElement { app.buttons[A11yID.Versions.bulkCancelButton] }
+
+    /// Picks `versionID` in the per-episode sheet's row for `episodeID`.
+    func selectBulkVersion(
+        episodeID: String, versionID: String, file: StaticString = #filePath, line: UInt = #line
+    ) {
+        bulkRowPicker(episodeID).awaitExistence("\(episodeID)'s Version menu", file: file, line: line).tap()
+        app.buttons[A11yID.Versions.bulkRowOption(episodeID, versionID)]
+            .awaitExistence("the \(versionID) option", file: file, line: line).tap()
+    }
+
+    /// Switches the episode list to `seasonID` through the season menu.
+    func selectSeason(_ seasonID: String, file: StaticString = #filePath, line: UInt = #line) {
+        app.buttons[A11yID.AssetDetail.seasonPicker]
+            .awaitExistence("the season menu", file: file, line: line).tap()
+        app.buttons[A11yID.AssetDetail.seasonOption(seasonID)]
+            .awaitExistence("the menu's \(seasonID) option", file: file, line: line).tap()
+    }
+
+    /// Taps `seasonDownloadButton` and waits for every episode of the season
+    /// to finish. Like `awaitDownloadCompletion`, it reads the label, the
+    /// only thing that changes between the button's states.
+    func downloadSeasonAndWait(
+        timeout: TimeInterval = UITestCase.defaultTimeout,
+        file: StaticString = #filePath, line: UInt = #line
+    ) {
+        seasonDownloadButton.awaitExistence("the season's download button", file: file, line: line).tap()
+        awaitSeasonDownloaded(timeout: timeout, file: file, line: line)
+    }
+
+    /// Waits for `seasonDownloadButton` to read Season Downloaded, once the
+    /// download has been started (and any version question answered).
+    func awaitSeasonDownloaded(
+        timeout: TimeInterval = UITestCase.defaultTimeout,
+        file: StaticString = #filePath, line: UInt = #line
+    ) {
+        let downloaded = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label CONTAINS[c] %@", "Season Downloaded"),
+            object: seasonDownloadButton
+        )
+        XCTAssertEqual(
+            XCTWaiter().wait(for: [downloaded], timeout: timeout), .completed,
+            "The season's download button never reached Season Downloaded; its label is \"\(seasonDownloadButton.label)\".",
+            file: file, line: line
+        )
+    }
+}
+
 // MARK: - Downloads
 
 struct DownloadsScreen: Screen {
@@ -891,6 +1276,28 @@ struct DownloadsScreen: Screen {
     func standaloneRow(itemID: String) -> XCUIElement {
         app.descendants(matching: .any)[A11yID.Downloads.row("standalone-\(itemID)")]
     }
+
+    /// A show's row, grouping two or more of its downloaded episodes.
+    func showRow(seriesID: String) -> XCUIElement {
+        app.descendants(matching: .any)[A11yID.Downloads.row("show-\(seriesID)")]
+    }
+
+    /// A season row on a downloaded show's page.
+    func seasonRow(seasonID: String) -> XCUIElement {
+        app.descendants(matching: .any)[A11yID.Downloads.seasonRow(seasonID)]
+    }
+
+    /// An episode row (or tile) on a downloaded show's or season's page.
+    func episodeRow(itemID: String) -> XCUIElement {
+        app.descendants(matching: .any)[A11yID.Downloads.episodeRow(itemID)]
+    }
+
+    /// A downloaded title's About/Cast & Crew/Details segment, by
+    /// `A11yID.Downloads.tab(_:)`'s name.
+    func detailTab(_ name: String) -> XCUIElement { app.buttons[A11yID.Downloads.tab(name)] }
+
+    /// The downloaded title's Details tab's Version value (#289).
+    var detailsVersionValue: XCUIElement { app.staticTexts[A11yID.Downloads.detailsVersionValue] }
 
     /// Selects every row and deletes them, confirming the dialog.
     ///
@@ -921,22 +1328,23 @@ struct DownloadsScreen: Screen {
 struct QuickConnectApprovalScreen: Screen {
     let app: XCUIApplication
 
+    var instructions: XCUIElement { app.staticTexts[A11yID.QuickConnectApproval.instructions] }
     var codeField: XCUIElement { app.textFields[A11yID.QuickConnectApproval.codeField] }
     var authorizeButton: XCUIElement { app.buttons[A11yID.QuickConnectApproval.authorizeButton] }
     var errorMessage: XCUIElement { app.descendants(matching: .any)[A11yID.QuickConnectApproval.errorMessage] }
     var successMessage: XCUIElement { app.descendants(matching: .any)[A11yID.QuickConnectApproval.successMessage] }
     var doneButton: XCUIElement { app.buttons[A11yID.QuickConnectApproval.doneButton] }
 
-    /// Replaces whatever is in the field, then taps Authorize. The field
-    /// takes focus on appear, but is tapped anyway so a retry after an error
-    /// doesn't depend on that.
+    /// Replaces whatever is in the field with `code`, whose sixth digit
+    /// submits it: there's no Authorize to tap, so every journey through here
+    /// checks that (TQ-20). The field takes focus on appear, but is tapped
+    /// anyway so a retry after an error doesn't depend on that.
     func authorize(code: String, file: StaticString = #filePath, line: UInt = #line) {
         codeField.tap()
         if let current = codeField.value as? String, !current.isEmpty, current != codeField.placeholderValue {
             codeField.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: current.count))
         }
         codeField.typeText(code)
-        authorizeButton.tap()
     }
 }
 
@@ -1029,6 +1437,9 @@ struct ProfileScreen: Screen {
 
     var quickConnectRow: XCUIElement { app.buttons[A11yID.Profile.quickConnectRow] }
 
+    /// The account details' Certificate row, present only with a stored trust.
+    var certificateRow: XCUIElement { app.descendants(matching: .any)[A11yID.Profile.certificateRow] }
+
     /// Opens the account details and pushes Quick Connect from them.
     @discardableResult
     func openQuickConnect(file: StaticString = #filePath, line: UInt = #line) -> QuickConnectApprovalScreen {
@@ -1051,5 +1462,148 @@ struct ProfileScreen: Screen {
         let confirm = app.sheets.buttons["Change Server"]
         confirm.awaitExistence("the change-server confirmation dialog", file: file, line: line)
         confirm.tap()
+    }
+
+    /// Opens Downloads settings: the Downloads row on the one list, the
+    /// Downloads pane in the split layout, whose root it is.
+    @discardableResult
+    func openDownloadsSettings(file: StaticString = #filePath, line: UInt = #line) -> DownloadsSettingsScreen {
+        awaitLoaded(file: file, line: line)
+        if usesSplitLayout {
+            selectPane(A11yID.Profile.downloadsPane, file: file, line: line)
+        } else {
+            tapRow(A11yID.Profile.downloadsSettingsLink, file: file, line: line)
+        }
+        let screen = DownloadsSettingsScreen(app: app)
+        screen.resolutionPicker.awaitExistence("Downloads settings' Resolution picker", file: file, line: line)
+        return screen
+    }
+
+    /// Opens License or Privacy Policy (`link` is its row's identifier),
+    /// from the About pane in the split layout.
+    func openAboutPage(_ link: String, file: StaticString = #filePath, line: UInt = #line) {
+        awaitLoaded(file: file, line: line)
+        if usesSplitLayout { selectPane(A11yID.Profile.aboutPane, file: file, line: line) }
+        tapRow(link, file: file, line: line)
+    }
+
+    private func selectPane(_ pane: String, file: StaticString, line: UInt) {
+        let row = app.descendants(matching: .any).matching(identifier: pane).firstMatch
+        row.awaitExistence("the \(pane) pane", file: file, line: line)
+        row.tap()
+    }
+
+    /// Scrolls the settings list until the row is hittable, then taps it.
+    /// Scrolling first: the list makes a row only once it's near the screen.
+    private func tapRow(_ identifier: String, file: StaticString, line: UInt) {
+        let row = app.buttons[identifier]
+        for _ in 0..<8 where !(row.exists && row.isHittable) { scrollSettings() }
+        row.awaitExistence("the \(identifier) row", file: file, line: line)
+        row.tap()
+    }
+}
+
+/// Profile → Downloads (`DownloadsSettingsView`).
+struct DownloadsSettingsScreen: Screen {
+    let app: XCUIApplication
+
+    var resolutionPicker: XCUIElement { app.buttons[A11yID.DownloadsSettings.resolutionPicker] }
+    var qualityPicker: XCUIElement { app.buttons[A11yID.DownloadsSettings.qualityPicker] }
+    var simultaneousSlider: XCUIElement { app.sliders[A11yID.DownloadsSettings.simultaneousSlider] }
+    var wifiOnlyToggle: XCUIElement { app.switches[A11yID.DownloadsSettings.wifiOnlyToggle] }
+    var advancedLink: XCUIElement { app.buttons[A11yID.Profile.qualityLadderLink] }
+
+    /// What the Quality picker shows: its label and value together, since
+    /// the menu-style picker puts the choice in one or the other by OS.
+    var qualityReading: String {
+        "\(qualityPicker.label)|\(qualityPicker.value as? String ?? "")"
+    }
+
+    /// Pushes the quality ladder from the Advanced row.
+    @discardableResult
+    func openQualityLadder(file: StaticString = #filePath, line: UInt = #line) -> QualityLadderScreen {
+        advancedLink.awaitExistence("the Advanced row", file: file, line: line).tap()
+        let screen = QualityLadderScreen(app: app)
+        screen.resetAll.awaitExistence("the ladder's Reset All", file: file, line: line)
+        return screen
+    }
+}
+
+/// Downloads → Advanced (`DownloadsQualityLadderView`).
+struct QualityLadderScreen: Screen {
+    let app: XCUIApplication
+
+    var resetAll: XCUIElement { app.buttons[A11yID.DownloadsSettings.ladderResetAll] }
+    /// The dialog's button. `firstMatch`: the iPhone's dialog reports it twice.
+    var resetAllConfirm: XCUIElement {
+        app.buttons.matching(identifier: A11yID.DownloadsSettings.ladderResetAllConfirm).firstMatch
+    }
+
+    /// The device's default resolution (`DownloadResolution.deviceClassDefault`:
+    /// 1080p on an iPad, 720p on an iPhone, the Duo included), whose cells
+    /// set what Downloads settings' Quality shows.
+    static var defaultResolution: String {
+        UIDevice.current.userInterfaceIdiom == .pad ? "hd1080p" : "hd720p"
+    }
+
+    /// A cell's field, scrolled into view: the list makes a section only
+    /// once it's near the screen, and 720p is the third.
+    func revealField(_ resolution: String, _ preset: String, file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
+        let cell = field(resolution, preset)
+        for _ in 0..<6 where !(cell.exists && cell.isHittable) { ProfileScreen(app: app).scrollSettings() }
+        return cell.awaitExistence("the \(resolution) \(preset) cell", file: file, line: line)
+    }
+
+    /// Replaces a cell's digits with `kbps`. Taps at the field's trailing
+    /// edge, where its right-aligned digits end: a tap at its centre put the
+    /// cursor before them, so the deletes removed nothing.
+    func type(_ kbps: String, into field: XCUIElement) {
+        field.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        let existing = (field.value as? String)?.count ?? 0
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: existing) + kbps)
+    }
+
+    /// Closes the iPad's number-pad popover, whose first outside tap does
+    /// nothing else (TQ-20), by tapping the row left of `field`, where its
+    /// labels are. Harmless on an iPhone, where the docked pad stays up
+    /// and the bar's buttons stay reachable above it.
+    func dismissNumberPad(from field: XCUIElement) {
+        field.coordinate(withNormalizedOffset: CGVector(dx: -1.5, dy: 0.5)).tap()
+    }
+
+    func field(_ resolution: String, _ preset: String) -> XCUIElement {
+        app.textFields[A11yID.DownloadsSettings.ladderField(resolution, preset)]
+    }
+
+    func resetButton(_ resolution: String, _ preset: String) -> XCUIElement {
+        app.buttons[A11yID.DownloadsSettings.ladderReset(resolution, preset)]
+    }
+}
+
+/// The sheet a long press on the detail page's Download button opens
+/// (`AdvancedDownloadOptionsView`).
+struct AdvancedDownloadOptionsScreen: Screen {
+    let app: XCUIApplication
+
+    /// Shown only for a title with two or more versions (#289).
+    var versionPicker: XCUIElement { app.buttons[A11yID.AdvancedDownloadOptions.versionPicker] }
+    var resolutionPicker: XCUIElement { app.buttons[A11yID.AdvancedDownloadOptions.resolutionPicker] }
+    var qualityPicker: XCUIElement { app.buttons[A11yID.AdvancedDownloadOptions.qualityPicker] }
+    var estimatedSize: XCUIElement { app.staticTexts[A11yID.AdvancedDownloadOptions.estimatedSize] }
+    var downloadButton: XCUIElement { app.buttons[A11yID.AdvancedDownloadOptions.downloadButton] }
+    var cancelButton: XCUIElement { app.buttons[A11yID.AdvancedDownloadOptions.cancelButton] }
+
+    /// Picks a Version from the picker's menu, by its source id.
+    func selectVersion(_ mediaSourceID: String, file: StaticString = #filePath, line: UInt = #line) {
+        versionPicker.awaitExistence("the sheet's Version picker", file: file, line: line).tap()
+        app.buttons[A11yID.AdvancedDownloadOptions.versionOption(mediaSourceID)]
+            .awaitExistence("the \(mediaSourceID) option", file: file, line: line).tap()
+    }
+
+    /// Picks a Quality from the picker's menu.
+    func selectQuality(_ preset: String, file: StaticString = #filePath, line: UInt = #line) {
+        qualityPicker.awaitExistence("the sheet's Quality picker", file: file, line: line).tap()
+        app.buttons[A11yID.AdvancedDownloadOptions.qualityOption(preset)]
+            .awaitExistence("the \(preset) option", file: file, line: line).tap()
     }
 }

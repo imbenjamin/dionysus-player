@@ -7,6 +7,11 @@ import SwiftUI
 /// Enter Server Address, which heads the field once it's open. Once a scan
 /// is over, Rescan scans again from an empty list.
 struct TVServerSetupView: View {
+    /// A `server?url=` link's address (#406, DEBUG builds only): the
+    /// address field opens with it filled in and focused; Connect is still
+    /// the person's press.
+    var linkedAddress: LinkedServerAddress? = nil
+
     @Environment(AppState.self) private var appState
     @State private var viewModel = ServerSetupViewModel()
     @FocusState private var focusedServer: DiscoveredServer.ID?
@@ -16,6 +21,36 @@ struct TVServerSetupView: View {
     /// server; the first one found takes focus unless they've moved already.
     @State private var userMovedFocus = false
     @State private var showsAddressEntry = false
+    /// The HTTP fallback's question on show (#429), mirrored from the view
+    /// model, whose own state stays set until `fallbackDismissed` answers it.
+    @State private var fallbackCover: FallbackCover?
+    /// What the question's cover was closed with; nil is Cancel or Menu.
+    @State private var fallbackAnswer: FallbackAnswer?
+
+    /// A discovered HTTPS server whose certificate fails, but which may answer
+    /// over plain HTTP: which port (when 8096 is silent), then whether to
+    /// connect unencrypted. iOS asks both in alerts; here each is a cover.
+    /// Before either, the certificate trust offer (#466), for typed and
+    /// discovered servers alike.
+    private enum FallbackCover: Identifiable {
+        case certificate(ServerSetupViewModel.CertificateTrustOffer)
+        case port(ServerSetupViewModel.HTTPPortRequest)
+        case offer(ServerSetupViewModel.InsecureFallbackOffer)
+
+        var id: String {
+            switch self {
+            case .certificate(let offer): "certificate.\(offer.configuration.baseURL).\(offer.details.fingerprint.base64EncodedString())"
+            case .port(let request): "port.\(request.server.id).\(request.problem ?? "")"
+            case .offer(let offer): "offer.\(offer.configuration.baseURL)"
+            }
+        }
+    }
+
+    private enum FallbackAnswer {
+        case certificate(CertificateTrustAnswer)
+        case tryPort(String, ServerSetupViewModel.HTTPPortRequest)
+        case connect
+    }
 
     var body: some View {
         TVBrandBackground {
@@ -84,11 +119,19 @@ struct TVServerSetupView: View {
                     }
                     if let error = viewModel.errorMessage {
                         Text(error).foregroundStyle(.red).font(.callout)
+                            .accessibilityIdentifier(A11yID.TV.Onboarding.serverSetupError)
                     }
                 }
             }
         }
         .onAppear { viewModel.startScanOnArrival() }
+        .onChange(of: linkedAddress, initial: true) { _, linked in
+            guard let linked else { return }
+            viewModel.address = linked.address
+            viewModel.syncHTTPSToggle(withAddress: linked.address)
+            userMovedFocus = true
+            showsAddressEntry = true
+        }
         // Enter Server Address turns into the field's heading, so the focus
         // it had is dropped and tvOS hands it to the server list's default.
         // A claim made as the field appears loses to that, so it's made
@@ -113,6 +156,74 @@ struct TVServerSetupView: View {
             if let message { AccessibilityNotification.Announcement(message).post() }
         }
         .onMoveCommand { _ in userMovedFocus = true }
+        .onChange(of: viewModel.certificateTrustOffer) { _, offer in
+            if let offer { fallbackCover = .certificate(offer) }
+        }
+        .onChange(of: viewModel.httpPortRequest) { _, request in
+            if let request { fallbackCover = .port(request) }
+        }
+        .onChange(of: viewModel.insecureFallbackOffer) { _, offer in
+            if let offer { fallbackCover = .offer(offer) }
+        }
+        // Answered once the cover has gone, as the Apple TV's other questions
+        // are, so a port that works can raise the next question cleanly.
+        .fullScreenCover(item: $fallbackCover, onDismiss: fallbackDismissed) { cover in
+            switch cover {
+            case .certificate(let offer):
+                TVCertificateTrustPage(offer: offer) { choice in
+                    fallbackAnswer = .certificate(choice)
+                }
+            case .port(let request):
+                TVHTTPPortPage(request: request) { text in
+                    fallbackAnswer = .tryPort(text, request)
+                }
+            case .offer(let offer):
+                // iOS's words; Cancel takes focus, so a stray Select doesn't
+                // send a password unencrypted.
+                TVConfirmation(
+                    title: Text("Connect Without Encryption?"),
+                    message: Text("\(offer.server.name)'s security certificate can't be verified, but the server also answers over unencrypted HTTP at \(offer.httpDisplayAddress). Your password and everything you watch would be sent without encryption, readable by others on this network."),
+                    action: Text("Connect Over HTTP"),
+                    actionIdentifier: A11yID.TV.Onboarding.insecureFallbackConfirm,
+                    isDestructive: false
+                ) { fallbackAnswer = .connect }
+            }
+        }
+    }
+
+    private func fallbackDismissed() {
+        let answer = fallbackAnswer
+        fallbackAnswer = nil
+        switch answer {
+        case .certificate(.trust):
+            Task {
+                if let configuration = await viewModel.trustOfferedCertificate() {
+                    appState.completeServerSetup(configuration)
+                }
+            }
+        case .certificate(.useHTTP):
+            Task { await viewModel.useUnencryptedHTTPInstead() }
+        case .certificate(.cancel):
+            viewModel.declineCertificateTrust()
+        case .tryPort(let text, let request):
+            Task {
+                await viewModel.tryHTTPPort(text, for: request)
+                // A port that fails again with the same reason is the same
+                // request, which `onChange` wouldn't see.
+                if let request = viewModel.httpPortRequest {
+                    fallbackCover = .port(request)
+                }
+            }
+        case .connect:
+            if let configuration = viewModel.acceptInsecureFallback() {
+                appState.completeServerSetup(configuration)
+            }
+        case nil:
+            // The certificate error stays on screen, with the servers found.
+            viewModel.declineCertificateTrust()
+            viewModel.cancelHTTPPortRequest()
+            viewModel.declineInsecureFallback()
+        }
     }
 
     private func serverRow(_ server: DiscoveredServer) -> some View {

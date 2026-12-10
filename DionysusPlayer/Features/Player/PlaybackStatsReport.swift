@@ -16,11 +16,17 @@ enum PlaybackStatsReport {
         /// Keys the value's accessibility identifier where the label isn't
         /// unique (Video and Audio both have a "Decoder").
         let id: String
+        /// The value's whole accessibility identifier, the same on both
+        /// platforms, overriding each renderer's own `id`-keyed scheme
+        /// (`A11yID.Player.statsValue`, `A11yID.TV.Player.statsValue`) so one
+        /// journey helper reads it on either app. `nil` for nearly every row.
+        let valueIdentifier: String?
 
-        init(_ label: String, _ value: String, id: String? = nil) {
+        init(_ label: String, _ value: String, id: String? = nil, valueIdentifier: String? = nil) {
             self.label = label
             self.value = value
             self.id = id ?? label
+            self.valueIdentifier = valueIdentifier
         }
     }
 
@@ -93,7 +99,10 @@ enum PlaybackStatsReport {
 // MARK: - Sections
 
 extension PlaybackStatsReport {
-    static func video(_ stats: PlaybackStats, sourceVideoStream stream: MediaStream?) -> Section {
+    /// `versionLabel` (`PlayerViewModel.activeVersionLabel`) leads the section
+    /// as "Version" when the title has more than one: everything below it
+    /// describes that file, so it says which one (#289).
+    static func video(_ stats: PlaybackStats, sourceVideoStream stream: MediaStream?, versionLabel: String?) -> Section {
         // `stats.videoSize`/`.frameRate`/`.bitrate` come from AetherEngine's
         // source probe, which never runs on the `nativeRemoteHLS` bypass
         // route — so all three stay `nil` for the life of such a session, not
@@ -115,6 +124,9 @@ extension PlaybackStatsReport {
             Row("Color", stats.colorDescription ?? StreamFormatDescription.color(stream) ?? "—"),
             Row("Source Color", stats.sourceColorFormat)
         ]
+        if let versionLabel {
+            rows.insert(Row("Version", versionLabel, valueIdentifier: A11yID.PlaybackStats.versionValue), at: 0)
+        }
         if stats.sourceColorFormat.hasPrefix("Dolby Vision") {
             rows.append(Row("Enhancement Layer", describeEnhancementLayer(stream?.videoRangeType)))
         }
@@ -166,7 +178,29 @@ extension PlaybackStatsReport {
         if let spatialAudio = stats.spatialAudio {
             rows.append(Row("Spatial Audio", spatialAudio))
         }
+        if let nightMode = stats.nightMode {
+            rows.append(Row("Night Mode", nightMode))
+        }
         return Section(title: String(localized: "Audio"), rows: rows)
+    }
+
+    /// The "Night Mode" row's value: the parts in force, each left out at its
+    /// normal value, so nil when Night Mode is off (its effect is `.none`).
+    static func describeNightMode(_ effect: NightModeEffect, nightAudioState: NightAudioState) -> String? {
+        var parts: [String] = []
+        if effect.nightAudio {
+            parts.append(nightAudioState == .unavailable
+                ? String(localized: "Night Audio unavailable") : String(localized: "Night Audio"))
+        }
+        let volume = Int((effect.volume * 100).rounded())
+        if volume < 100 {
+            parts.append(String(localized: "Volume \(volume)%"))
+        }
+        let brightness = Int(((1 - effect.dimOpacity) * 100).rounded())
+        if brightness < 100 {
+            parts.append(String(localized: "Brightness \(brightness)%"))
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     /// `zoomMode` is `nil` on the Apple TV, which has no zoom.

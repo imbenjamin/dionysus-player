@@ -129,6 +129,93 @@ final class AssetDetailViewModel {
         orderedPlaylistItems.first(where: { !$0.isPlayed }) ?? orderedPlaylistItems.first
     }
 
+    /// What a `dionysus://play/<id>` link plays from this page (#406): what
+    /// the page's own Play would. A show or season plays its Play episode
+    /// (`showPlaybackEpisode`); a playlist its Play target, with the rest
+    /// queued by the page; a collection its first title alone, as its page
+    /// has no Play of its own (Benjamin, 2026-11-11); anything else itself,
+    /// if it's video. Nil where there's nothing to play: audio, a folder or
+    /// library, an empty show, collection or playlist. Read once
+    /// `loadState` is `.loaded`, when each of those has been fetched.
+    var linkPlaybackTarget: MediaItem? {
+        guard let item, !item.isAudioContent else { return nil }
+        switch item.kind {
+        case .series, .season: return showPlaybackEpisode
+        case .playlist: return playlistResumeTarget
+        case .boxSet: return collectionItems.first
+        default: return item.dto.mediaType == "Video" ? item : nil
+        }
+    }
+
+    /// The session a play link starts from this page (#406), on both apps:
+    /// `memberID` (`?playlist=`) plays that member, with the rest of this
+    /// playlist after it as tapping its row does, or alone, with a notice,
+    /// if it isn't one; otherwise `linkPlaybackTarget`. The link's version,
+    /// else the one remembered for the title; for the Top Shelf's Play with
+    /// no version named, none, since the caller asks first
+    /// (`linkVersionDecision`) and fills it in. Nil where there's nothing to
+    /// play. Read once `loadState` is `.loaded`.
+    func linkPlaybackRequest(memberID: String? = nil, overrides: PlaybackLinkOverrides) -> PlaybackRequest? {
+        var overrides = overrides
+        let targetID: String
+        if let memberID {
+            if !orderedPlaylistItems.contains(where: { $0.id == memberID }) {
+                overrides.notices.append(String(localized: "That title isn't in this playlist, so it plays alone."))
+            }
+            targetID = memberID
+        } else if let target = linkPlaybackTarget {
+            targetID = target.id
+        } else {
+            return nil
+        }
+        let remembered = overrides.fromTopShelf ? nil : preferredMediaSourceID(forPlayableItem: targetID)
+        return PlaybackRequest(
+            itemID: targetID,
+            mediaSourceID: overrides.mediaSourceID ?? remembered,
+            linkOverrides: overrides.isEmpty ? nil : overrides
+        )
+    }
+
+    /// Whether a play link asks which version first (#289, D3), decided as
+    /// the page's own Play decides (`playbackDecision(for:isResume:)`): only
+    /// for the Top Shelf's Play (`fromTopShelf`) with no `source` named. Nil
+    /// for any other link, which never asks: `linkPlaybackRequest` has its
+    /// version already. Read once `loadState` is `.loaded`.
+    func linkVersionDecision(memberID: String? = nil, overrides: PlaybackLinkOverrides) async -> MediaVersionChoice? {
+        guard overrides.fromTopShelf, overrides.mediaSourceID == nil else { return nil }
+        let target = memberID.map { id in orderedPlaylistItems.first { $0.id == id } } ?? linkPlaybackTarget
+        guard let target else { return .play(mediaSourceID: nil) }
+        return await playbackDecision(for: target, isResume: target.canResume)
+    }
+
+    /// Every level's own trailer (#34), broadest first: the show's, then the
+    /// season's, then an episode's (iOS's rail, the Apple TV's menu;
+    /// Benjamin, 2026-12-04); a movie is itself. On a show's page the season
+    /// is the picked one (`selectedSeasonID`, else `initialSeasonID`). `page`
+    /// is what the page is on when that isn't `item`: the Apple TV's show
+    /// page passes the episode Play starts.
+    func trailerChoices(selectedSeasonID: String?, on page: MediaItem? = nil) -> [TrailerChoice] {
+        guard let item = page ?? item else { return [] }
+        let season = { (id: String?) in self.seasons.first { $0.id == id } }
+        let levels: [MediaItem?]
+        if item.kind == .episode {
+            levels = [seriesItem, season(item.dto.seasonId), item]
+        } else if seriesID != nil {
+            levels = [seriesItem ?? item, season(selectedSeasonID ?? initialSeasonID)]
+        } else {
+            levels = [item]
+        }
+        return levels.compactMap { $0.flatMap(TrailerChoice.resolve) }
+    }
+
+    /// The session that plays `owner`'s trailer file from the start, titled
+    /// for it; nil when the server lists none (a stale `LocalTrailerCount`).
+    func trailerFileRequest(for owner: MediaItem) async throws -> PlaybackRequest? {
+        guard let trailer = try await client.localTrailers(userID: userID, itemID: owner.id).first else { return nil }
+        return PlaybackRequest(
+            itemID: trailer.id, startFromBeginning: true, trailerTitle: TrailerChoice.playerTitle(for: owner))
+    }
+
     /// The id `refreshItem()` re-fetches to keep `item` current: `itemID` itself
     /// for a Movie, Series or Episode load, but the Series' id for a Season load,
     /// where `item` was swapped to the Series' DTO.
@@ -173,6 +260,29 @@ final class AssetDetailViewModel {
     /// `preferredMediaSourceID(forPlayableItem:)`) continues the same one.
     func setPreferredMediaSourceID(_ mediaSourceID: String, forPlayableItem playableItemID: String) {
         versionPreferenceStore.setPreferredMediaSourceID(mediaSourceID, forItem: playableItemID, userID: userID)
+    }
+
+    /// Whether a person's Play, Resume or Restart of `item` plays a known
+    /// version or asks which (#289): every such start on this page, the main
+    /// button and every row alike, goes through here. A row's item has no
+    /// `MediaSources` and is fetched; a failed fetch plays the server's
+    /// default. `isResume` is whether `item` has a resume point
+    /// (`MediaItem.canResume`), for Restart as much as Resume. See
+    /// `MediaVersionResolver`.
+    func playbackDecision(for item: MediaItem, isResume: Bool) async -> MediaVersionChoice {
+        await versionResolver.decision(for: item, isResume: isResume)
+    }
+
+    /// The next item after auto-advance, when the player handed over no
+    /// decision of its own (`PlayerViewModel.nextItemVersionChoice` was still
+    /// `nil`): continues the version labelled `previousVersionLabel`, else
+    /// asks. See `MediaVersionResolver.continuation(forItemID:previousVersionLabel:)`.
+    func continuationDecision(forItemID itemID: String, previousVersionLabel: String?) async -> MediaVersionChoice {
+        await versionResolver.continuation(forItemID: itemID, previousVersionLabel: previousVersionLabel)
+    }
+
+    private var versionResolver: MediaVersionResolver {
+        MediaVersionResolver(client: client, userID: userID, preferences: versionPreferenceStore)
     }
 
     /// Guards on `loadState`, not `item`: a preloaded item makes `item` non-nil
@@ -338,6 +448,10 @@ final class AssetDetailViewModel {
             canEditPlaylist = await canEditPlaylistResult?.canEdit ?? false
 
             loadState = .loaded
+
+            // After `.loaded`, so a long show's episode list never holds the
+            // page; until it answers, Delete simply lacks All Watched.
+            await loadWatchedEpisodes()
         } catch {
             loadState = .failed(
                 (error as? LocalizedError)?.errorDescription ?? String(localized: "Couldn't load this title.")
@@ -384,17 +498,99 @@ final class AssetDetailViewModel {
         case popToRoot
     }
 
-    /// A folderless season's deletion that stopped partway: some episodes are
-    /// gone from the server and the rest aren't, which the message says, since
-    /// the plain error alone would read as nothing having happened.
-    struct PartialSeasonDeletionError: LocalizedError {
+    /// An episode-by-episode deletion (a folderless season, or All Watched)
+    /// that stopped partway: some episodes are gone from the server and the
+    /// rest aren't, which the message says, since the plain error alone would
+    /// read as nothing having happened.
+    ///
+    /// The page has been cleaned up as far as the deletion got (#491): it
+    /// drops seasons it emptied, and `outcome` says whether the page itself
+    /// went, to be acted on once the message has been read. `removedIDs` are
+    /// the episodes gone from the server, whose downloads iOS removes when
+    /// asked to.
+    struct PartialDeletionError: LocalizedError {
         let deletedCount: Int
         let totalCount: Int
         let underlying: Error
+        let removedIDs: Set<String>
+        /// `.stayAndRefresh`, or `.popOneLevel` when the page's own subject
+        /// went. Never `.popToRoot`: what failed is still on the server, so
+        /// the show is too.
+        let outcome: DeletionOutcome
 
         var errorDescription: String? {
             String(localized: "Deleted \(deletedCount) of \(totalCount) episodes, then stopped: \(underlying.localizedDescription)")
         }
+    }
+
+    /// The show's watched episodes, as All Watched would delete them (#437);
+    /// `nil` off a show, with nothing watched, or when the server won't let
+    /// this user delete one of them. See `loadWatchedEpisodes()`.
+    private(set) var watchedEpisodes: WatchedEpisodesDeletion?
+
+    /// Every episode of the show with a file, as `loadWatchedEpisodes()` last
+    /// read them: what `watchedEpisodes` is computed from, and which seasons
+    /// All Watched empties.
+    private var showEpisodes: [MediaItem] = []
+
+    /// Watched writes this page made that the server hasn't confirmed yet, by
+    /// episode. Jellyfin can take minutes to commit one, so without these a
+    /// Delete opened straight after marking an episode watched counted it out
+    /// (final review, I1). Each goes once a read agrees, or when playback
+    /// ends (playback changes what's watched).
+    private var watchedOverrides: [String: Bool] = [:]
+
+    /// Bumped as each `loadWatchedEpisodes()` starts, so only the latest one
+    /// lands (#491). It runs from a load, a refresh, a watched toggle and a
+    /// repair, which can overlap, and a read sent before a deletion that
+    /// answered after the repair's put the deleted episodes back in the menu.
+    private var watchedEpisodesGeneration = 0
+
+    /// Reads the show's episodes, every season at once, with `CanDelete` and
+    /// the user's watched status, into `watchedEpisodes`. Run as a show's page
+    /// loads and refreshes (after playback, a watched toggle, a deletion), so
+    /// the menu's row and count are ready when it opens. A failed fetch keeps
+    /// what was there.
+    func loadWatchedEpisodes() async {
+        guard let seriesID, let show = seriesItem else { return }
+        watchedEpisodesGeneration += 1
+        let generation = watchedEpisodesGeneration
+        guard let result = try? await client.episodes(seriesID: seriesID, userID: userID, fields: "CanDelete")
+        else { return }
+        let images = await client.makeImageURLBuilder()
+        guard generation == watchedEpisodesGeneration else { return }
+        // A missing episode (listed from metadata) has nothing to delete, and
+        // counts toward neither number.
+        showEpisodes = result.items
+            .filter { $0.locationType != "Virtual" }
+            .map { MediaItem(dto: $0, images: images) }
+        for episode in showEpisodes where watchedOverrides[episode.id] == episode.isPlayed {
+            watchedOverrides[episode.id] = nil
+        }
+        recomputeWatchedEpisodes(show: show)
+    }
+
+    /// `watchedEpisodes` from `showEpisodes` with `watchedOverrides` laid over.
+    private func recomputeWatchedEpisodes(show: MediaItem) {
+        // Watched is Played; a resume point alone isn't.
+        let watched = showEpisodes.filter { watchedOverrides[$0.id] ?? $0.isPlayed }
+        guard !watched.isEmpty, watched.allSatisfy(\.canDelete) else {
+            watchedEpisodes = nil
+            return
+        }
+        watchedEpisodes = WatchedEpisodesDeletion(show: show, watched: watched, totalCount: showEpisodes.count)
+    }
+
+    /// A watched write that succeeded, laid over the show's episodes until
+    /// the server agrees: the episode itself, or every episode of a season or
+    /// of the show.
+    private func applyWatchedWrite(itemID: String, watched: Bool) {
+        guard let show = seriesItem else { return }
+        let affected = itemID == show.id
+            ? showEpisodes
+            : showEpisodes.filter { $0.id == itemID || $0.dto.seasonId == itemID }
+        for episode in affected { watchedOverrides[episode.id] = watched }
+        recomputeWatchedEpisodes(show: show)
     }
 
     /// Items with a deletion in flight, disabling the control and showing a
@@ -411,6 +607,15 @@ final class AssetDetailViewModel {
     /// `AssetDetailView.onDisappear` cancels tracked tasks, and this one often
     /// ends in a dismissal that would cancel the request causing it, leaving the
     /// deletion half-done.
+    /// A Delete menu row's deletion: an entity, or a show's watched episodes.
+    @discardableResult
+    func delete(_ request: AssetDeleteRequest) async throws -> DeletionOutcome {
+        switch request {
+        case .item(let target): try await delete(target)
+        case .watchedEpisodes(let deletion): try await deleteWatchedEpisodes(deletion)
+        }
+    }
+
     @discardableResult
     func delete(_ target: MediaItem) async throws -> DeletionOutcome {
         deletingItemIDs.insert(target.id)
@@ -552,23 +757,7 @@ final class AssetDetailViewModel {
     /// Announced once, not per episode: every announcement starts a
     /// `refreshItem()` on any page beneath, each with its own user-data polling.
     private func deleteEpisodeByEpisode(season: MediaItem) async throws -> DeletionOutcome {
-        let episodes = folderlessSeasonEpisodes[season.id] ?? []
-        var removedIDs: Set<String> = []
-        for episode in episodes {
-            do {
-                try await client.deleteItem(itemID: episode.id)
-            } catch {
-                // Nothing gone yet: the plain error, as a single delete gives.
-                guard !removedIDs.isEmpty else { throw error }
-                // The season stays, so the last episode that went is announced.
-                DeletedItemBroadcaster.shared.record(itemID: episodes[removedIDs.count - 1].id)
-                await repairPage(removing: removedIDs)
-                throw PartialSeasonDeletionError(
-                    deletedCount: removedIDs.count, totalCount: episodes.count, underlying: error
-                )
-            }
-            removedIDs.insert(episode.id)
-        }
+        let removedIDs = try await deleteEpisodes(folderlessSeasonEpisodes[season.id] ?? [])
 
         emptiedSeasonIDs.insert(season.id)
         DeletedItemBroadcaster.shared.record(itemID: season.id)
@@ -577,6 +766,88 @@ final class AssetDetailViewModel {
             await repairPage(removing: removedIDs.union([season.id]))
         }
         return outcome
+    }
+
+    /// Deletes `episodes` one at a time, in order, stopping at the first
+    /// failure, and returns their ids. Sequential so a refusal stops it with as
+    /// little gone as possible, and so the count in the error is exact. A
+    /// failure after the first announces the last episode that went, settles
+    /// the page for what did (`settlePage(removing:)`) and throws
+    /// `PartialDeletionError`; the caller announces and settles a full run
+    /// itself.
+    private func deleteEpisodes(_ episodes: [MediaItem]) async throws -> Set<String> {
+        var removedIDs: Set<String> = []
+        for episode in episodes {
+            do {
+                try await client.deleteItem(itemID: episode.id)
+            } catch {
+                // Nothing gone yet: the plain error, as a single delete gives.
+                guard !removedIDs.isEmpty else { throw error }
+                DeletedItemBroadcaster.shared.record(itemID: episodes[removedIDs.count - 1].id)
+                throw PartialDeletionError(
+                    deletedCount: removedIDs.count, totalCount: episodes.count, underlying: error,
+                    removedIDs: removedIDs, outcome: await settlePage(removing: removedIDs)
+                )
+            }
+            removedIDs.insert(episode.id)
+        }
+        return removedIDs
+    }
+
+    /// All Watched (#437): deletes exactly the episodes the confirmation
+    /// counted, never a fresh read of what's watched now. Seasons it empties
+    /// leave the page, as a folderless season's do, since Jellyfin lists them
+    /// until a library scan.
+    private func deleteWatchedEpisodes(_ deletion: WatchedEpisodesDeletion) async throws -> DeletionOutcome {
+        let pendingID = AssetDeleteRequest.watchedEpisodes(deletion).id
+        deletingItemIDs.insert(pendingID)
+        defer { deletingItemIDs.remove(pendingID) }
+
+        let removedIDs = try await deleteEpisodes(deletion.watched)
+
+        // Jellyfin drops a show once its last episode goes: 404, or nothing
+        // left. The show's own page pops onto what listed it; any page beneath
+        // the show (an episode's) has nothing to go back to. Any other failure
+        // (a timeout, a 5xx) says nothing about the show, which stays (final
+        // review, I2).
+        let showID = deletion.show.id
+        var showIsGone = false
+        do {
+            showIsGone = try await client.item(userID: userID, itemID: showID).recursiveItemCount == 0
+        } catch let error as JellyfinAPIError where error.isNotFound {
+            showIsGone = true
+        } catch {}
+        if showIsGone {
+            DeletedItemBroadcaster.shared.record(itemID: showID)
+            return itemID == showID ? .popOneLevel : .popToRoot
+        }
+        // Announced once, not per episode (see `deleteEpisodeByEpisode`).
+        if let last = deletion.watched.last { DeletedItemBroadcaster.shared.record(itemID: last.id) }
+        return await settlePage(removing: removedIDs)
+    }
+
+    /// The seasons of the show that `removedIDs` took every episode with a
+    /// file from, as `loadWatchedEpisodes()` last read them.
+    private func seasonsEmptied(by removedIDs: Set<String>) -> Set<String> {
+        Set(
+            Dictionary(grouping: showEpisodes) { $0.dto.seasonId ?? "" }
+                .filter { !$0.key.isEmpty && $0.value.allSatisfy { removedIDs.contains($0.id) } }
+                .keys
+        )
+    }
+
+    /// The page after episodes went, all of All Watched's or as far as a
+    /// one-at-a-time deletion got before stopping (#491): seasons they
+    /// emptied leave the page, and a page whose own subject went (an episode
+    /// reached by its own push, the season a Season load shows) reports
+    /// `.popOneLevel` rather than turning into the show's page.
+    private func settlePage(removing removedIDs: Set<String>) async -> DeletionOutcome {
+        let emptied = seasonsEmptied(by: removedIDs)
+        emptiedSeasonIDs.formUnion(emptied)
+        let gone = removedIDs.union(emptied)
+        if gone.contains(itemID) { return .popOneLevel }
+        await repairPage(removing: gone)
+        return .stayAndRefresh
     }
 
     /// Restores the page after deleting something it displayed but needn't leave
@@ -617,6 +888,9 @@ final class AssetDetailViewModel {
             showPlaybackEpisode = nil
             await resolveShowPlaybackEpisode(seriesID: seriesID, images: images)
         }
+
+        // What All Watched would delete has changed with it.
+        await loadWatchedEpisodes()
 
         // `SeasonEpisodeList` fetches independently of `item`, so without this
         // the deleted episode's row stays on screen.
@@ -726,6 +1000,7 @@ final class AssetDetailViewModel {
         let succeeded = (try? await client.setWatched(newValue, itemID: itemID, userID: userID)) != nil
         if succeeded {
             applyOptimisticFavoriteWatched(itemID: itemID, watched: newValue)
+            applyWatchedWrite(itemID: itemID, watched: newValue)
             written?(newValue)
             #if os(tvOS)
             // Watched changes Continue Watching and Next Up (M6).
@@ -733,6 +1008,9 @@ final class AssetDetailViewModel {
             #endif
         }
         await refetchFavoriteWatchedTarget(itemID: itemID, expectedWatched: newValue)
+        // The server's reading, once the poll above has given it time to
+        // commit; `watchedOverrides` speaks for the write until it agrees.
+        if succeeded { await loadWatchedEpisodes() }
     }
 
     /// Reflects a just-succeeded favorite or watched write on whichever property
@@ -819,7 +1097,9 @@ final class AssetDetailViewModel {
     /// comment for why `refreshItem()` needs it: without it, the very poll
     /// this method is meant to be ahead of ends up undoing it.
     func applyOptimisticPlaybackPosition(_ outcome: PlaybackSessionOutcome) {
-        guard outcome.durationSeconds > 0 else { return }
+        // A trailer isn't the page's playback: Jellyfin marks a short one
+        // played in seconds, which `refreshItem()` read as "advance to Next Up".
+        guard outcome.durationSeconds > 0, !outcome.isTrailer else { return }
         optimisticPlaybackTarget = (
             itemID: outcome.itemID, ticks: Int64(outcome.positionSeconds * 10_000_000)
         )
@@ -877,7 +1157,10 @@ final class AssetDetailViewModel {
     ///
     /// Polls `userDataCommitPollSchedule` until the returned userData differs
     /// from what we had, meaning the server caught up, or attempts run out.
-    func refreshItem() async {
+    /// - Parameter pollSchedule: the waits between fetches, the commit poll's
+    ///   by default. A return from the background (#528) passes `[0]`: there
+    ///   is no write of ours to wait for, and seven fetches a page added up.
+    func refreshItem(pollSchedule: [Double]? = nil) async {
         // `displayedItemID`, not `itemID`: identical except on a Season load,
         // where `item` was swapped to the Show's DTO and re-fetching `itemID`
         // would overwrite it with the tapped Season's.
@@ -901,7 +1184,7 @@ final class AssetDetailViewModel {
         async let showPlaybackEpisodeUpdate: Void = refreshShowPlaybackEpisodeIfNeeded(isShowContent: isShowContent, images: images)
         async let nextEpisodeAdvance: Void = advanceToNextEpisodeIfCompleted(playedEpisodeID: playedEpisodeID)
 
-        for delay in Self.userDataCommitPollSchedule {
+        for delay in pollSchedule ?? Self.userDataCommitPollSchedule {
             try? await Task.sleep(for: .seconds(delay))
             // As in `refetchFavoriteWatchedTarget`, relying on
             // `cancelBackgroundWork()`.
@@ -967,6 +1250,11 @@ final class AssetDetailViewModel {
                 playlistID: displayedItemID, userID: userID
             ))?.canEdit ?? false
         }
+
+        // Playback can mark an episode watched, and changes what's watched,
+        // so an unconfirmed write stops speaking for the server.
+        watchedOverrides.removeAll()
+        await loadWatchedEpisodes()
 
         // Bumped unconditionally rather than only when the poll detected a
         // change: `SeasonEpisodeList`'s fetch is single-shot with no

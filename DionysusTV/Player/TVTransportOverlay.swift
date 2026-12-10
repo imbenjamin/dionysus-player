@@ -225,7 +225,10 @@ struct TVTransportOverlay: View {
         if let item = viewModel.item {
             ZStack(alignment: .topLeading) {
                 VStack(alignment: .leading, spacing: 12) {
-                    if let logo = item.logoImageURL {
+                    // A trailer (#34) names itself: "Trailer - A Grand Day Out".
+                    if let trailerTitle = viewModel.trailerTitle {
+                        titleText(trailerTitle)
+                    } else if let logo = item.logoImageURL {
                         #if DEBUG
                         LogoImageView(
                             url: logo, fallback: titleText(item.railTitle),
@@ -248,7 +251,7 @@ struct TVTransportOverlay: View {
                 // `.ignore` plus an explicit label, as on iOS: a logo is an
                 // unlabelled image, which would leave the block nameless.
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(item.accessibilityDescription)
+                .accessibilityLabel(viewModel.trailerTitle ?? item.accessibilityDescription)
                 .accessibilityIdentifier(A11yID.TV.Player.titleBlock)
                 // Never focused, so VoiceOver read it ahead after every
                 // focus move and state change (Benjamin, on device, M5).
@@ -278,10 +281,19 @@ struct TVTransportOverlay: View {
     /// Elapsed, the format chip and remaining, under the scrubber.
     private var timesRow: some View {
         HStack {
-            Text(TVPlaybackTimeFormat.string(shownTime))
-                .monospacedDigit()
-                .accessibilityLabel(TVPlaybackTimeFormat.spokenElapsed(shownTime))
-                .accessibilityIdentifier(A11yID.TV.Player.elapsed)
+            HStack(spacing: 14) {
+                Text(TVPlaybackTimeFormat.string(shownTime))
+                    .monospacedDigit()
+                    .accessibilityLabel(TVPlaybackTimeFormat.spokenElapsed(shownTime))
+                    .accessibilityIdentifier(A11yID.TV.Player.elapsed)
+                // While Night Mode is on: the one sign of it without opening
+                // the panel (spec, "Indicator").
+                if viewModel.nightMode.settings.isOn {
+                    Image(systemName: "moon.fill")
+                        .accessibilityLabel(String(localized: "Night Mode On"))
+                        .accessibilityIdentifier(A11yID.TV.Player.nightIndicator)
+                }
+            }
             Spacer()
             if let chip = TVTransportLayout.formatChipText(viewModel.videoFormatDescription) {
                 Text(chip)

@@ -49,8 +49,8 @@ struct TechnicalDetailsView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 6) {
-                    if let container = details.container { SummaryRow(label: "Container", value: container) }
-                    if let codec = details.videoCodec { SummaryRow(label: "Video Codec", value: codec) }
+                    if let container = details.container { SummaryRow(label: "Container", value: container, valueIdentifier: A11yID.AssetDetail.detailsContainer) }
+                    if let codec = details.videoCodec { SummaryRow(label: "Video Codec", value: codec, valueIdentifier: A11yID.AssetDetail.detailsVideoCodec) }
                     if let resolution = details.resolution { SummaryRow(label: "Resolution", value: resolution) }
                     if let frameRate = details.frameRate { SummaryRow(label: "Frame Rate", value: frameRate) }
                     if let dynamicRange = details.dynamicRange { SummaryRow(label: "Dynamic Range", value: dynamicRange) }
@@ -92,17 +92,28 @@ struct SummaryRow: View {
     /// Quality/File Size) leaves `value` read exactly as VoiceOver would
     /// unprompted.
     var accessibilityValue: String? = nil
+    /// On the value's own `Text`, never the row: an identifier on the
+    /// `HStack` can overwrite its children's (see `A11yID`).
+    var valueIdentifier: String? = nil
 
     var body: some View {
         HStack {
             Text(label)
                 .foregroundStyle(.secondary)
             Spacer()
-            Text(value)
-                .multilineTextAlignment(.trailing)
-                .accessibilityLabel(accessibilityValue ?? value)
+            if let valueIdentifier {
+                valueText.accessibilityIdentifier(valueIdentifier)
+            } else {
+                valueText
+            }
         }
         .font(.subheadline)
+    }
+
+    private var valueText: some View {
+        Text(value)
+            .multilineTextAlignment(.trailing)
+            .accessibilityLabel(accessibilityValue ?? value)
     }
 }
 

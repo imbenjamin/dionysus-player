@@ -39,7 +39,15 @@ final class DetailJourneyTests: TVUITestCase {
         XCTAssertTrue(play.waitForExistence(timeout: 5))
         XCTAssertTrue(poll(timeout: 5) { !app.staticTexts[A11yID.TV.Player.elapsed].exists })
         press(.menu)
-        XCTAssertTrue(waitForFocus(app.buttons[A11yID.TV.Main.tile(UITestFixtureIdentity.partWatchedMovieID)]))
+        // Continue Watching's next tile is the same shape, unfocused.
+        let tile = app.buttons[A11yID.TV.Main.tile(UITestFixtureIdentity.partWatchedMovieID)]
+        let next = app.buttons[A11yID.TV.Main.tile(UITestFixtureIdentity.episodeID(season: 1, episode: 1))]
+        XCTAssertTrue(waitForFocusOrLift(tile, beside: next), "Menu pops the page and focus returns to the tile")
+        let home = app.buttons[A11yID.TV.Sidebar.home]
+        // An opening rail would take focus off the tile, which the wait above
+        // already fails on; a timed "stays closed" wait would attach a tree to
+        // every passing run (`poll` attaches one when it times out).
+        XCTAssertTrue(waitForCollapsed(home), "Menu popped; it did not open the rail")
     }
 
     func test_watched_andFavorite_toggle() {
@@ -52,6 +60,25 @@ final class DetailJourneyTests: TVUITestCase {
         press(.select)
         let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label != %@", before), object: watched)
         XCTAssertEqual(XCTWaiter().wait(for: [changed], timeout: 5), .completed)
+    }
+
+    /// #528: a title marked watched on another Apple TV while this one slept
+    /// shows as watched when the app comes back, on the page left open.
+    func test_returningFromTheBackground_refreshesThePageOnShow() {
+        let movie = UITestFixtureIdentity.primaryMovieID
+        let app = launch(seedSession: true, extraArguments: ["-UITestWatchedWhileAway", movie])
+        XCTAssertTrue(app.buttons[A11yID.TV.Main.heroPlay].waitForExistence(timeout: 10), "Home's hero shows Play")
+        app.open(URL(string: "dionysus://item/\(movie)")!)
+        let watched = app.buttons[A11yID.TV.Detail.watched]
+        XCTAssertTrue(watched.waitForExistence(timeout: 10))
+        let before = watched.label
+
+        XCUIRemote.shared.press(.home)
+        // tvOS takes a moment to move the app to the background; brought
+        // back before then, it never left.
+        XCTAssertTrue(poll(timeout: 10) { app.state == .runningBackground || app.state == .runningBackgroundSuspended }, "The app went to the background")
+        app.activate()
+        XCTAssertTrue(poll(timeout: 10) { watched.label != before }, "The page refreshed on return and shows the title watched")
     }
 
     /// Review Focus 2. Six pages deep is past the cap (four live pages), so
@@ -286,5 +313,59 @@ final class DetailJourneyTests: TVUITestCase {
         openDetailFromFocusedTile(app)
         XCTAssertTrue(app.buttons[A11yID.TV.Detail.watched].waitForExistence(timeout: 10))
         XCTAssertFalse(app.descendants(matching: .any)[A11yID.TV.Detail.headerArt].exists)
+    }
+
+    // MARK: Versions (#289)
+
+    /// Full Details for `itemID`, reached by a link to its page's Details
+    /// panel (the route there isn't what these test) and Select.
+    private func openFullDetails(_ itemID: String, scenario: String) -> XCUIApplication {
+        let app = launchAtHome(scenario: scenario)
+        app.open(URL(string: "dionysus://item/\(itemID)?section=details")!)
+        let details = app.buttons[A11yID.TV.Detail.details]
+        XCTAssertTrue(waitForFocus(details, timeout: 10), "The link focuses the Details panel")
+        press(.select)
+        XCTAssertTrue(app.staticTexts[A11yID.TV.Detail.fullDetailsTitle].waitForExistence(timeout: 5))
+        return app
+    }
+
+    /// A title with two versions shows one at a time, under tabs that follow
+    /// focus as a tvOS tab bar does; Down reaches the sections and Up comes
+    /// back to the version on show, not the nearest tab.
+    func test_fullDetails_versionTabs_switchTheTechnicalSections() {
+        let movie = UITestFixtureIdentity.primaryMovieID
+        let app = openFullDetails(movie, scenario: "multipleVersions")
+        func section(_ id: String) -> XCUIElement { app.descendants(matching: .any)[A11yID.TV.Detail.fullDetailsSection(id)] }
+        let fourK = app.buttons[A11yID.TV.Detail.versionTab("\(movie)-4k")]
+        let hd = app.buttons[A11yID.TV.Detail.versionTab("\(movie)-1080p")]
+
+        XCTAssertTrue(waitForFocus(fourK), "Focus starts on the version on show, the first")
+        XCTAssertTrue(fourK.isSelected)
+        XCTAssertTrue(section("video.\(movie)-4k").exists)
+
+        press(.right)
+        XCTAssertTrue(waitForFocus(hd))
+        XCTAssertTrue(poll(timeout: 5) { section("video.\(movie)-1080p").exists }, "Focusing a tab shows its version")
+        XCTAssertFalse(section("video.\(movie)-4k").exists, "Only the version on show")
+        XCTAssertTrue(hd.isSelected)
+        XCTAssertFalse(fourK.isSelected)
+        let heading = app.staticTexts[A11yID.TV.Detail.fullDetailsSectionTitle("video.\(movie)-1080p")]
+        XCTAssertEqual(section("video.\(movie)-1080p").label, heading.label, "Named for its heading")
+        XCTAssertFalse(heading.label.contains("1080p"), "No version suffix: the tab says which")
+
+        press(.down)
+        XCTAssertTrue(poll(timeout: 5) { app.descendants(matching: .any).matching(NSPredicate(format: "hasFocus == true AND identifier BEGINSWITH %@", "tv.detail.fullDetails.section.")).firstMatch.exists },
+                      "Down from the tabs reaches the sections")
+        for _ in 0..<4 where !hd.hasFocus { press(.up) }
+        XCTAssertTrue(waitForFocus(hd), "Up returns to the version on show")
+        XCTAssertTrue(hd.isSelected, "Coming back up didn't switch the version")
+    }
+
+    /// One version, no tabs: Full Details looks as it always did.
+    func test_fullDetails_singleVersion_hasNoTabs() {
+        let movie = UITestFixtureIdentity.primaryMovieID
+        let app = openFullDetails(movie, scenario: "standard")
+        XCTAssertTrue(app.descendants(matching: .any)[A11yID.TV.Detail.fullDetailsSection("video.default")].exists)
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "tv.detail.fullDetails.version.")).count, 0)
     }
 }

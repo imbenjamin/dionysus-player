@@ -124,6 +124,18 @@ final class CollectionGridViewModelTests: XCTestCase {
         XCTAssertEqual(captured["SortOrder"], "Descending")
     }
 
+    /// A `dionysus://library` link's `filter=` (#406) seeds the Watched and
+    /// Favorites facets as the genre and studio presets do.
+    func test_init_seedsWatchedAndFavoritesFromQueryPresets() {
+        let query = CollectionQuery(
+            title: "Movies", includeItemTypes: ["Movie"], initialWatchStatus: .unwatched, initialFavoriteStatus: .favorite
+        )
+        let viewModel = makeViewModel(query: query)
+        XCTAssertEqual(viewModel.selectedWatchStatus, .unwatched)
+        XCTAssertEqual(viewModel.selectedFavoriteStatus, .favorite)
+        XCTAssertTrue(viewModel.hasActiveFilters)
+    }
+
     // MARK: setSortField
 
     func test_setSortField_changesFieldAndReloads() async {
@@ -248,6 +260,32 @@ final class CollectionGridViewModelTests: XCTestCase {
         await viewModel.load()
 
         guard case .failed = viewModel.loadState else { return XCTFail("Expected .failed, got \(viewModel.loadState)") }
+    }
+
+    /// #528: a refresh in place shows new state, and a failed one leaves the
+    /// grid as it was rather than an error.
+    func test_loadKeepingContent_refreshesInPlace_andKeepsTheGridOnFailure() async {
+        let viewModel = makeViewModel(query: CollectionQuery(title: "Movies"))
+        MockURLProtocol.requestHandler = { request in
+            try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDtoQueryResult(
+                items: [BaseItemDto(id: "movie-1", name: "Arrival", type: .movie)], totalRecordCount: 1
+            ))
+        }
+        await viewModel.load()
+
+        MockURLProtocol.requestHandler = { request in
+            try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDtoQueryResult(items: [
+                BaseItemDto(id: "movie-1", name: "Arrival", type: .movie),
+                BaseItemDto(id: "movie-2", name: "Dune", type: .movie)
+            ], totalRecordCount: 2))
+        }
+        await viewModel.load(keepingContent: true)
+        XCTAssertEqual(viewModel.items.map(\.id), ["movie-1", "movie-2"])
+
+        MockURLProtocol.requestHandler = { request in MockURLProtocol.jsonResponse(for: request, status: 500, body: Data()) }
+        await viewModel.load(keepingContent: true)
+        XCTAssertEqual(viewModel.loadState, .loaded)
+        XCTAssertEqual(viewModel.items.map(\.id), ["movie-1", "movie-2"])
     }
 
     func test_loadIfNeeded_doesNotRefetchOnceItemsArePopulated() async {

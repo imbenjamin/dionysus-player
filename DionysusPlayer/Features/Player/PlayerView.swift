@@ -33,16 +33,38 @@ struct PlayerView: View {
     /// re-present reliably, and leaves a wrong, unplayable item on screen.
     /// `playbackRequest` is set from `onDismiss`, once the cover has gone through
     /// `nil` — the path every ordinary Play tap takes.
-    var onRequestNextItem: ((String) -> Void)? = nil
+    ///
+    /// Also passes the label of the version this session played
+    /// (`PlayerViewModel.activeVersionLabel`, `nil` for a single-version
+    /// title), which the page puts in the next request's
+    /// `previousVersionLabel` so the next item can continue in it (#289),
+    /// and the player's own decision about the next item's version
+    /// (`PlayerViewModel.nextItemVersionChoice`), so the page needn't fetch
+    /// its sources again: `nil` when that fetch hadn't landed or failed, and
+    /// the page then decides afresh from the label.
+    var onRequestNextItem: ((
+        _ itemID: String, _ previousVersionLabel: String?, _ versionChoice: MediaVersionChoice?
+    ) -> Void)? = nil
     /// Non-nil plays this local copy instead of fetching `itemID` over the
     /// network. `itemID` should still be `downloadedItem.itemID`.
     var downloadedItem: DownloadedItem? = nil
+    /// A download's page chains episodes through this instead of
+    /// `onRequestNextItem` (#274): the next download's id, and whether the
+    /// viewer chose Delete & Play Next, so the page deletes the finished
+    /// download once this player has closed and saved its progress. The
+    /// countdown passes `false`: deleting is never automatic.
+    var onRequestNextDownload: ((_ itemID: String, _ deletesFinished: Bool) -> Void)? = nil
     /// A Playlist's ordered, audio-filtered members; empty for every ordinary
     /// presentation. `PlaylistDetailView` passes the same array to every
     /// presentation it makes, so playback advances by walking this one array
     /// forward wherever it started. `PlayerViewModel.playbackQueue` covers how it
     /// takes over "what's next" resolution.
     var playbackQueue: [MediaItem] = []
+    /// What a `dionysus://play` link asked of this session (#406); see
+    /// `PlaybackLinkOverrides`.
+    var linkOverrides: PlaybackLinkOverrides? = nil
+    /// Set only for a trailer file (#34): the player's title, and nothing after it.
+    var trailerTitle: String? = nil
 
     @Environment(AppState.self) private var appState
     @Environment(\.dismiss) private var dismiss
@@ -50,7 +72,7 @@ struct PlayerView: View {
     /// VoiceOver: it isn't enough time to swipe to a control and double-tap it
     /// before the row fades and goes `.accessibilityHidden`. Controls never
     /// auto-hide under VoiceOver, staying dismissible by blank-space tap.
-    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
+    @VoiceOverEnabled private var voiceOverEnabled
     @State private var viewModel: PlayerViewModel?
     /// Set when `setUpIfNeeded()`'s engine construction throws. Swallowing it
     /// left this view on `LoadingView()` forever, with no `viewModel` to hold an
@@ -72,6 +94,9 @@ struct PlayerView: View {
     /// Whether `ChapterPickerOverlay` is showing, here for the same reason
     /// `isShowingTrackPicker` is.
     @State private var isShowingChapterPicker = false
+    /// Whether the Night panel is showing, here for the same reason
+    /// `isShowingTrackPicker` is.
+    @State private var isShowingNightPanel = false
     /// Mirrors `RotationLock`'s app-wide state for the button's icon;
     /// `toggleRotationLock()` and `close()` keep the two in sync.
     @State private var isRotationLocked = false
@@ -186,6 +211,27 @@ struct PlayerView: View {
                     .frame(maxHeight: .infinity, alignment: .top)
                     .ignoresSafeArea()
 
+                // Night Mode's Brightness: black over the picture and its
+                // subtitles, framed as they are (so tabletop dims only the
+                // picture above the fold), and under everything after it in
+                // this ZStack: Playback Stats, the controls and the Night
+                // panel, Skip and Next Up stay at full brightness. Decorative:
+                // no taps, nothing for VoiceOver, no identifier (journeys read
+                // Playback Stats' "Night Mode" row).
+                //
+                // Always mounted, so a scheduled switch can fade it
+                // (`videoDimFadeSeconds`): an inserted or removed layer would
+                // lose its fade to the ~10 Hz re-renders, as the controls'
+                // did (below).
+                Color.black
+                    .opacity(viewModel.videoDimOpacity)
+                    .animation(viewModel.videoDimFadeSeconds.map { .linear(duration: $0) }, value: viewModel.videoDimOpacity)
+                    .frame(height: foldLayout.videoHeight)
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+
                 // Between the video surface and `PlayerControlsOverlay`. Always
                 // mounted, with `showPlaybackStats` driving its internal opacity
                 // rather than inserting and removing it: a mount toggle here
@@ -208,6 +254,7 @@ struct PlayerView: View {
                     scrubTime: $scrubTime,
                     isShowingTrackPicker: $isShowingTrackPicker,
                     isShowingChapterPicker: $isShowingChapterPicker,
+                    isShowingNightPanel: $isShowingNightPanel,
                     onClose: { Task { await close() } },
                     isRotationLocked: isRotationLocked,
                     onToggleRotationLock: toggleRotationLock,
@@ -243,7 +290,11 @@ struct PlayerView: View {
                     secondsRemaining: viewModel.nextUpSecondsRemaining,
                     totalSeconds: viewModel.nextUpTotalCountdownSeconds,
                     onPlayNow: { Task { await advanceToNextItem() } },
-                    onCancel: { viewModel.dismissNextUp() }
+                    onCancel: { viewModel.dismissNextUp() },
+                    imageFileURL: viewModel.nextEpisodeImageFileURL,
+                    onDeleteAndPlayNext: viewModel.offersDeleteAndPlayNext
+                        ? { Task { await advanceToNextItem(deletingFinished: true) } } : nil,
+                    chromeTop: bottomChromeTop
                 )
 
                 // The same bottom-trailing slot and always-mounted treatment as
@@ -272,8 +323,18 @@ struct PlayerView: View {
                     // buffer through.
                     onDismiss: { segment in
                         viewModel.dismissSkipSegment(segment)
-                    }
+                    },
+                    chromeTop: bottomChromeTop
                 )
+
+                // The schedule switching Night Mode mid-play (`NightModeNotice`):
+                // the toast's capsule, drawn here because `ToastHost` sits
+                // under this full-screen player. Over the picture's top,
+                // clear of the controls' top row, and taking no taps, so a
+                // tap there still shows or hides the controls.
+                NightModeNoticeOverlay(notice: viewModel.nightModeNotice, topClearance: 64)
+                    .frame(height: foldLayout.videoHeight)
+                    .frame(maxHeight: .infinity, alignment: .top)
 
                 // Above the transport chrome (added after it in this ZStack)
                 // — while a PiP window has this session's picture, nothing
@@ -282,6 +343,11 @@ struct PlayerView: View {
                 // comment for why it (and the video surface above) stay
                 // mounted rather than being swapped in/out.
                 PictureInPictureOverlay(isVisible: viewModel.isPictureInPictureActive)
+
+                #if DEBUG
+                UITestScrubPreviewProbe()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                #endif
 
                 // VoiceOver-only: an always-reachable way back to the transport
                 // chrome once hidden. The surface's tap-to-reveal gesture isn't a
@@ -312,6 +378,7 @@ struct PlayerView: View {
                             ? String(localized: "Hide Player Controls")
                             : String(localized: "Show Player Controls")
                     )
+                    .accessibilityIdentifier(A11yID.Player.voiceOverControlsButton)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                     .padding()
                     // Centred below a tabletop fold rather than on it.
@@ -433,6 +500,11 @@ struct PlayerView: View {
         .onGeometryChange(for: Bool.self) { $0.size.width > $0.size.height }
             action: { isLandscapeWindow = $0 }
         .task { await setUpIfNeeded() }
+        // A link arriving mid-playback (#406) closes the player as its close
+        // button does, so the stop is reported (`PlayerCloseRequest`).
+        .onAppear { PlayerCloseRequest.shared.playerAppeared() }
+        .onDisappear { PlayerCloseRequest.shared.playerDisappeared() }
+        .onChange(of: PlayerCloseRequest.shared.token) { Task { await close() } }
         // Controls fade only while `.playing`; every other state cancels a
         // pending fade and forces them back on screen. That covers a mid-scrub
         // `.seeking` spell landing as a stale timer was about to fire, and
@@ -481,6 +553,9 @@ struct PlayerView: View {
             scheduleAutoHide()
         }
         .onChange(of: isShowingTrackPicker) { _, _ in
+            scheduleAutoHide()
+        }
+        .onChange(of: isShowingNightPanel) { _, _ in
             scheduleAutoHide()
         }
         // The automatic half of the Up Next countdown: reaching 0 advances on its
@@ -564,7 +639,7 @@ struct PlayerView: View {
         // never fires and every assertion races the 3s fade.
         guard !UITestHarness.keepsPlayerControlsVisible else { return }
         #endif
-        guard showControls, !isShowingTrackPicker, !isShowingChapterPicker,
+        guard showControls, !isShowingTrackPicker, !isShowingChapterPicker, !isShowingNightPanel,
               !voiceOverEnabled, viewModel?.state == .playing else { return }
         autoHideTask = Task {
             try? await Task.sleep(for: Self.autoHideDelay)
@@ -600,9 +675,12 @@ struct PlayerView: View {
             // explicitly; `resumeSeconds` alone can't, a first chapter being `0`.
             startFromBeginning: startFromBeginning || startSeconds != nil, mediaSourceID: mediaSourceID,
             downloadedItem: downloadedItem, downloadStore: downloadedItem != nil ? appState.downloadManager.store : nil,
-            playbackQueue: playbackQueue
+            playbackQueue: playbackQueue,
+            linkOverrides: linkOverrides,
+            trailerTitle: trailerTitle
         )
         viewModel = newViewModel
+        if newViewModel.linkShowsStats { showPlaybackStats = true }
         await newViewModel.start(resumeSeconds: startSeconds)
     }
 
@@ -620,10 +698,12 @@ struct PlayerView: View {
         await tearDown()
     }
 
-    /// `NextUpOverlay`'s Play Now button and the countdown reaching zero.
-    private func advanceToNextItem() async {
+    /// `NextUpOverlay`'s Play Now and Delete & Play Next buttons, and the
+    /// countdown reaching zero. Only Delete & Play Next passes
+    /// `deletingFinished` (#274).
+    private func advanceToNextItem(deletingFinished: Bool = false) async {
         guard let viewModel, let nextEpisode = viewModel.nextEpisode else { return }
-        await tearDown(nextItemID: nextEpisode.id)
+        await tearDown(nextItemID: nextEpisode.id, deletingFinished: deletingFinished)
     }
 
     /// Shared teardown behind `close()` and `advanceToNextItem()`: cancels the
@@ -638,7 +718,7 @@ struct PlayerView: View {
     /// end-of-stream. That stray tick could push `nextUpSecondsRemaining` to `0`
     /// mid-`close()`, firing the auto-advance `.onChange` and re-opening the next
     /// episode despite the user tapping close.
-    private func tearDown(nextItemID: String? = nil) async {
+    private func tearDown(nextItemID: String? = nil, deletingFinished: Bool = false) async {
         guard !isTearingDown else { return }
         isTearingDown = true
         autoHideTask?.cancel()
@@ -651,7 +731,8 @@ struct PlayerView: View {
         // time its `.fullScreenCover(onDismiss:)` fires.
         if let viewModel {
             let outcome = PlaybackSessionOutcome(
-                itemID: itemID, positionSeconds: viewModel.currentTime, durationSeconds: viewModel.duration
+                itemID: itemID, positionSeconds: viewModel.currentTime, durationSeconds: viewModel.duration,
+                isTrailer: viewModel.trailerTitle != nil
             )
             onPlaybackEnded?(outcome)
             // Broadcast unconditionally, not only when a presenter passes
@@ -659,9 +740,17 @@ struct PlayerView: View {
             // has no other way to learn this outcome.
             RecentPlaybackBroadcaster.shared.record(outcome)
         }
+        // Delete & Play Next: the episode counts as watched, so the download
+        // it's about to delete doesn't sync as "in progress" (#274).
+        if deletingFinished { viewModel?.markFinishedByViewer() }
         await viewModel?.stop()
         if let nextItemID {
-            onRequestNextItem?(nextItemID)
+            if downloadedItem != nil {
+                // A download is one version; the page needs only the id.
+                onRequestNextDownload?(nextItemID, deletingFinished)
+            } else {
+                onRequestNextItem?(nextItemID, viewModel?.activeVersionLabel, viewModel?.nextItemVersionChoice)
+            }
         }
         dismiss()
     }

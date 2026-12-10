@@ -1,8 +1,8 @@
 name: tvOS UI tests
 
 # The Apple TV app's UI tests (DionysusTVUITests), the tvOS counterpart of
-# ui-tests.yml. Called by pr-checks.yml (smoke plan, tvOS 27.0) and
-# nightly-ui-tests.yml (full plan on tvOS 27.0, smoke plan on tvOS 26.5).
+# ui-tests.yml. Called by pr-checks.yml (smoke plan, tvOS 27.2) and
+# nightly-ui-tests.yml (full plan on tvOS 27.2, smoke plan on tvOS 26.5).
 #
 # An Apple TV 4K (3rd generation), on GitHub's `xcode-27` image (macOS 27),
 # which every job has used since 2026-10-20; tvOS moved first. On tvOS
@@ -10,21 +10,33 @@ name: tvOS UI tests
 # launch (a detail page, a library, Search), so XCUITest kept seeing Home
 # and every journey that opened one failed, though the screen recording
 # showed the page. That held on both images and with Xcode 26.6 and 27.1;
-# tvOS 27.0 passes, and tvOS 26.5 passes on a Mac (2026-10-09, #319).
+# tvOS 27.0 passes (#319). tvOS 26.5 passed on a Mac until 2026-11-18 (#488).
 # Every Apple TV the app supports has the same 1920×1080pt screen.
+#
+# tvOS 27.2, pinned (the version is in the required check names). It was
+# 27.0 until 2026-12-02: from image 20261104 on, the tvOS 27.0 runtime (a
+# cryptex mount, as is watchOS 27.0's) dropped off the runner mid-job, often
+# about 8 minutes after boot, so the Simulator shut down mid-plan ("Test
+# crashed with signal term."), the rerun found no device, or boot failed
+# with "cannot determine the runtime bundle" (#445). No 27.2 runtime was
+# seen to go, iOS's included; 27.2 carries the same Apple TV 4K (3rd
+# generation), and Xcode 27.1 runs it as it runs iOS 27.2 (ui-tests.yml).
 #
 # tvOS 26.5, the deployment floor's major, isn't on the image and is
 # downloaded (3.76 GB, about five minutes). Until it passes in CI it runs
 # nightly only, as an allowed failure, so it neither gates a PR nor turns
-# the nightly red.
+# the nightly red. Since 2026-11-07 that's taken as a limit of XCUITest on
+# tvOS 26 (TQ-04): Xcode 27.2, tvOS 26.0 and no result bundle all failed
+# alike in CI, and since 2026-11-18 a Mac fails every time too (#488;
+# TESTING.md, "Not tvOS 26.5").
 #
-# On tvOS 27.0 the same stale tree still shows up now and then: about 5% of
-# test attempts in CI see a page or a focus change late or never, spread
+# On tvOS 27.0 the same stale tree still showed up now and then: about 5% of
+# test attempts in CI saw a page or a focus change late or never, spread
 # across every journey, against about 1.5% on a Mac (measured over seven
 # full runs, 2026-10-15). A retry relaunches the app and passes, so
 # `retry-tests-on-failure` gives each failing test up to five attempts.
 # The full plan is split by class across `shards` parallel jobs
-# (Scripts/tv-ui-test-shards.py): in one job it took about an hour of test
+# (Scripts/ui-test-shards.py): in one job it took about an hour of test
 # time, which left the 90-minute limit no room for retries (v1.2.0-alpha.3).
 on:
   workflow_call:
@@ -51,7 +63,7 @@ on:
           (and so each check's) carries its version.
         required: false
         type: string
-        default: '["27.0"]'
+        default: '["27.2"]'
       allow-failure:
         description: >-
           Let the jobs fail without failing the calling workflow, for a leg
@@ -88,7 +100,7 @@ jobs:
         env:
           SHARDS: ${{ inputs.shards }}
         run: |
-          shards=$(python3 Scripts/tv-ui-test-shards.py "$SHARDS")
+          shards=$(python3 Scripts/ui-test-shards.py DionysusTVUITests TVUITestCase "$SHARDS")
           echo "shards=$shards" >> "$GITHUB_OUTPUT"
           echo "$shards" | jq -r '.[] | "Shard \(.index) of \(.count): \(if .tests == "" then "the whole plan" else .tests end)"'
 
@@ -106,6 +118,10 @@ jobs:
         shard: ${{ fromJSON(needs.plan.outputs.shards) }}
 
     steps:
+      - name: Note when the job started
+        # For "Work out the test step's time limit".
+        run: echo "JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
+
       - name: Checkout
         # No `ref` input, for the reason ui-tests.yml gives (PR #258).
         uses: actions/checkout@v7
@@ -133,8 +149,29 @@ jobs:
         # source of UI-test flake on a shared runner.
         run: xcrun simctl shutdown all || true
 
+      - name: Work out the test step's time limit
+        # The job's own timeout cancels the whole job: no log is kept and the
+        # failure-only upload steps never run. Stopping "Build and test" 10
+        # minutes before the job's limit fails just that step, so they still
+        # run. Counted from the job's start, not from this step's: setup,
+        # boot and a Duo pose take 5 to 12 minutes, and a budget of the job's
+        # limit less 10 let a Duo job run into its own timeout (nightly,
+        # 2026-11-11). (Expressions have no arithmetic.)
+        id: budget
+        shell: bash
+        env:
+          JOB_MINUTES: ${{ inputs.timeout-minutes }}
+        run: |
+          used=$(( ($(date +%s) - JOB_STARTED + 59) / 60 ))
+          minutes=$(( JOB_MINUTES - 10 - used ))
+          [ "$minutes" -ge 1 ] || minutes=1
+          echo "Used $used of $JOB_MINUTES min before testing; the test step gets $minutes."
+          echo "minutes=$minutes" >> "$GITHUB_OUTPUT"
+
       - name: Build and test
+        id: test
         uses: ./.github/actions/build-and-test
+        timeout-minutes: ${{ fromJSON(steps.budget.outputs.minutes) }}
         with:
           scheme: DionysusTV
           test-plan: ${{ inputs.test-plan }}
@@ -152,17 +189,28 @@ jobs:
           result-bundle-path: .build/TVUITestResults.xcresult
 
       - name: Upload UI test results
-        if: failure()
+        # And when a test passed only on a retry: the job is green, and the
+        # bundle is the one place to see what the first attempt met. And on
+        # a cancel, for the reason ui-tests.yml gives (#480).
+        if: failure() || cancelled() || steps.test.outputs.retried == 'true'
         uses: actions/upload-artifact@v7
         with:
+          # The second bundle exists only if the plan was run again after the
+          # test runner crashed (build-and-test's "Test" step).
           name: tv-ui-test-results-${{ inputs.test-plan }}-tvOS-${{ matrix.tvos }}-part-${{ matrix.shard.index }}
-          path: .build/TVUITestResults.xcresult
+          path: |
+            .build/TVUITestResults.xcresult
+            .build/TVUITestResults-attempt-2.xcresult
+            .build/test-attempt-*.log
           retention-days: 7
           if-no-files-found: ignore
+          # The glob makes `.build` the search root, and it is hidden: without
+          # this every path above is skipped and nothing uploads.
+          include-hidden-files: true
 
   tv-ui-tests:
     # ⚠️ This name is half of each check's context, "<caller job name> /
-    # <this name>", e.g. "tvOS UI smoke tests / Apple TV 4K, tvOS 27.0". If a
+    # <this name>", e.g. "tvOS UI smoke tests / Apple TV 4K, tvOS 27.2". If a
     # ruleset requires it, renaming this or changing a version means
     # updating the ruleset in the same breath.
     #

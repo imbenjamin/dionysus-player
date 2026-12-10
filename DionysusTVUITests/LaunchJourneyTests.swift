@@ -1,6 +1,9 @@
 import XCTest
 
 final class LaunchJourneyTests: TVUITestCase {
+    // Its smoke journey passes on the tvOS 26.5 floor (`runsOnTVOS26`).
+    override class var runsOnTVOS26: Bool { true }
+
     /// A fresh install lands on Find Your Server.
     func test_freshLaunch_showsFindYourServer() {
         let app = launch()

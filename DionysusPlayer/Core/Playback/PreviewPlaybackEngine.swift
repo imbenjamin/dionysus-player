@@ -17,6 +17,7 @@ final class PreviewPlaybackEngine: PlaybackEngine {
     var onSourceTimeUpdate: ((TimeInterval) -> Void)?
     var onSubtitleTrackChange: ((Int?) -> Void)?
     var fontAttachments: [ASSFontAttachment] = []
+    var onFontAttachmentsChange: (() -> Void)?
     var onPictureInPicturePossibleChange: ((Bool) -> Void)?
     var onPictureInPictureActiveChange: ((Bool) -> Void)?
     var onSourceTimeFollowsPictureChange: ((Bool) -> Void)?
@@ -39,10 +40,22 @@ final class PreviewPlaybackEngine: PlaybackEngine {
         // track/stream pairing is by ordinal among embedded ASS entries (see
         // `PlayerViewModel.jellyfinStream(forTrack:engineTracks:mediaStreams:)`).
         PlaybackTrack(id: 2, kind: .subtitle, title: "English", metadata: "Styled",
-                      isSelected: false, codec: "ass")
+                      isSelected: false, codec: "ass"),
+        // After the ASS track, so its ordinal among the fixture's streams and
+        // the Apple TV panel's row numbers stay as they were.
+        // Placed text cues (`placedCues`), as a WebVTT track with line and
+        // position settings, or ASS with ASS/SSA Subtitles off, publishes them.
+        PlaybackTrack(id: 3, kind: .subtitle, title: "English", metadata: "Signs",
+                      isSelected: false, codec: "webvtt"),
+        // A bitmap track (`imageCues`), as PGS, VobSub and DVB publish them.
+        PlaybackTrack(id: 4, kind: .subtitle, title: "English", metadata: "PGS",
+                      isSelected: false, codec: "pgssub")
     ]
     var videoFormatDescription: String? = "Dolby Vision P8.1"
-    var videoNaturalSize: CGSize? = CGSize(width: 3840, height: 1600)
+    var videoNaturalSize: CGSize? = UITestConfiguration.scenario == .anamorphicVideo
+        ? UITestFixtureIdentity.anamorphicVideoCodedSize : CGSize(width: 3840, height: 1600)
+    var videoPixelAspectRatio: Double = UITestConfiguration.scenario == .anamorphicVideo
+        ? UITestFixtureIdentity.anamorphicVideoPixelAspectRatio : 1
     var zoomMode: VideoZoomMode = .fit
     /// Set before a preview's `load(...)` to render the error UI —
     /// `ErrorStateView`'s Retry-versus-Close branch — instead of succeeding.
@@ -98,11 +111,33 @@ final class PreviewPlaybackEngine: PlaybackEngine {
         spatialAudioReloads.append(rendering)
     }
 
+    /// Night Audio as the last load or `setNightAudio(_:)` asked for it,
+    /// reported as AetherEngine would: unavailable on a server transcode.
+    private(set) var loadedNightAudio: Bool?
+    private(set) var nightAudioCalls: [Bool] = []
+    var outputVolume: Float = 1
+    var onNightAudioStateChange: ((NightAudioState) -> Void)?
+    private(set) var nightAudioState: NightAudioState = .off
+    private var isRemoteHLSSession = false
+
+    func setNightAudio(_ on: Bool) {
+        nightAudioCalls.append(on)
+        reportNightAudio(on)
+    }
+
+    private func reportNightAudio(_ on: Bool) {
+        nightAudioState = on ? (isRemoteHLSSession ? .unavailable : .applied) : .off
+        onNightAudioStateChange?(nightAudioState)
+    }
+
     func load(
         url: URL, externalSubtitles: [ExternalSubtitleSource], knownAtmosAudioTrackIndices: Set<Int>,
-        isRemoteHLS: Bool, audioOffset: TimeInterval, spatialAudio: SpatialAudioRendering
+        isRemoteHLS: Bool, audioOffset: TimeInterval, spatialAudio: SpatialAudioRendering, nightAudio: Bool
     ) async throws {
         self.spatialAudio = spatialAudio
+        loadedNightAudio = nightAudio
+        isRemoteHLSSession = isRemoteHLS
+        reportNightAudio(nightAudio)
         if let simulatedFailure {
             onStateChange?(.failed(simulatedFailure))
             return
@@ -116,6 +151,22 @@ final class PreviewPlaybackEngine: PlaybackEngine {
         onTimeUpdate?(currentTime, duration)
         startTickingIfNeeded()
         if UITestConfiguration.scenario == .rebuffering { simulateRebuffer() }
+        if UITestConfiguration.scenario == .reconnecting { simulateReconnect() }
+        onPictureInPicturePossibleChange?(UITestConfiguration.scenario == .pictureInPicture)
+    }
+
+    /// The `reconnecting` scenario's dropped source: 2 s in, `.reconnecting`
+    /// for 4 s with the clock stopped, then playing on.
+    private func simulateReconnect() {
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(2))
+            guard let self, self.isPlaying else { return }
+            self.stopTicking()
+            self.onStateChange?(.reconnecting)
+            try? await Task.sleep(for: .seconds(4))
+            guard self.isPlaying else { return }
+            self.play()
+        }
     }
 
     /// The `rebuffering` scenario's stall: 2 s in, `.buffering` for 3 s with
@@ -203,7 +254,16 @@ final class PreviewPlaybackEngine: PlaybackEngine {
     func selectSubtitleTrack(id: Int?) {
         subtitleTracks = subtitleTracks.map { $0.selected($0.id == id) }
         onSubtitleTrackChange?(id)
-        onSubtitleCuesChange?(id == nil ? [] : Self.previewCues)
+        onSubtitleCuesChange?(Self.cues(forTrack: id))
+    }
+
+    private static func cues(forTrack id: Int?) -> [SubtitleCueDisplay] {
+        switch id {
+        case nil: return []
+        case 3: return placedCues
+        case 4: return imageCues
+        default: return previewCues
+        }
     }
 
     /// One cue spanning the whole runtime, so it is active whatever the clock
@@ -216,8 +276,63 @@ final class PreviewPlaybackEngine: PlaybackEngine {
             body: .text(UITestFixtureIdentity.plainSubtitleCueText)
         )
     ]
-    func startPictureInPicture() {}
-    func stopPictureInPicture() {}
+
+    /// Two text cues the source places itself, for the overlay's
+    /// `placementPoint`: one by numpad alignment alone (`\an8`, top centre),
+    /// one by an explicit `\pos`. Whole-runtime, as `previewCues`.
+    private static let placedCues = [
+        SubtitleCueDisplay(
+            id: 0, startTime: 0, endTime: .greatestFiniteMagnitude,
+            body: .text(UITestFixtureIdentity.alignedSubtitleCueText),
+            placement: .init(alignment: 8, position: nil)
+        ),
+        SubtitleCueDisplay(
+            id: 1, startTime: 0, endTime: .greatestFiniteMagnitude,
+            body: .text(UITestFixtureIdentity.positionedSubtitleCueText),
+            placement: .init(alignment: nil, position: UITestFixtureIdentity.positionedSubtitleCueAnchor)
+        )
+    ]
+
+    /// One bitmap cue on a 16:9 canvas, taller than the fixture's 2.4:1
+    /// picture, as a cropped-video rip authors it: the overlay must map the
+    /// canvas width-aligned and centred on the picture (`imageCueFrame`).
+    /// Under `anamorphicVideo` the canvas is the coded frame instead, as
+    /// AetherEngine reports a DVB or DVD plane, and covers the picture exactly.
+    private static let imageCues = [
+        SubtitleCueDisplay(
+            id: 0, startTime: 0, endTime: .greatestFiniteMagnitude,
+            body: .image(
+                imageCueBitmap,
+                rect: UITestFixtureIdentity.imageSubtitleCueRect,
+                canvasSize: UITestConfiguration.scenario == .anamorphicVideo
+                    ? UITestFixtureIdentity.anamorphicVideoCodedSize
+                    : UITestFixtureIdentity.imageSubtitleCanvasSize
+            )
+        )
+    ]
+
+    /// A plain white bar; only where it lands matters.
+    private static let imageCueBitmap: CGImage = {
+        let size = CGSize(width: 64, height: 8)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: size, format: format).image { context in
+            UIColor.white.setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+        }.cgImage!
+    }()
+    /// Reports PiP active, and 3 s later inactive, as when the user returns
+    /// from the system's window: there is no AVKit window to stand in for.
+    func startPictureInPicture() {
+        onPictureInPictureActiveChange?(true)
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(3))
+            self?.onPictureInPictureActiveChange?(false)
+        }
+    }
+    func stopPictureInPicture() {
+        onPictureInPictureActiveChange?(false)
+    }
     func setNowPlayingInfo(title: String, subtitle: String?, artwork: UIImage?) {}
 
     func makeSurface() -> AnyView {

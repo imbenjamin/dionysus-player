@@ -1,4 +1,22 @@
+import Observation
 import UIKit
+
+/// Whether a player is up, for SwiftUI to follow (`isPlayerUp` reads UIKit's
+/// presented chain, which nothing observes): `TVRootView` holds the
+/// changed-certificate warning back while a player is up and shows it once
+/// the player has gone (#466), as iOS does with `PlayerCloseRequest`.
+@Observable
+@MainActor
+final class TVPlayerActivity {
+    static let shared = TVPlayerActivity()
+
+    /// From `present` until the player's dismissal completes.
+    private(set) var isPlayerUp = false
+
+    func playerPresented() { isPlayerUp = true }
+
+    func playerDismissed() { isPlayerUp = false }
+}
 
 /// The player's host, as `TVPlayerPresenter` recognises it in the presented
 /// chain.
@@ -28,16 +46,32 @@ enum TVPlayerPresenter {
         let viewModel = PlayerViewModel(
             client: client, userID: userID, itemID: request.itemID, engine: engine,
             startFromBeginning: request.startFromBeginning, mediaSourceID: request.mediaSourceID,
-            playbackQueue: queue
+            playbackQueue: queue, linkOverrides: request.linkOverrides,
+            trailerTitle: request.trailerTitle
         )
         let host = TVPlayerHostController(viewModel: viewModel)
         host.onClose = onClose
-        host.makeViewModel = { itemID, engine in
-            PlayerViewModel(client: client, userID: userID, itemID: itemID, engine: engine, playbackQueue: queue)
+        host.makeViewModel = { itemID, mediaSourceID, engine in
+            PlayerViewModel(
+                client: client, userID: userID, itemID: itemID, engine: engine,
+                mediaSourceID: mediaSourceID, playbackQueue: queue
+            )
+        }
+        // The next item's version (#289, D2), when the player had none to
+        // hand over, and the answer to its question.
+        host.decideNextVersion = { itemID, previousVersionLabel in
+            await MediaVersionResolver(client: client, userID: userID, preferences: MediaVersionPreferenceStore())
+                .continuation(forItemID: itemID, previousVersionLabel: previousVersionLabel)
+        }
+        host.rememberVersion = { mediaSourceID, itemID in
+            MediaVersionPreferenceStore().setPreferredMediaSourceID(mediaSourceID, forItem: itemID, userID: userID)
         }
         host.modalPresentationStyle = .fullScreen
         guard let presenter = presentedChain().last else { return false }
         presenter.present(host, animated: true)
+        // UIKit refuses quietly (a presenter mid-dismiss or out of the
+        // window), and a refused player is never dismissed to clear this.
+        if host.presentingViewController != nil { TVPlayerActivity.shared.playerPresented() }
         return true
     }
 

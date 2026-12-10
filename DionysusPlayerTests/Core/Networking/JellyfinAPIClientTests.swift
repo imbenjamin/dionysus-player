@@ -431,15 +431,18 @@ final class JellyfinAPIClientTests: XCTestCase {
         let client = makeClient()
         _ = try await authenticateSuccessfully(client, token: "token-1")
 
-        let viewsCounter = RequestCounter()
         let reauthCounter = RequestCounter()
+        let newTokenRequests = RequestCounter()
         MockURLProtocol.requestHandler = { request in
             switch request.url?.path {
             case "/Users/user-1/Views":
-                let count = viewsCounter.increment()
-                if count <= 3 {
+                // Answer by token, not by arrival order (#484): one request's
+                // retry with the new token can reach the mock before the other
+                // two originals, and refusing it by count signed in twice.
+                if (request.value(forHTTPHeaderField: "Authorization") ?? "").contains(#"Token="token-1""#) {
                     return MockURLProtocol.jsonResponse(for: request, status: 401, body: Self.jellyfinHTML401Body)
                 }
+                newTokenRequests.increment()
                 return try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDtoQueryResult(items: [], totalRecordCount: 0))
             case "/Users/AuthenticateByName":
                 reauthCounter.increment()
@@ -458,7 +461,106 @@ final class JellyfinAPIClientTests: XCTestCase {
         async let third = client.userViews(userID: "user-1")
         _ = try await (first, second, third)
 
+        XCTAssertEqual(newTokenRequests.count, 3, "every request should have succeeded with the new token")
         XCTAssertEqual(reauthCounter.count, 1, "three concurrent 401s should share one reauthentication, not each trigger their own")
+    }
+
+    /// A request sent with the old token whose 401 comes back only after
+    /// another request has already re-authenticated must retry with the new
+    /// token, not sign in a second time. The concurrent test above reaches
+    /// this ordering only by chance (it flaked on PR #426, 2026-11-05); here
+    /// the first old-token request is held (`MockURLProtocol.holdsRequest`)
+    /// until the other request's retry with the new token has arrived.
+    func test_401_onATokenAlreadyReplaced_retriesWithoutReauthenticating() async throws {
+        let client = makeClient()
+        _ = try await authenticateSuccessfully(client, token: "token-1")
+
+        let oldTokenArrivals = RequestCounter()
+        let reauthCounter = RequestCounter()
+        let newTokenRequests = RequestCounter()
+        MockURLProtocol.holdsRequest = { request in
+            (request.value(forHTTPHeaderField: "Authorization") ?? "").contains(#"Token="token-1""#)
+                && oldTokenArrivals.increment() == 1
+        }
+        MockURLProtocol.requestHandler = { request in
+            switch request.url?.path {
+            case "/Users/user-1/Views":
+                if (request.value(forHTTPHeaderField: "Authorization") ?? "").contains(#"Token="token-1""#) {
+                    return MockURLProtocol.jsonResponse(for: request, status: 401, body: Self.jellyfinHTML401Body)
+                }
+                // The other request's retry: the token has been replaced, so
+                // let the held old-token request answer its 401 now.
+                if newTokenRequests.increment() == 1 { MockURLProtocol.releaseHeldRequests() }
+                return try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDtoQueryResult(items: [], totalRecordCount: 0))
+            case "/Users/AuthenticateByName":
+                reauthCounter.increment()
+                return try MockURLProtocol.encodedJSONResponse(
+                    for: request,
+                    value: AuthenticationResult(user: UserDto(id: "user-1", name: "demo"), accessToken: "token-2")
+                )
+            default:
+                XCTFail("unexpected request to \(request.url?.path ?? "?")")
+                return MockURLProtocol.jsonResponse(for: request, status: 500, body: Data())
+            }
+        }
+
+        async let first = client.userViews(userID: "user-1")
+        async let second = client.userViews(userID: "user-1")
+        _ = try await (first, second)
+
+        XCTAssertEqual(newTokenRequests.count, 2, "both requests should have retried with the new token")
+        XCTAssertEqual(reauthCounter.count, 1, "a 401 on a token already replaced should retry with the new one, not sign in again")
+    }
+
+    /// A sign-in revokes the client's previous token as it lands, so a request
+    /// still carrying that token can 401 before the sign-in's answer is back.
+    /// It must wait for that sign-in and retry with its token, never sign in
+    /// again (which would revoke the token the first sign-in returns, the one
+    /// `AppState` saves). The sign-in is held until the old-token 401 has been
+    /// answered; a second sign-in releases it at once, otherwise it's let go
+    /// after a moment.
+    func test_401_whileSigningIn_waitsForTheSignInInsteadOfSigningInAgain() async throws {
+        let client = makeClient()
+        await client.restoreSession(accessToken: "token-0", username: "demo", password: "pw")
+
+        let signInArrivals = RequestCounter()
+        let signIns = RequestCounter()
+        let newTokenRequests = RequestCounter()
+        MockURLProtocol.holdsRequest = { request in
+            request.url?.path == "/Users/AuthenticateByName" && signInArrivals.increment() == 1
+        }
+        MockURLProtocol.requestHandler = { request in
+            switch request.url?.path {
+            case "/Users/AuthenticateByName":
+                let number = signIns.increment()
+                if number >= 2 { MockURLProtocol.releaseHeldRequests() }
+                return try MockURLProtocol.encodedJSONResponse(
+                    for: request,
+                    value: AuthenticationResult(user: UserDto(id: "user-1", name: "demo"), accessToken: "token-\(number)")
+                )
+            case "/Users/user-1/Views":
+                if (request.value(forHTTPHeaderField: "Authorization") ?? "").contains(#"Token="token-0""#) {
+                    DispatchQueue.global().asyncAfter(deadline: .now() + 0.5) { MockURLProtocol.releaseHeldRequests() }
+                    return MockURLProtocol.jsonResponse(for: request, status: 401, body: Self.jellyfinHTML401Body)
+                }
+                newTokenRequests.increment()
+                return try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDtoQueryResult(items: [], totalRecordCount: 0))
+            default:
+                XCTFail("unexpected request to \(request.url?.path ?? "?")")
+                return MockURLProtocol.jsonResponse(for: request, status: 500, body: Data())
+            }
+        }
+
+        let signIn = Task { try await client.authenticate(username: "demo", password: "pw") }
+        // The sign-in is on its way (and held) before the old-token request.
+        while MockURLProtocol.heldCount == 0 { try await Task.sleep(for: .milliseconds(5)) }
+        _ = try await client.userViews(userID: "user-1")
+        let result = try await signIn.value
+
+        XCTAssertEqual(signIns.count, 1, "the 401 should have waited for the sign-in in flight, not signed in again")
+        XCTAssertEqual(newTokenRequests.count, 1, "the request should have retried with the sign-in's token")
+        let token = await client.accessToken
+        XCTAssertEqual(token, result.accessToken, "the client keeps the token its sign-in returned")
     }
 
     private static let jellyfinHTML401Body = Data("""
@@ -718,6 +820,38 @@ final class JellyfinAPIClientTests: XCTestCase {
 
         let result = try await client.searchHints(userID: "user-1", term: "pilot")
         XCTAssertEqual(result.searchHints, [hint])
+    }
+
+    // MARK: Trailers (#34)
+
+    func test_localTrailers_requestsTheItemsTrailerFiles() async throws {
+        let client = makeClient()
+        var capturedPath: String?
+        var capturedQuery: [String: String] = [:]
+        MockURLProtocol.requestHandler = { request in
+            capturedPath = request.url?.path
+            capturedQuery = request.queryDictionary
+            return try MockURLProtocol.encodedJSONResponse(for: request, value: [
+                BaseItemDto(id: "t1", name: "Trailer 1", type: .unknown),
+                BaseItemDto(id: "t2", name: "Trailer 2", type: .unknown)
+            ])
+        }
+        let trailers = try await client.localTrailers(userID: "u", itemID: "m")
+        XCTAssertEqual(capturedPath, "/Items/m/LocalTrailers")
+        XCTAssertEqual(capturedQuery["userId"], "u")
+        XCTAssertEqual(trailers.map(\.id), ["t1", "t2"])
+    }
+
+    /// A season's own trailers count only if the seasons list asks for them.
+    func test_seasons_askForTrailerFields() async throws {
+        let client = makeClient()
+        var capturedQuery: [String: String] = [:]
+        MockURLProtocol.requestHandler = { request in
+            capturedQuery = request.queryDictionary
+            return try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDtoQueryResult(items: [], totalRecordCount: 0))
+        }
+        _ = try await client.seasons(seriesID: "s", userID: "u")
+        XCTAssertEqual(capturedQuery["Fields"], "CanDelete,RecursiveItemCount,LocalTrailerCount,RemoteTrailers")
     }
 
     func test_item_requestsDetailFieldsIncludingMediaSourcesAndPeople() async throws {

@@ -145,11 +145,11 @@ extension StyledSubtitleJourneyTests {
 
     /// A script must render while its faces are still downloading.
     ///
-    /// The fixture source declares a font attachment and `PreviewPlaybackEngine`
-    /// reports none of its own, so every journey in this file already goes
-    /// through the font fetch — which is the point: the two routes this serves
-    /// in production (a server-side transcode and offline playback) are exactly
-    /// the ones where AetherEngine has nothing to offer.
+    /// The fixture source declares a font attachment, and `.slowSubtitleFonts`
+    /// plays it as a server transcode, one of the two routes (with offline
+    /// playback) where AetherEngine has no fonts of its own and the app
+    /// fetches them. On direct play it waits for the engine's instead, which
+    /// `PlayerViewModelTests` covers.
     ///
     /// What only this test can catch is the fetch being made to *gate* the
     /// script. `.slowSubtitleFonts` holds the attachment response for

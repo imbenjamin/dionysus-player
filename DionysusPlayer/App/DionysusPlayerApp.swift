@@ -39,6 +39,10 @@ struct DionysusPlayerApp: App {
     @State private var appState: AppState
     @AppStorage(themePreferenceStorageKey) private var themePreference: ThemePreference = .system
     @Environment(\.scenePhase) private var scenePhase
+    /// Set on `.background`, so `.active` can tell a return from the
+    /// background (pages refresh, `ForegroundRefreshBroadcaster`) from a
+    /// moment in `.inactive` (Control Center, a notification).
+    @State private var wasInBackground = false
 
     /// `AppState` is built here rather than as a property default purely for
     /// ordering: `AppState.init` constructs a `ServerSessionStore`, which
@@ -50,6 +54,12 @@ struct DionysusPlayerApp: App {
         #if DEBUG
         UITestHarness.installIfNeeded()
         #endif
+        // Before anything can raise a TLS challenge (#466): `AppState()`
+        // makes `DownloadManager`, whose background session a relaunch for
+        // downloads reattaches at once. After the harness, so it reads the
+        // store a test reset or seeded; the same store `AppState` makes.
+        ServerTrustEngineBridge.install()
+        ServerTrustRegistry.shared.loadFromStore(ServerSessionStore())
         _appState = State(initialValue: AppState())
     }
 
@@ -62,6 +72,9 @@ struct DionysusPlayerApp: App {
                 // page: see `HeroStatusBarScheme`.
                 .statusBarColorScheme(HeroStatusBarScheme.shared.scheme)
                 .task {
+                    // The unit-test host must not start a session: see
+                    // `TestHostDetection`.
+                    guard !TestHostDetection.isUnitTestHost else { return }
                     await appState.start()
                 }
                 .onChange(of: scenePhase) { _, newPhase in
@@ -76,6 +89,11 @@ struct DionysusPlayerApp: App {
                     if newPhase != .active {
                         appState.downloadManager.releaseQueueForBackgroundExecution()
                     }
+                    if newPhase == .background { wasInBackground = true }
+                    if newPhase == .active, wasInBackground {
+                        wasInBackground = false
+                        if !PlayerCloseRequest.shared.isPlayerUp { ForegroundRefreshBroadcaster.shared.record() }
+                    }
                     // Cheap unauthenticated reachability probe on every
                     // foreground transition (covers both "resume" and
                     // "return from background" — ScenePhase doesn't
@@ -88,7 +106,7 @@ struct DionysusPlayerApp: App {
                     // ConnectivityMonitor. Firing again on the very first
                     // activation alongside appState.start()'s own real
                     // request is harmless.
-                    guard newPhase == .active, let client = appState.apiClient else { return }
+                    guard !TestHostDetection.isUnitTestHost, newPhase == .active, let client = appState.apiClient else { return }
                     Task {
                         try? await client.healthCheck()
                         // Piggybacks on this same reconnect check rather

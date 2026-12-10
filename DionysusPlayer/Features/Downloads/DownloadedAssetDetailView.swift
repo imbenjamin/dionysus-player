@@ -34,7 +34,19 @@ struct DownloadedAssetDetailView: View {
     /// Play/Restart so a later play doesn't inherit it. See
     /// `PlayerView.startSeconds`.
     @State private var startSeconds: TimeInterval?
+    /// What a `dionysus://play` link asked of the session it opens (#406);
+    /// cleared by every Play this page's own controls start.
+    @State private var linkOverrides: PlaybackLinkOverrides?
     @State private var showDeleteConfirmation = false
+    /// The episode the page shows once playback has moved on to a later
+    /// download (#274), so closing the player lands on the episode last
+    /// watched (Benjamin, 2026-11-20). `nil` until then: the route's `itemID`.
+    @State private var followedItemID: String?
+    /// Staged by `PlayerView.onRequestNextDownload` and resolved from the
+    /// cover's `onDismiss`, once the player has closed and saved progress;
+    /// presenting the next player while the cover is still up doesn't
+    /// reliably work (`ShowDetailView.pendingNextEpisode`).
+    @State private var pendingAdvance: DownloadedEpisodeAdvance?
     /// Bumped from `fullScreenCover(onDismiss:)` to force `body` to re-run once
     /// the Player closes — the same fix as `MovieDetailView.refreshTrigger`. A
     /// view presenting a `.fullScreenCover` doesn't reliably re-run `body` because
@@ -50,8 +62,10 @@ struct DownloadedAssetDetailView: View {
     /// it this page wouldn't refresh after a retry re-queued its download.
     private var downloadedItem: DownloadedItem? {
         _ = downloadManager.store.changeCount
-        return downloadManager.store.item(itemID: itemID)
+        return downloadManager.store.item(itemID: shownItemID)
     }
+
+    private var shownItemID: String { followedItemID ?? itemID }
 
     var body: some View {
         Group {
@@ -81,11 +95,13 @@ struct DownloadedAssetDetailView: View {
                                 onPlay: {
                                     startFromBeginning = false
                                     startSeconds = nil
+                                    linkOverrides = nil
                                     isPlayerPresented = true
                                 },
                                 onRestart: {
                                     startFromBeginning = true
                                     startSeconds = nil
+                                    linkOverrides = nil
                                     isPlayerPresented = true
                                 }
                             )
@@ -111,6 +127,7 @@ struct DownloadedAssetDetailView: View {
                             ChapterRailView(chapters: item.chapters.map(Chapter.init(downloaded:))) { chapter in
                                 startFromBeginning = false
                                 startSeconds = chapter.startSeconds
+                                linkOverrides = nil
                                 isPlayerPresented = true
                             }
                         }
@@ -143,6 +160,7 @@ struct DownloadedAssetDetailView: View {
                         // Without this, VoiceOver reads the SF Symbol's name
                         // ("bin"), as in `PlayResumeButtonRow`'s Restart button.
                         .accessibilityLabel(String(localized: "Delete Download"))
+                        .accessibilityIdentifier(A11yID.Downloads.detailDeleteButton(item.itemID))
                     }
                 }
                 .confirmationDialog(
@@ -152,17 +170,58 @@ struct DownloadedAssetDetailView: View {
                         downloadManager.delete(itemID: item.itemID)
                         dismiss()
                     }
+                    .accessibilityIdentifier(A11yID.Downloads.detailDeleteConfirmButton)
                     Button("Cancel", role: .cancel) {}
                 }
-                .fullScreenCover(isPresented: $isPlayerPresented, onDismiss: { refreshTrigger = UUID() }) {
+                // A `dionysus://play` link (#406) for a downloaded title,
+                // asked for with `offline=1` or opened while offline.
+                .onChange(of: DeepLinkPlaybackCue.shared.itemID, initial: true) {
+                    guard let cue = DeepLinkPlaybackCue.shared.take(for: itemID, download: true) else { return }
+                    startFromBeginning = false
+                    startSeconds = nil
+                    linkOverrides = cue.overrides.isEmpty ? nil : cue.overrides
+                    isPlayerPresented = true
+                }
+                .fullScreenCover(isPresented: $isPlayerPresented, onDismiss: {
+                    refreshTrigger = UUID()
+                    resolvePendingAdvance()
+                }) {
                     PlayerView(
                         itemID: item.itemID, startFromBeginning: startFromBeginning,
-                        startSeconds: startSeconds, downloadedItem: item
+                        startSeconds: startSeconds, downloadedItem: item,
+                        onRequestNextDownload: { nextItemID, deletesFinished in
+                            pendingAdvance = DownloadedEpisodeAdvance(
+                                finishedItemID: item.itemID, nextItemID: nextItemID, deletesFinished: deletesFinished
+                            )
+                        },
+                        linkOverrides: linkOverrides
                     )
                 }
             } else {
                 ErrorStateView(message: String(localized: "This download is no longer available."), retry: nil)
+                    // Nothing to play: a link's cue goes with the download.
+                    .onAppear { _ = DeepLinkPlaybackCue.shared.take(for: itemID, download: true) }
             }
+        }
+    }
+
+    /// Applies a staged advance (#274): deletes the finished download if the
+    /// viewer chose Delete & Play Next, then shows and plays the next one as
+    /// its own Play would, or settles on what is left.
+    private func resolvePendingAdvance() {
+        guard let advance = pendingAdvance else { return }
+        pendingAdvance = nil
+        switch advance.resolve(store: downloadManager.store, delete: downloadManager.delete(itemID:)) {
+        case .play(let nextItemID):
+            followedItemID = nextItemID
+            startFromBeginning = false
+            startSeconds = nil
+            linkOverrides = nil
+            isPlayerPresented = true
+        case .stay(let finishedItemID):
+            followedItemID = finishedItemID
+        case .leave:
+            dismiss()
         }
     }
 

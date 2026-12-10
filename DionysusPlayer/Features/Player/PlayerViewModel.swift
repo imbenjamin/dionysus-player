@@ -13,6 +13,11 @@ final class PlayerViewModel {
     private(set) var currentTime: TimeInterval = 0
     private(set) var duration: TimeInterval = 0
     private(set) var item: MediaItem?
+    /// Set only when this session plays a trailer file (#34): its title, in
+    /// place of the item's, and the mark that nothing follows it.
+    let trailerTitle: String?
+    /// What the player and Now Playing call this session.
+    var displayTitle: String { trailerTitle ?? item?.railTitle ?? "" }
     /// The offline path's local-file logo, set only by `startOffline`.
     /// `item.logoImageURL` is structurally `nil` there — the synthetic
     /// `BaseItemDto` carries no `imageTags` — so `PlayerControlsOverlay.titleRow`
@@ -165,12 +170,59 @@ final class PlayerViewModel {
     /// remembered preference for a Resume. `nil` lets `start()` fall back to the
     /// server's default.
     let requestedMediaSourceID: String?
+    /// What a `dionysus://play` link asked of this session (#406), until the
+    /// first load applies it; never written to track memory.
+    @ObservationIgnored private var pendingLinkOverrides: PlaybackLinkOverrides?
+    /// What the link's parts came to, said in one toast once the first load
+    /// has finished, however it finished.
+    @ObservationIgnored private var linkNotices: [String] = []
+    /// The link asked for Playback Stats: both players open with it showing,
+    /// and show its button for this session even where the setting hides it.
+    let linkShowsStats: Bool
+    #if DEBUG
+    /// A DEBUG link's mode and bitrate (#406), kept for every load of this
+    /// session (a retry too) but never the next title's, and never stored.
+    @ObservationIgnored private let linkStreaming: PlaybackLinkOverrides?
+    #endif
 
     /// The version `start()` actually played, resolved from `playbackInfo`:
     /// `requestedMediaSourceID` when it matched a source, else the server's
     /// default. Reported with every progress and stop call so the session
     /// reflects the real file rather than what was asked for.
     private(set) var activeMediaSourceID: String?
+
+    /// The label of the version playing ("1080p", "Director's Cut"), for
+    /// Playback Stats' Version row and for continuing in the same version on
+    /// the next item (#289). `nil` unless the title has more than one version.
+    ///
+    /// Read from the item's own `mediaSources`, never `playbackInfo`'s: a
+    /// `/PlaybackInfo` request naming a `MediaSourceId` answers with that one
+    /// source, and `MediaVersion.versions(of:)` labels by comparing them all
+    /// (an edition name is the difference between two filenames). Left `nil`
+    /// offline for now.
+    private(set) var activeVersionLabel: String?
+
+    /// `nextEpisode`'s versions, once known: from its own `mediaSources`, or
+    /// fetched when the listing it came from didn't carry them. `nil` until
+    /// then, and if that fetch fails.
+    private var nextItemVersions: (itemID: String, versions: [MediaVersion])?
+
+    /// What the next item should play, worked out the way a continuing
+    /// session should (`MediaVersionChoice.continuation`): its remembered pick,
+    /// else the version labelled as the one playing now, else ask. `nil` until
+    /// `nextEpisode` and its versions are known; the Apple TV's in-place
+    /// advance reads it before moving on.
+    ///
+    /// Computed rather than stored, so it is right whichever of the next
+    /// item's versions and this session's `activeVersionLabel` arrives last.
+    var nextItemVersionChoice: MediaVersionChoice? {
+        guard let nextEpisode, let nextItemVersions, nextItemVersions.itemID == nextEpisode.id else { return nil }
+        return .continuation(
+            versions: nextItemVersions.versions,
+            preferredSourceID: versionPreferenceStore.preferredMediaSourceID(forItem: nextEpisode.id, userID: userID),
+            previousLabel: activeVersionLabel
+        )
+    }
 
     /// The negotiated `PlaybackInfoResponse.playSessionId`, meaningful only in
     /// "Allow Transcoding" mode where the server allocates a session; `nil` in
@@ -204,12 +256,43 @@ final class PlayerViewModel {
     private let nextUpPreferenceStore: NextUpPreferenceStore
     private let streamPreferenceStore: StreamPreferenceStore
     private let spatialAudioStore: SpatialAudioStore
+    /// The remembered version picks, read for the next item's
+    /// `nextItemVersionChoice`.
+    private let versionPreferenceStore: MediaVersionPreferenceStore
     /// The Spatial Audio settings this session was loaded with, read once at
     /// `start()` (a change applies from the next title). Nil where the
     /// engine never renders: a server transcode and offline.
     private var sessionSpatialAudio: SpatialAudioSettings?
     /// The rebuild an audio switch asked for, if one is running.
     private var spatialAudioCorrection: Task<Void, Never>?
+    /// The player's Night Mode panels bind to it.
+    let nightMode: NightModeController
+    /// The black layer's opacity over the picture: Night Mode's Brightness.
+    private(set) var videoDimOpacity: Double = 0
+    /// How long the views take to reach `videoDimOpacity`: the schedule's
+    /// fade, or nil (at once) for a change by hand and at a load. Set with
+    /// the opacity, so each change carries its own.
+    private(set) var videoDimFadeSeconds: Double?
+    /// Whether Night Audio's compressor is shaping this session, as the
+    /// engine reports it.
+    private(set) var nightAudioState: NightAudioState = .off
+    /// Held here because the controller holds its observers weakly.
+    @ObservationIgnored private var nightModeObservation: NightModeObservation?
+    /// The Night Audio the engine was last given, by a load or a change.
+    @ObservationIgnored private var engineNightAudio = false
+    /// Shown over the picture while the schedule's switch eases in; nil the
+    /// rest of the time. Only an open player follows the controller, so it
+    /// never shows elsewhere.
+    private(set) var nightModeNotice: NightModeNotice?
+    /// How long a scheduled switch takes to dim and to reach its volume
+    /// (Benjamin, 2026-11-17). Settable so tests needn't wait it out.
+    @ObservationIgnored var nightModeTransitionDuration: Duration = .seconds(2)
+    /// How long the notice stays: the toast's own time, so it outlasts the
+    /// fade it explains.
+    @ObservationIgnored var nightModeNoticeDuration: Duration = ToastCenter.visibleDuration
+    /// The running volume ramp; a newer change cancels it.
+    @ObservationIgnored private var volumeRamp: Task<Void, Never>?
+    @ObservationIgnored private var noticeDismissal: Task<Void, Never>?
     #if DOWNLOADS
     /// Set via the download-taking convenience `init`. When non-nil, `start()`,
     /// `stop()` and progress reporting route through the local-only offline
@@ -226,6 +309,28 @@ final class PlayerViewModel {
     /// Always `false`: this platform has no downloads.
     var isOfflinePlayback: Bool { false }
     #endif
+    /// The next download's own artwork for `NextUpOverlay` (#274): its thumb,
+    /// else backdrop, else poster, as a local file. Set only by
+    /// `startOffline`; `nil` on the live path and on tvOS, whose card loads
+    /// `nextEpisode`'s remote image instead.
+    private(set) var nextEpisodeImageFileURL: URL?
+    /// Whether the Up Next card offers Delete & Play Next in Play Now's place
+    /// (#274): an offline session with a next download cued. Streamed sessions
+    /// never delete anything.
+    var offersDeleteAndPlayNext: Bool { isOfflinePlayback && nextEpisode != nil }
+    /// Set by `markFinishedByViewer()`: the offline progress write counts the
+    /// episode watched whatever the playhead says.
+    @ObservationIgnored private var isFinishedByViewer = false
+
+    /// Delete & Play Next (#274) says the viewer is done with this episode,
+    /// and its download is about to go. The card shows from the credits'
+    /// start, which can come before the 90% `offlineWatchedThreshold`, and
+    /// without this the deleted episode would sync "in progress" and sit in
+    /// Continue Watching on every device. Call before `stop()`; offline only,
+    /// since a streamed session's watched state is the server's call.
+    func markFinishedByViewer() {
+        isFinishedByViewer = true
+    }
     private var progressReportTask: Task<Void, Never>?
     /// Resolved in `start()`/`startOffline()` once `activeMediaSourceID` is known.
     /// Existential rather than concrete, since `startOffline()` installs
@@ -257,9 +362,20 @@ final class PlayerViewModel {
               width > 0, height > 0 else { return nil }
         return CGSize(width: width, height: height)
     }
+
+    /// The engine's pixel aspect ratio, which goes with `videoNaturalSize`'s
+    /// coded size. Its fallback, Jellyfin's coded dimensions, has no ratio
+    /// beside it, so that path stays square-pixelled as it was.
+    var videoPixelAspectRatio: Double {
+        engine.videoNaturalSize == nil ? 1 : engine.videoPixelAspectRatio
+    }
     /// A fresh snapshot per access, uncached: `PlaybackStatsOverlay` polls it on
     /// its own timer only while visible, so there is nothing to keep in sync.
-    var stats: PlaybackStats { engine.stats }
+    var stats: PlaybackStats {
+        var stats = engine.stats
+        stats.nightMode = PlaybackStatsReport.describeNightMode(nightMode.effect, nightAudioState: nightAudioState)
+        return stats
+    }
 
     /// The total `NextUpOverlay`'s ring computes a remaining fraction against,
     /// since an elapsing count has no notion of its starting point.
@@ -278,8 +394,14 @@ final class PlayerViewModel {
 
     /// Cap on the end-credits countdown, which replaces the configured
     /// preference entirely once such a segment exists (see
-    /// `nextUpSecondsRemaining`).
-    private static let endCreditsCountdownSeconds = 10
+    /// `nextUpSecondsRemaining`). 5 s under `-UITestShortPlayerTimers`, for
+    /// journeys that wait the countdown out.
+    private static var endCreditsCountdownSeconds: Int {
+        #if DEBUG
+        if UITestConfiguration.shortensPlayerTimers { return 5 }
+        #endif
+        return 10
+    }
 
     /// The last `.outro` segment chronologically. Jellyfin has no separate
     /// opening- versus closing-credits type, so an item with a mid-content
@@ -454,10 +576,17 @@ final class PlayerViewModel {
         streamPreferenceStore: StreamPreferenceStore = StreamPreferenceStore(),
         audioOffsetStore: AudioOffsetStore = AudioOffsetStore(),
         spatialAudioStore: SpatialAudioStore = SpatialAudioStore(),
-        playbackQueue: [MediaItem] = []
+        versionPreferenceStore: MediaVersionPreferenceStore = MediaVersionPreferenceStore(),
+        nightMode: NightModeController = .shared,
+        playbackQueue: [MediaItem] = [],
+        linkOverrides: PlaybackLinkOverrides? = nil,
+        trailerTitle: String? = nil
     ) {
+        self.trailerTitle = trailerTitle
         self.client = client
+        self.nightMode = nightMode
         self.spatialAudioStore = spatialAudioStore
+        self.versionPreferenceStore = versionPreferenceStore
         self.userID = userID
         self.itemID = itemID
         self.engine = engine
@@ -467,6 +596,12 @@ final class PlayerViewModel {
         self.nextUpPreferenceStore = nextUpPreferenceStore
         self.streamPreferenceStore = streamPreferenceStore
         self.playbackQueue = playbackQueue
+        self.pendingLinkOverrides = linkOverrides
+        self.linkNotices = linkOverrides?.notices ?? []
+        self.linkShowsStats = linkOverrides?.showsStats ?? false
+        #if DEBUG
+        self.linkStreaming = linkOverrides?.overridesStreaming == true ? linkOverrides : nil
+        #endif
         self.audioOffset = AudioOffsetController(itemID: itemID, store: audioOffsetStore) { [weak engine] milliseconds in
             engine?.setAudioOffset(AudioOffset.seconds(milliseconds))
         }
@@ -512,8 +647,17 @@ final class PlayerViewModel {
         engine.onPictureInPicturePossibleChange = { [weak self] possible in self?.isPictureInPicturePossible = possible }
         engine.onPictureInPictureActiveChange = { [weak self] active in self?.isPictureInPictureActive = active }
         engine.onSubtitleTrackChange = { [weak self] id in self?.handleSubtitleTrackChange(id) }
+        // The engine's own fonts land after the first frame (AE#1129), usually
+        // after the script: re-render in them, as fetched fonts do. An empty
+        // list is a reload in place re-reading them, so the faces loaded stay.
+        engine.onFontAttachmentsChange = { [weak self] in
+            guard let self, !self.engine.fontAttachments.isEmpty else { return }
+            self.applyPendingASSScript()
+        }
         engine.onAudioOffsetAvailabilityChange = { [weak self] available in self?.audioOffset.isAvailable = available }
         audioOffset.isAvailable = engine.isAudioOffsetAvailable
+        engine.onNightAudioStateChange = { [weak self] state in self?.nightAudioState = state }
+        followNightMode()
         // The render session is a plain object, so it pokes the view model to
         // re-run the overlay's body.
         assRenderSession.onFrameChange = { [weak self] in self?.assFrameGeneration &+= 1 }
@@ -532,7 +676,10 @@ final class PlayerViewModel {
         spatialAudioStore: SpatialAudioStore = SpatialAudioStore(),
         downloadedItem: DownloadedItem?,
         downloadStore: DownloadStore?,
-        playbackQueue: [MediaItem] = []
+        nightMode: NightModeController = .shared,
+        playbackQueue: [MediaItem] = [],
+        linkOverrides: PlaybackLinkOverrides? = nil,
+        trailerTitle: String? = nil
     ) {
         self.init(
             client: client, userID: userID, itemID: itemID, engine: engine,
@@ -542,12 +689,31 @@ final class PlayerViewModel {
             streamPreferenceStore: streamPreferenceStore,
             audioOffsetStore: audioOffsetStore,
             spatialAudioStore: spatialAudioStore,
-            playbackQueue: playbackQueue
+            nightMode: nightMode,
+            playbackQueue: playbackQueue,
+            linkOverrides: linkOverrides,
+            trailerTitle: trailerTitle
         )
         self.downloadedItem = downloadedItem
         self.downloadStore = downloadStore
     }
     #endif
+
+    /// How this load negotiates with the server: the Streaming settings, or
+    /// in a DEBUG build a link's `mode`/`bitrate` (#406), said once if the
+    /// link's bitrate can't apply.
+    private func streamingForThisSession() -> (mode: StreamDecisionMode, maxBitrate: Int?) {
+        let storedMode = streamPreferenceStore.decisionMode
+        let storedMaxBitrate = streamPreferenceStore.streamingMaxBitrate.bitsPerSecond
+        #if DEBUG
+        if let linkStreaming {
+            let streaming = linkStreaming.streaming(storedMode: storedMode, storedMaxBitrate: storedMaxBitrate)
+            if let notice = streaming.notice, pendingLinkOverrides != nil { linkNotices.append(notice) }
+            return (streaming.mode, streaming.maxBitrate)
+        }
+        #endif
+        return (storedMode, storedMaxBitrate)
+    }
 
     /// - Parameter resumeSeconds: Seeks here after loading instead of consulting
     ///   the server's possibly-stale `resumePositionSeconds`. Used to resume in
@@ -557,8 +723,10 @@ final class PlayerViewModel {
         errorMessage = nil
         failureCategory = nil
         cancelSpatialAudioCorrection()
+        if nightModeObservation == nil { followNightMode() }
         isAwaitingStart = true
         startTarget = nil
+        defer { postLinkNotices() }
         #if DOWNLOADS
         if let downloadedItem {
             await startOffline(downloadedItem, resumeSeconds: resumeSeconds)
@@ -585,7 +753,8 @@ final class PlayerViewModel {
             // Title and subtitle land immediately so the lock screen has
             // something; artwork trails in via `loadNowPlayingArtwork(for:)`
             // rather than blocking this.
-            engine.setNowPlayingInfo(title: mediaItem.railTitle, subtitle: mediaItem.railSubtitle, artwork: nil)
+            let text = nowPlayingText(for: mediaItem)
+            engine.setNowPlayingInfo(title: text.title, subtitle: text.subtitle, artwork: nil)
             loadNowPlayingArtwork(for: mediaItem)
             loadNextUpItem(for: mediaItem, images: images)
             loadMediaSegments(for: mediaItem)
@@ -594,8 +763,9 @@ final class PlayerViewModel {
             // leaves Direct Play Always sending a non-negotiated request.
             let deviceProfile: DeviceProfile?
             let maxStreamingBitrate: Int?
-            if streamPreferenceStore.decisionMode == .allowTranscoding {
-                maxStreamingBitrate = streamPreferenceStore.streamingMaxBitrate.bitsPerSecond
+            let streaming = streamingForThisSession()
+            if streaming.mode == .allowTranscoding {
+                maxStreamingBitrate = streaming.maxBitrate
                 deviceProfile = DeviceProfileBuilder.build(maxStreamingBitrate: maxStreamingBitrate)
             } else {
                 deviceProfile = nil
@@ -609,7 +779,11 @@ final class PlayerViewModel {
             // removed version — so fall back to the server's default.
             let source = requestedMediaSourceID.flatMap { id in playbackInfo.mediaSources?.first { $0.id == id } }
                 ?? playbackInfo.mediaSources?.first
+            if let linked = pendingLinkOverrides?.mediaSourceID, source?.id != linked {
+                linkNotices.append(String(localized: "This title has no such version, so the usual one is playing."))
+            }
             activeMediaSourceID = source?.id
+            activeVersionLabel = mediaItem.mediaVersions.first { $0.id == source?.id }?.label
             activePlaySessionID = playbackInfo.playSessionId
             sourceVideoStream = source?.mediaStreams?.first { $0.type == "Video" }
             let audioStreams = source?.mediaStreams?.filter { $0.type == "Audio" } ?? []
@@ -676,17 +850,23 @@ final class PlayerViewModel {
                     settings: settings
                 )
             } ?? .off
+            // Night Audio overrides the object render, which would be built
+            // only to be replaced; it's corrected in when Night Audio ends.
+            let nightAudio = prepareNightModeForLoad()
 
             isRemoteHLSSession = isRemoteHLS
             try await engine.load(
                 url: url, externalSubtitles: externalSubtitles, knownAtmosAudioTrackIndices: atmosAudioTrackIndices,
-                isRemoteHLS: isRemoteHLS, audioOffset: audioOffset.loadSeconds, spatialAudio: spatialAudio
+                isRemoteHLS: isRemoteHLS, audioOffset: audioOffset.loadSeconds,
+                spatialAudio: nightAudio ? .off : spatialAudio, nightAudio: nightAudio
             )
-            let restoredAudioTrackID = applyStoredTrackSelection()
+            let restoredAudioTrackID = pendingLinkOverrides?.choosesTracks == true
+                ? applyLinkTrackSelection() : applyStoredTrackSelection()
             // Before the resume seek, so a rebuild doesn't follow it.
             await correctSpatialAudio(
                 forEngineTrackID: restoredAudioTrackID ?? engine.audioTracks.first(where: \.isSelected)?.id
             )
+            let linkStart = resolveLinkStart(chapters: mediaItem.chapters, runTimeTicks: dto.runTimeTicks)
             // An explicit `resumeSeconds` wins over the server's last-known
             // position and ignores `startFromBeginning`: this recovers an
             // already-started session rather than honouring a play-from-the-top
@@ -694,6 +874,8 @@ final class PlayerViewModel {
             var startTime: TimeInterval = 0
             if let resumeSeconds, resumeSeconds > 0 {
                 startTime = resumeSeconds
+            } else if let linkStart {
+                startTime = linkStart
             } else if !startFromBeginning, let resumeSeconds = mediaItem.resumePositionSeconds, resumeSeconds > 0 {
                 startTime = resumeSeconds
             }
@@ -735,8 +917,9 @@ final class PlayerViewModel {
     /// `ExternalSubtitleSource`s from `DownloadFileStore`, and skips every
     /// network call `start()` makes — item fetch, `playbackInfo`,
     /// `reportPlaybackStart`, next-episode lookup — in favour of the download's
-    /// stored snapshot. `nextEpisode` simply stays `nil`. Progress and stop route
-    /// to `writeOfflineProgress(_:)`.
+    /// stored snapshot. `nextEpisode` comes from the downloads instead
+    /// (`DownloadedNextEpisode`, #274): the immediate next episode, only when
+    /// it's downloaded. Progress and stop route to `writeOfflineProgress(_:)`.
     ///
     /// `item` is still populated, with a synthetic `MediaItem` built from an
     /// otherwise-empty `BaseItemDto` carrying the stored title and episode info,
@@ -746,24 +929,24 @@ final class PlayerViewModel {
     /// `titleRow` fell back to title text for every download, including ones with
     /// a cached logo on disk.
     private func startOffline(_ downloadedItem: DownloadedItem, resumeSeconds: TimeInterval?) async {
-        let dto = BaseItemDto(
-            id: downloadedItem.itemID,
-            name: downloadedItem.title,
-            type: downloadedItem.kind == .episode ? .episode : .movie,
-            runTimeTicks: downloadedItem.runtimeTicks,
-            seriesId: downloadedItem.seriesID,
-            seriesName: downloadedItem.seriesTitle,
-            indexNumber: downloadedItem.episodeNumber,
-            parentIndexNumber: downloadedItem.seasonNumber
-        )
-        // Any placeholder base URL works: with no `imageTags` on `dto`, nothing
-        // this builder can build is ever requested.
-        let mediaItem = MediaItem(dto: dto, images: ImageURLBuilder(baseURL: URL(string: "https://offline.invalid")!))
+        #if DEBUG
+        if pendingLinkOverrides?.overridesStreaming == true {
+            linkNotices.append(PlaybackLinkOverrides.downloadIgnoresStreamingNotice)
+        }
+        #endif
+        let mediaItem = Self.offlineMediaItem(for: downloadedItem)
         item = mediaItem
+        if let downloadStore,
+           let next = DownloadedNextEpisode.find(after: downloadedItem, among: downloadStore.allItems()) {
+            nextEpisode = Self.offlineMediaItem(for: next)
+            nextEpisodeImageFileURL = (next.thumbImagePath ?? next.backdropImagePath ?? next.posterImagePath)
+                .map(DownloadFileStore.url(forRelativePath:))
+        }
         // The same `logoImagePath` to file-URL resolution
         // `DownloadedAssetDetailView` uses; `nil` when this download has no logo.
         offlineLogoURL = downloadedItem.logoImagePath.map(DownloadFileStore.url(forRelativePath:))
-        engine.setNowPlayingInfo(title: mediaItem.railTitle, subtitle: mediaItem.railSubtitle, artwork: nil)
+        let text = nowPlayingText(for: mediaItem)
+        engine.setNowPlayingInfo(title: text.title, subtitle: text.subtitle, artwork: nil)
 
         activeMediaSourceID = downloadedItem.mediaSourceID
         mediaSegments = PlaybackSegment.merged(downloadedItem.segments.map(PlaybackSegment.init(downloaded:)))
@@ -795,12 +978,18 @@ final class PlayerViewModel {
             sessionSpatialAudio = nil
             try await engine.load(
                 url: videoURL, externalSubtitles: externalSubtitles, knownAtmosAudioTrackIndices: [],
-                isRemoteHLS: false, audioOffset: audioOffset.loadSeconds
+                isRemoteHLS: false, audioOffset: audioOffset.loadSeconds, spatialAudio: .off,
+                nightAudio: prepareNightModeForLoad()
             )
-            applyStoredTrackSelection()
+            if pendingLinkOverrides?.choosesTracks == true { applyLinkTrackSelection() } else { applyStoredTrackSelection() }
+            let linkStart = resolveLinkStart(
+                chapters: chapters, runTimeTicks: downloadedItem.runtimeTicks
+            )
             var startTime: TimeInterval = 0
             if let resumeSeconds, resumeSeconds > 0 {
                 startTime = resumeSeconds
+            } else if let linkStart {
+                startTime = linkStart
             } else if !startFromBeginning, downloadedItem.resumePositionTicks > 0 {
                 startTime = Double(downloadedItem.resumePositionTicks) / 10_000_000
             }
@@ -821,6 +1010,24 @@ final class PlayerViewModel {
             errorMessage = (error as? LocalizedError)?.errorDescription ?? String(localized: "Playback failed to start.")
             failureCategory = .transient
         }
+    }
+
+    /// A download as a `MediaItem`, from an otherwise-empty `BaseItemDto`
+    /// carrying its stored title and episode info: for `item` and, offline,
+    /// `nextEpisode`. Any placeholder base URL works: with no `imageTags`,
+    /// nothing its builder can build is ever requested.
+    private static func offlineMediaItem(for downloadedItem: DownloadedItem) -> MediaItem {
+        let dto = BaseItemDto(
+            id: downloadedItem.itemID,
+            name: downloadedItem.title,
+            type: downloadedItem.kind == .episode ? .episode : .movie,
+            runTimeTicks: downloadedItem.runtimeTicks,
+            seriesId: downloadedItem.seriesID,
+            seriesName: downloadedItem.seriesTitle,
+            indexNumber: downloadedItem.episodeNumber,
+            parentIndexNumber: downloadedItem.seasonNumber
+        )
+        return MediaItem(dto: dto, images: ImageURLBuilder(baseURL: URL(string: "https://offline.invalid")!))
     }
 
     /// Fraction played at which offline playback counts an item watched. There is
@@ -852,7 +1059,7 @@ final class PlayerViewModel {
         let duration = duration ?? self.duration
         guard duration > 0 else { return }
         let fraction = min(1, max(0, currentTime / duration))
-        if fraction >= Self.offlineWatchedThreshold {
+        if fraction >= Self.offlineWatchedThreshold || isFinishedByViewer {
             downloadedItem.isPlayed = true
             downloadedItem.resumePositionTicks = 0
             downloadedItem.playedPercentage = 100
@@ -877,8 +1084,15 @@ final class PlayerViewModel {
         guard let artworkURL = item.primaryImageURL else { return }
         Task { [weak self] in
             guard let image = try? await RemoteImageLoader.shared.image(for: artworkURL) else { return }
-            self?.engine.setNowPlayingInfo(title: item.railTitle, subtitle: item.railSubtitle, artwork: image)
+            guard let self else { return }
+            let text = self.nowPlayingText(for: item)
+            self.engine.setNowPlayingInfo(title: text.title, subtitle: text.subtitle, artwork: image)
         }
+    }
+
+    /// Now Playing's lines; a trailer gets its own title and no year or runtime.
+    private func nowPlayingText(for item: MediaItem) -> (title: String, subtitle: String?) {
+        trailerTitle.map { ($0, nil) } ?? (item.railTitle, item.railSubtitle)
     }
 
     /// Resolves `nextEpisode` for the Up Next prompt, in the two modes that
@@ -895,10 +1109,12 @@ final class PlayerViewModel {
     /// content or an episode DTO missing `seriesId`/`seasonId`; a failed fetch
     /// leaves `nextEpisode` `nil`.
     private func loadNextUpItem(for item: MediaItem, images: ImageURLBuilder) {
+        guard trailerTitle == nil else { return }
         if !playbackQueue.isEmpty {
             guard let index = playbackQueue.firstIndex(where: { $0.id == item.id }),
                   index + 1 < playbackQueue.count else { return }
             nextEpisode = playbackQueue[index + 1]
+            loadNextItemVersions(for: playbackQueue[index + 1])
             return
         }
 
@@ -908,7 +1124,27 @@ final class PlayerViewModel {
             guard let dto = try? await self?.client.nextEpisode(
                 currentEpisodeID: item.id, seriesID: seriesID, seasonID: seasonID, userID: userID
             ) else { return }
-            self?.nextEpisode = MediaItem(dto: dto, images: images)
+            let next = MediaItem(dto: dto, images: images)
+            self?.nextEpisode = next
+            self?.loadNextItemVersions(for: next)
+        }
+    }
+
+    /// Fills `nextItemVersions` for `nextItemVersionChoice`. A season's
+    /// episode listing and a playlist's members come without `MediaSources`
+    /// (`defaultFields`), so those are fetched, the field alone; a failed
+    /// fetch leaves the choice `nil`, and each platform then decides afresh
+    /// (`MediaVersionResolver.continuation`, iOS's page and the Apple TV's
+    /// `decideNextVersion`), never playing the server's default unasked.
+    private func loadNextItemVersions(for next: MediaItem) {
+        if let sources = next.dto.mediaSources {
+            nextItemVersions = (next.id, MediaVersion.versions(of: sources))
+            return
+        }
+        let userID = self.userID
+        Task { [weak self] in
+            guard let dto = try? await self?.client.item(userID: userID, itemID: next.id, fields: "MediaSources") else { return }
+            self?.nextItemVersions = (next.id, MediaVersion.versions(of: dto.mediaSources ?? []))
         }
     }
 
@@ -1042,17 +1278,18 @@ final class PlayerViewModel {
             }
             self.applyASSRenderTime()
 
-            // Fonts follow the script rather than gating it. On the common
-            // (direct-play) path the engine already has them and the load
-            // above already used them, so this returns without suspending and
-            // nothing is loaded twice. Only a route with no local demux
+            // Fonts follow the script rather than gating it. On direct play
+            // the engine reads them itself, after the first frame, and
+            // `onFontAttachmentsChange` re-renders in them; the server holds
+            // the same faces, so nothing is fetched there, even while the
+            // engine's read is pending. Only a route with no local demux
             // reaches a fetch, and there a script whose faces are still
             // downloading is better rendered now in a fallback face and
             // re-rendered in its own when they land than withheld for as long
             // as the fonts take — which, for a CJK release shipping several
             // megabytes of faces over a slow link, is a long time to show
             // nothing.
-            guard self.engine.fontAttachments.isEmpty else { return }
+            guard self.engine.fontAttachments.isEmpty, !self.engineReadsTheContainer else { return }
             let fonts = await self.resolveFetchedASSFonts()
             guard !fonts.isEmpty, !Task.isCancelled, self.loadedASSTrackID == id else { return }
             Self.assLog.debug("ass fonts resolved for track \(id): \(fonts.count)")
@@ -1103,6 +1340,15 @@ final class PlayerViewModel {
     private func applyPendingASSScript() {
         guard let assScript, let assGeometry else { return }
         assRenderSession.load(script: assScript, fonts: assFonts, geometry: assGeometry)
+    }
+
+    /// Whether AetherEngine demuxes the original container, and so reads its
+    /// fonts itself: every route but a server transcode and offline playback.
+    private var engineReadsTheContainer: Bool {
+        #if DOWNLOADS
+        if downloadedItem != nil { return false }
+        #endif
+        return !isRemoteHLSSession
     }
 
     /// The fonts to render the current script in.
@@ -1226,7 +1472,7 @@ final class PlayerViewModel {
                   ) else { continue }
             var request = URLRequest(url: url)
             request.timeoutInterval = Self.fontRequestTimeout
-            guard let (data, response) = try? await URLSession.shared.data(for: request),
+            guard let (data, response) = try? await Self.fetch(request),
                   (response as? HTTPURLResponse)?.statusCode == 200,
                   !data.isEmpty else { continue }
             fonts.append(ASSFontAttachment(
@@ -1258,6 +1504,13 @@ final class PlayerViewModel {
         }
     }
     #endif
+
+    /// The player's own fetches (fonts, subtitle scripts) on `.shared`, with
+    /// the trust delegate per task so a pinned server's certificate is honoured
+    /// (#466); `.shared` stays, since the tests' `MockURLProtocol` reaches only it.
+    nonisolated static func fetch(_ request: URLRequest) async throws -> (Data, URLResponse) {
+        try await URLSession.shared.data(for: request, delegate: ServerTrustDelegate.forTasks(on: .shared))
+    }
 
     /// Shorter than `scriptRequestTimeout`, deliberately. The same on-demand
     /// extraction is behind both, but the script IS the subtitle while the
@@ -1380,7 +1633,7 @@ final class PlayerViewModel {
             case .remote(let url):
                 var request = URLRequest(url: url)
                 request.timeoutInterval = scriptRequestTimeout
-                let (data, response) = try await URLSession.shared.data(for: request)
+                let (data, response) = try await Self.fetch(request)
                 guard (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
                 return String(data: data, encoding: .utf8)
             }
@@ -1467,7 +1720,7 @@ final class PlayerViewModel {
     /// A stream's position in the container AetherEngine demuxes, which is its
     /// engine track id: Jellyfin numbers external streams into the same
     /// sequence, so each one before it shifts `index` one higher.
-    static func physicalIndex(of index: Int, in mediaStreams: [MediaStream]) -> Int {
+    nonisolated static func physicalIndex(of index: Int, in mediaStreams: [MediaStream]) -> Int {
         index - mediaStreams.filter { $0.isExternal == true && $0.index < index }.count
     }
 
@@ -1479,8 +1732,10 @@ final class PlayerViewModel {
     /// Rebuilds the session with the rendering the playing track needs, when
     /// the loaded one differs: a mispredicted track at start, or an audio
     /// switch between formats. A failure keeps playing as loaded.
+    /// Skipped while Night Audio is in force, which overrides the render:
+    /// `applyNightMode(_:)` corrects once it ends.
     private func correctSpatialAudio(forEngineTrackID id: Int?) async {
-        guard let settings = sessionSpatialAudio else { return }
+        guard let settings = sessionSpatialAudio, !engineNightAudio else { return }
         let needed = SpatialAudioRules.rendering(
             for: id.flatMap { Self.audioStream(forEngineTrackID: $0, in: mediaStreams) }, settings: settings
         )
@@ -1501,6 +1756,170 @@ final class PlayerViewModel {
     private func cancelSpatialAudioCorrection() {
         spatialAudioCorrection?.cancel()
         spatialAudioCorrection = nil
+    }
+
+    // MARK: - Night Mode
+
+    private func followNightMode() {
+        let effect = nightMode.effect
+        engine.outputVolume = effect.volume
+        videoDimFadeSeconds = nil
+        videoDimOpacity = effect.dimOpacity
+        nightModeObservation = nightMode.observeEffect { [weak self] change in self?.applyNightMode(change) }
+        #if DEBUG
+        UITestHarness.scheduleNightModeSwitchIfAsked(nightMode)
+        #endif
+    }
+
+    /// Applies Night Mode as a load is about to start, returning the Night
+    /// Audio to load with.
+    private func prepareNightModeForLoad() -> Bool {
+        let effect = nightMode.effect
+        cancelVolumeRamp()
+        engine.outputVolume = effect.volume
+        videoDimFadeSeconds = nil
+        videoDimOpacity = effect.dimOpacity
+        engineNightAudio = effect.nightAudio
+        return effect.nightAudio
+    }
+
+    /// The levels cost nothing to change; Night Audio is a rebuild at the
+    /// playhead, which the engine runs on its own and folds repeats into.
+    ///
+    /// A change by hand applies at once. The schedule's eases in over
+    /// `nightModeTransitionDuration` and says so, since it arrives
+    /// unannounced mid-film: the dimming fades (the views animate it) and the
+    /// volume ramps. Night Audio's rebuild can't ease, and starts at once.
+    private func applyNightMode(_ change: NightModeChange) {
+        let effect = change.effect
+        if case .schedule(let turnsOn) = change.cause {
+            rampVolume(to: effect.volume)
+            videoDimFadeSeconds = Self.seconds(nightModeTransitionDuration)
+            videoDimOpacity = effect.dimOpacity
+            showNightModeNotice(NightModeNotice(turnsOn: turnsOn))
+        } else {
+            cancelVolumeRamp()
+            engine.outputVolume = effect.volume
+            videoDimFadeSeconds = nil
+            videoDimOpacity = effect.dimOpacity
+        }
+        guard effect.nightAudio != engineNightAudio else { return }
+        engineNightAudio = effect.nightAudio
+        engine.setNightAudio(effect.nightAudio)
+        // Spatial Audio comes back after the shaping goes, so its rebuild
+        // reads the options with the shaping already off. Queued behind any
+        // audio switch, as `selectAudioTrack` queues its own.
+        guard !effect.nightAudio, sessionSpatialAudio != nil else { return }
+        let previous = spatialAudioCorrection
+        spatialAudioCorrection = Task { [weak self] in
+            await previous?.value
+            guard let self, !Task.isCancelled else { return }
+            await self.correctSpatialAudio(forEngineTrackID: self.engine.audioTracks.first(where: \.isSelected)?.id)
+        }
+    }
+
+    /// Steps `engine.outputVolume` to `target` over
+    /// `nightModeTransitionDuration`, 20 steps a second, from wherever it is
+    /// (a ramp still running included). The engine has no ramp of its own;
+    /// at that rate the steps aren't heard.
+    private func rampVolume(to target: Float) {
+        cancelVolumeRamp()
+        let start = engine.outputVolume
+        let steps = max(Int(Self.seconds(nightModeTransitionDuration) * 20), 1)
+        let interval = nightModeTransitionDuration / steps
+        volumeRamp = Task { [weak self] in
+            for step in 1...steps {
+                try? await Task.sleep(for: interval)
+                guard let self, !Task.isCancelled else { return }
+                self.engine.outputVolume = start + (target - start) * Float(step) / Float(steps)
+            }
+        }
+    }
+
+    private func cancelVolumeRamp() {
+        volumeRamp?.cancel()
+        volumeRamp = nil
+    }
+
+    private static func seconds(_ duration: Duration) -> Double {
+        Double(duration.components.seconds) + Double(duration.components.attoseconds) / 1e18
+    }
+
+    /// Shows the notice, replacing one still up, and says it to VoiceOver,
+    /// which can't reach a capsule that leaves on its own.
+    private func showNightModeNotice(_ notice: NightModeNotice) {
+        noticeDismissal?.cancel()
+        nightModeNotice = notice
+        VoiceOverAnnouncement.post(notice.message)
+        let duration = nightModeNoticeDuration
+        noticeDismissal = Task { [weak self] in
+            try? await Task.sleep(for: duration)
+            guard !Task.isCancelled else { return }
+            self?.nightModeNotice = nil
+        }
+    }
+
+    // MARK: - A link's overrides (#406)
+
+    /// Selects the tracks a link asked for, for this session only (not
+    /// recorded, unlike `selectAudioTrack`/`selectSubtitleTrack`), over the
+    /// remembered ones, which still apply to whatever the link leaves alone
+    /// or names but the title doesn't have. Returns the audio track playing,
+    /// for the Spatial Audio correction. Runs on the first load only.
+    @discardableResult
+    private func applyLinkTrackSelection() -> Int? {
+        guard let overrides = pendingLinkOverrides else { return applyStoredTrackSelection() }
+        var audioTrackID: Int?
+        if let index = overrides.audioStreamIndex {
+            audioTrackID = PlaybackLinkOverrides.audioTrackID(
+                forStreamIndex: index, mediaStreams: mediaStreams, engineTracks: engine.audioTracks
+            )
+            if audioTrackID == nil {
+                linkNotices.append(String(localized: "This title has no audio track \(index), so the usual one is playing."))
+            }
+        }
+        // The remembered choices first, where the link leaves a kind alone
+        // or names a track that isn't there, then the link's on top.
+        let restored = applyStoredTrackSelection()
+        if let audioTrackID {
+            engine.selectAudioTrack(id: audioTrackID)
+        }
+        switch overrides.subtitle {
+        case nil:
+            break
+        case .off:
+            engine.selectSubtitleTrack(id: nil)
+        case .stream(let index):
+            if let id = PlaybackLinkOverrides.subtitleTrackID(
+                forStreamIndex: index, mediaStreams: mediaStreams, sidecars: externalSubtitleStreams,
+                engineTracks: engine.subtitleTracks
+            ) {
+                engine.selectSubtitleTrack(id: id)
+            } else {
+                linkNotices.append(String(localized: "This title has no subtitle track \(index), so the usual choice applies."))
+            }
+        }
+        return audioTrackID ?? restored ?? engine.audioTracks.first(where: \.isSelected)?.id
+    }
+
+    /// The link's start, in seconds, once the title's chapters and runtime
+    /// are known; nil when there is none or it doesn't fit (said in a
+    /// notice), leaving the resume position to apply. Ends the link's
+    /// overrides: they belong to the first load only.
+    private func resolveLinkStart(chapters: [Chapter], runTimeTicks: Int64?) -> TimeInterval? {
+        defer { pendingLinkOverrides = nil }
+        guard let start = pendingLinkOverrides?.start else { return nil }
+        let duration = runTimeTicks.flatMap { $0 > 0 ? TimeInterval($0) / 10_000_000 : nil }
+        let resolved = PlaybackLinkOverrides.startSeconds(for: start, chapters: chapters, duration: duration)
+        if let notice = resolved.notice { linkNotices.append(notice) }
+        return resolved.seconds
+    }
+
+    /// One toast for everything a link's parts came to, once.
+    private func postLinkNotices() {
+        guard let message = PlaybackLinkOverrides.combined(linkNotices) else { return }
+        linkNotices = []
+        ToastCenter.shared.post(.notice(message))
     }
 
     /// Restores the tracks last explicitly picked for this item, overriding what
@@ -1649,6 +2068,11 @@ final class PlayerViewModel {
         audioOffset.cancelPending()
         progressReportTask?.cancel()
         cancelSpatialAudioCorrection()
+        nightModeObservation?.cancel()
+        nightModeObservation = nil
+        cancelVolumeRamp()
+        noticeDismissal?.cancel()
+        nightModeNotice = nil
         #if DOWNLOADS
         if let downloadedItem {
             // Captured before `engine.stop()`, which synchronously zeroes

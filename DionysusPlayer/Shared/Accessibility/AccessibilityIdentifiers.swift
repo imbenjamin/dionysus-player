@@ -69,6 +69,40 @@ enum A11yID {
         static let insecureFallbackCancelButton = "serverSetup.insecureFallback.cancel"
         static let httpPortConfirmButton = "serverSetup.httpPort.confirm"
         static let httpPortCancelButton = "serverSetup.httpPort.cancel"
+        /// The trust offer for an `https://` server whose certificate fails
+        /// (#466). The sheet's identifier is on its content, not the sheet.
+        static let certificateTrustSheet = "serverSetup.certificateTrust.sheet"
+        static let certificateTrustTrustButton = "serverSetup.certificateTrust.trust"
+        static let certificateTrustHTTPButton = "serverSetup.certificateTrust.http"
+        static let certificateTrustCancelButton = "serverSetup.certificateTrust.cancel"
+        /// Why it fails: the reason line, naming what a name-case
+        /// certificate is valid for.
+        static let certificateTrustReason = "serverSetup.certificateTrust.reason"
+        /// The SHA-256 row; its value is the full fingerprint.
+        static let certificateTrustFingerprint = "serverSetup.certificateTrust.fingerprint"
+    }
+
+    /// The changed-certificate warning (#466), over the whole app: the
+    /// configured server's certificate is refused, `changed` (a trust is
+    /// stored and this one doesn't meet it) or `untrusted` (none is).
+    enum CertificateWarning {
+        /// On the page's content, not the cover's root (A11yID's rule).
+        static let page = "certificateWarning.page"
+        /// What changed (`changed`), or why it fails (`untrusted`).
+        static let message = "certificateWarning.message"
+        static let trustButton = "certificateWarning.trust"
+        static let changeServerButton = "certificateWarning.changeServer"
+        static let notNowButton = "certificateWarning.notNow"
+        /// The trusted certificate's SHA-256 row (`changed` only); for a
+        /// trust kept by name, the names. Its value is the full reading.
+        static let previousFingerprint = "certificateWarning.previousFingerprint"
+        /// The presented certificate's SHA-256 row; its value the fingerprint.
+        static let newFingerprint = "certificateWarning.newFingerprint"
+        /// "Trust New Certificate"'s confirmation alert: its Trust button.
+        static let trustConfirmButton = "certificateWarning.trust.confirm"
+        /// Change Server's confirmation dialog (Profile's question): its
+        /// Change Server button.
+        static let changeServerConfirmButton = "certificateWarning.changeServer.confirm"
     }
 
     enum Login {
@@ -100,11 +134,15 @@ enum A11yID {
         static let errorMessage = "quickConnect.errorMessage"
     }
 
-    /// iPad only, in practice. SwiftUI's floating tab bar keeps an
+    /// iPad, in practice, and the iPhone Duo's side bar (its tabs are found
+    /// through `prefix`). SwiftUI's floating tab bar keeps an
     /// identifier set inside `.tabItem`; iPhone converts the same item into
     /// a UIKit `UITabBarItem`, which drops it. `DionysusPlayerUITests`'
     /// `TabBar` screen object falls back to tab order there — see its note.
     enum Tabs {
+        /// What every tab's identifier starts with, so a UI test can tell the
+        /// tabs from other buttons in the same bar (the iPhone Duo's side bar).
+        static let prefix = "tab."
         static let home = "tab.home"
         static let search = "tab.search"
         static let downloads = "tab.downloads"
@@ -114,7 +152,14 @@ enum A11yID {
     enum Home {
         static let heroCarousel = "home.heroCarousel"
         static let refreshButton = "home.refreshButton"
+        /// The hero's Previous/Next buttons, shown when the carousel doesn't
+        /// advance by itself (auto-advance off, or VoiceOver running).
+        static let heroPrevious = "home.hero.previous"
+        static let heroNext = "home.hero.next"
         static let libraryRail = "home.libraryRail"
+        /// Home's "Nothing here yet." state: loaded, and the server had
+        /// nothing to show. Not `State.error`, which a failed load shows too.
+        static let emptyState = "home.emptyState"
 
         /// A rail header's link to its full collection (the title and its
         /// chevron, once a separate "See All"; the name is kept so existing
@@ -164,6 +209,13 @@ enum A11yID {
         /// (`DetailBookSpread`), shown instead of the hero.
         static let bookSpreadPoster = "assetDetail.bookSpreadPoster"
         static let restartButton = "assetDetail.restartButton"
+        /// Trailers (#34): each card, named by its trailer's owner (show,
+        /// season, episode or movie), and the YouTube confirmation's two.
+        /// `trailerButtonPrefix` matches any card.
+        static let trailerButtonPrefix = "assetDetail.trailerButton."
+        static func trailerButton(_ ownerID: String) -> String { trailerButtonPrefix + ownerID }
+        static let trailerOpenYouTubeButton = "assetDetail.trailerOpenYouTube"
+        static let trailerCancelButton = "assetDetail.trailerCancel"
         static let favoriteButton = "assetDetail.favoriteButton"
         static let watchedButton = "assetDetail.watchedButton"
         static let unsupportedAudioMessage = "assetDetail.unsupportedAudioMessage"
@@ -174,21 +226,46 @@ enum A11yID {
         /// is, so its absence on a playlist without a description proves the
         /// whole panel was left out (see `PlaylistDetailView`).
         static let synopsis = "assetDetail.synopsis"
+        /// `DetailTabsView`'s segmented About / Cast & Crew / Details picker.
+        static let tabPicker = "assetDetail.tabPicker"
+        /// One of `tabPicker`'s segments: `about`, `cast` or `details`.
+        static func tab(_ name: String) -> String { "assetDetail.tab.\(name)" }
+        /// A Cast & Crew card, by the person's id.
+        static func castMember(_ personID: String) -> String { "assetDetail.castMember.\(personID)" }
+        /// The Details tab's Container and Video Codec values.
+        static let detailsContainer = "assetDetail.details.container"
+        static let detailsVideoCodec = "assetDetail.details.videoCodec"
         /// `SeasonEpisodeList`'s empty state, for a season holding no episodes.
         static let noEpisodesMessage = "assetDetail.noEpisodesMessage"
 
         /// A show's episode list row — its title/overview half (`onSelect`,
         /// which switches the page's own content to that episode in place,
         /// not a push), keyed by the episode's item id like every other
-        /// media tile. The thumbnail half (`onPlay`) carries no identifier
-        /// of its own; nothing here drives it directly.
+        /// media tile. The thumbnail half (`onPlay`) is `episodePlayButton`.
         static func episodeRow(_ episodeID: String) -> String { "assetDetail.episodeRow.\(episodeID)" }
+        /// A show's episode row's thumbnail, which plays that episode
+        /// (asking which version first when it has several, #289).
+        static func episodePlayButton(_ episodeID: String) -> String { "assetDetail.episodePlayButton.\(episodeID)" }
 
-        /// `DownloadButton`'s own tap target — one identifier covers every
+        /// The page's own `DownloadButton` (its `.prominent` style) — one identifier covers every
         /// one of its states (idle/resolving/downloading/downloaded), the
         /// same "the action stays put, only the label changes" shape
         /// `playButton` above already uses for Play/Resume.
         static let downloadButton = "assetDetail.downloadButton"
+
+        /// A row's own `DownloadButton` (an episode, collection or playlist
+        /// row), keyed by the row's item id. Separate from `downloadButton`, which
+        /// on a wide page matched the page's button and every row's at once.
+        static func rowDownloadButton(_ itemID: String) -> String { "assetDetail.rowDownloadButton.\(itemID)" }
+
+        /// `SeasonEpisodeList`'s season menu (shown for a show with more than
+        /// one season), and one of its options, keyed by the season's item id.
+        static let seasonPicker = "assetDetail.seasonPicker"
+        static func seasonOption(_ seasonID: String) -> String { "assetDetail.seasonOption.\(seasonID)" }
+
+        /// `SeasonDownloadButton`, which downloads every episode of the season
+        /// on show, in every one of its states, like `downloadButton`.
+        static let seasonDownloadButton = "assetDetail.seasonDownloadButton"
 
         /// `AssetActionsButton`'s delete affordance — present only when the
         /// server says this user may delete this item (`MediaItem.canDelete`),
@@ -209,6 +286,10 @@ enum A11yID {
         /// The dialog's "also remove the downloaded copy" action, offered
         /// only when a local download of the target actually exists.
         static let deleteWithDownloadButton = "assetDetail.deleteWithDownloadButton"
+
+        /// OK on the "Couldn't delete" alert, which pops the page when the
+        /// deletion took its own subject before it stopped (#491).
+        static let deleteErrorOKButton = "assetDetail.deleteErrorOKButton"
 
         /// `AssetActionsButton`'s overflow — always drawn, so the control never
         /// changes kind once the server's delete verdict arrives (see that
@@ -275,6 +356,10 @@ enum A11yID {
         /// `removeMenuItem(_:)`.
         static func row(_ playlistItemID: String) -> String { "playlist.row.\(playlistItemID)" }
 
+        /// A playlist member row's thumbnail, which plays it (`row(_:)` is the
+        /// text beside it, which opens the member's page). Keyed like `row(_:)`.
+        static func playButton(_ playlistItemID: String) -> String { "playlist.playButton.\(playlistItemID)" }
+
         /// A playlist member row's `.contextMenu` "Remove from Playlist"
         /// action — the *only* removal path (see `PlaylistItemList
         /// .onRemove`'s doc comment for why a hand-rolled swipe gesture
@@ -288,6 +373,8 @@ enum A11yID {
     }
 
     enum Player {
+        /// The title row (logo or name; "Trailer - …" for a trailer, #34).
+        static let title = "player.title"
         /// The composited libass bitmap, present only while an authored
         /// ASS/SSA track is being rendered by it. Its accessibility LABEL
         /// carries the cue text, which is the only way a test — or VoiceOver —
@@ -300,12 +387,35 @@ enum A11yID {
         /// query for this resolves to more than one element by design; match
         /// the first.
         static let plainSubtitle = "player.plainSubtitle"
+        /// A bitmap cue (PGS, VobSub, DVB) on the app's own overlay. In the
+        /// accessibility tree under the UI-test harness only: VoiceOver has
+        /// nothing to read in it.
+        static let imageSubtitle = "player.imageSubtitle"
+        /// "Reconnecting…", under the spinner while the source is retried.
+        static let reconnecting = "player.reconnecting"
+        /// The placeholder covering the video while Picture in Picture has it.
+        static let pictureInPictureOverlay = "player.pictureInPictureOverlay"
+        /// The picture rect `SubtitleOverlayView` places cues against, under
+        /// the UI-test harness only.
+        static let subtitlePicture = "player.subtitlePicture"
         static let closeButton = "player.closeButton"
         static let playPauseButton = "player.playPauseButton"
         static let skipForwardButton = "player.skipForwardButton"
         static let skipBackwardButton = "player.skipBackwardButton"
         /// `SkipSegmentOverlay`'s Skip Intro/Recap/Credits button.
         static let skipSegmentButton = "player.skipSegmentButton"
+        /// The VoiceOver-only button dismissing it, beside it.
+        static let skipSegmentDismissButton = "player.skipSegmentDismissButton"
+        /// The VoiceOver-only Show/Hide Player Controls button, on the leading
+        /// edge, mounted whatever `showControls` says.
+        static let voiceOverControlsButton = "player.voiceOverControlsButton"
+        /// `NextUpOverlay`'s card (a container, so its buttons keep their
+        /// own identifiers) and its two buttons.
+        static let nextUpCard = "player.nextUp"
+        static let nextUpPlayNow = "player.nextUp.playNow"
+        static let nextUpCancel = "player.nextUp.cancel"
+        /// In Play Now's place on a download's card (#274).
+        static let nextUpDeleteAndPlayNext = "player.nextUp.deleteAndPlayNext"
         static let scrubber = "player.scrubber"
         static let elapsedLabel = "player.elapsedLabel"
         static let remainingLabel = "player.remainingLabel"
@@ -354,6 +464,58 @@ enum A11yID {
         /// comment describes, and simpler than that composite string id for
         /// a test that just wants "the second chapter".
         static func chapterOption(_ index: Int) -> String { "player.chapterPicker.option.\(index)" }
+
+        /// The top row's moon, opening the Night panel (`NightModePanel`).
+        /// The panel has no container identifier (see this enum's rules);
+        /// `nightToggle` stands in for it. The dimming layer has none either:
+        /// it's hidden from accessibility, so journeys read Playback Stats'
+        /// "Night Mode" row.
+        static let nightButton = "player.night.button"
+        static let nightToggle = "player.night.toggle"
+        static let nightAudio = "player.night.nightAudio"
+        /// A level's value, or under VoiceOver the whole row as one
+        /// adjustable element.
+        static let nightVolume = "player.night.volume"
+        static let nightBrightness = "player.night.brightness"
+        /// A level's `[0%] [−] [+] [100%]` buttons: `volume` or `brightness`,
+        /// then `min`, `decrease`, `increase` or `max`, e.g.
+        /// `player.night.brightness.min`.
+        static func nightControl(_ level: String, _ control: String) -> String { "player.night.\(level).\(control)" }
+        static let nightScheduleSummary = "player.night.scheduleSummary"
+        /// The capsule over the picture when the schedule switches Night
+        /// Mode mid-play (`NightModeNotice`); on both apps.
+        static let nightModeNotice = "player.night.notice"
+    }
+
+    /// Playback Stats rows read by journeys on both apps, with one identifier
+    /// on iOS's overlay and the Apple TV's panel alike
+    /// (`PlaybackStatsReport.Row.valueIdentifier`). Every other row keeps its
+    /// platform's own `statsValue` scheme.
+    enum PlaybackStats {
+        /// The Video section's "Version" value: the label of the version
+        /// playing, shown only for a title with more than one (#289).
+        static let versionValue = "playbackStats.value.version"
+    }
+
+    /// The "Choose a Version" question (#289).
+    enum Versions {
+        /// One version's button, keyed by its `MediaVersion.id` (the
+        /// `MediaSourceInfo.id`), so a test picks a version without reading
+        /// its label, which may carry "(Last Played)".
+        static func option(_ versionID: String) -> String { "versions.option.\(versionID)" }
+        /// A season download's single question (every episode has the same
+        /// versions): one option per label, keyed by its position in the
+        /// list, since each episode's sources have ids of their own.
+        static func bulkOption(_ index: Int) -> String { "versions.bulkOption.\(index)" }
+        /// `BulkVersionChoiceSheet`'s row for one episode: its Version menu.
+        static func bulkRowPicker(_ episodeID: String) -> String { "versions.bulkRow.\(episodeID)" }
+        /// One version in a row's menu, by the episode and the version's
+        /// `MediaVersion.id`.
+        static func bulkRowOption(_ episodeID: String, _ versionID: String) -> String {
+            "versions.bulkRow.\(episodeID).\(versionID)"
+        }
+        static let bulkDownloadButton = "versions.bulkDownloadButton"
+        static let bulkCancelButton = "versions.bulkCancelButton"
     }
 
     enum Downloads {
@@ -362,12 +524,34 @@ enum A11yID {
         /// One row of the landing list or grid, keyed by `DownloadsRow.id`
         /// (`standalone-<itemID>` or `show-<seriesID>`).
         static func row(_ rowID: String) -> String { "downloads.row.\(rowID)" }
+        /// The downloaded item page's Play (or Resume) button.
+        static let playButton = "downloads.detail.playButton"
+        /// The downloaded item page's Delete Download toolbar button, keyed by
+        /// the item the page shows, which tells journeys which one that is: the
+        /// page follows playback onto the next episode (#274). On a real control
+        /// in every pose, unlike the hero, which a book-pose Duo draws as an
+        /// empty spacer the audit flags once it carries an identifier.
+        static func detailDeleteButton(_ itemID: String) -> String { "downloads.detail.deleteButton.\(itemID)" }
+        /// That button's confirmation's Delete.
+        static let detailDeleteConfirmButton = "downloads.detail.deleteConfirmButton"
+        /// A season row on a downloaded show's page (`DownloadedShowView`,
+        /// when more than one season is downloaded), keyed by the season id.
+        static func seasonRow(_ seasonID: String) -> String { "downloads.seasonRow.\(seasonID)" }
+        /// An episode row or tile on a downloaded show's or season's page,
+        /// keyed by the episode's item id.
+        static func episodeRow(_ itemID: String) -> String { "downloads.episodeRow.\(itemID)" }
         /// The shared `DownloadsSelectionToolbar`'s controls, the same on the
         /// Downloads tab and the downloaded show and season pages.
         static let selectButton = "downloads.selectButton"
         static let cancelSelectionButton = "downloads.cancelSelectionButton"
         static let deleteSelectedButton = "downloads.deleteSelectedButton"
         static let selectAllButton = "downloads.selectAllButton"
+        /// A downloaded title's About/Cast & Crew/Details segment:
+        /// `about`, `cast` or `details`.
+        static func tab(_ name: String) -> String { "downloads.detail.tab.\(name)" }
+        /// The Details tab's Version value: which version was downloaded
+        /// (#289), shown when the title had more than one.
+        static let detailsVersionValue = "downloads.detail.versionValue"
     }
 
     enum Profile {
@@ -393,11 +577,28 @@ enum A11yID {
         static let spatialAudioHelp = "profile.spatialAudio.help"
         static let spatialAudioHelpDone = "profile.spatialAudio.help.done"
         static let accountSheet = "profile.accountSheet"
+        /// The account details' Certificate row, present only with a stored trust (#466).
+        static let certificateRow = "profile.certificateRow"
         static let signOutButton = "profile.signOutButton"
         static let changeServerButton = "profile.changeServerButton"
         /// Present only when the server reports Quick Connect enabled.
         static let quickConnectRow = "profile.quickConnectRow"
         static let advancedPlaybackLink = "profile.advancedPlaybackLink"
+        /// Playback → Night Mode (`NightModeSettingsView`): its row, the
+        /// switches, each level's value (under VoiceOver the whole row) and
+        /// buttons (`nightControl("volume", "decrease")`), the schedule's
+        /// switch and time pickers, and the note shown while both times are
+        /// the same.
+        static let nightLink = "profile.night.link"
+        static let nightToggle = "profile.night.toggle"
+        static let nightAudio = "profile.night.nightAudio"
+        static let nightVolume = "profile.night.volume"
+        static let nightBrightness = "profile.night.brightness"
+        static func nightControl(_ level: String, _ control: String) -> String { "profile.night.\(level).\(control)" }
+        static let nightSchedule = "profile.night.schedule"
+        static let nightTurnOn = "profile.night.turnOn"
+        static let nightTurnOff = "profile.night.turnOff"
+        static let nightSameTimesNote = "profile.night.sameTimesNote"
         static let styledSubtitlesToggle = "profile.styledSubtitlesToggle"
         static let readAheadBufferStepper = "profile.readAheadBuffer.stepper"
         static let downloadsSettingsLink = "profile.downloadsSettingsLink"
@@ -406,10 +607,58 @@ enum A11yID {
         static let privacyPolicyLink = "profile.privacyPolicyLink"
     }
 
+    /// Profile → Downloads (`DownloadsSettingsView`), and the quality ladder
+    /// pushed from its Advanced link (`DownloadsQualityLadderView`).
+    enum DownloadsSettings {
+        static let resolutionPicker = "downloadsSettings.resolution"
+        static let qualityPicker = "downloadsSettings.quality"
+        static let simultaneousSlider = "downloadsSettings.simultaneous"
+        static let wifiOnlyToggle = "downloadsSettings.wifiOnly"
+        /// A ladder cell's Kbps field, and the reset button shown beside it
+        /// while it's overridden. Keyed by the raw values of
+        /// `DownloadResolution` and `DownloadBitratePreset`.
+        static func ladderField(_ resolution: String, _ preset: String) -> String {
+            "downloadsSettings.ladder.\(resolution).\(preset).field"
+        }
+        static func ladderReset(_ resolution: String, _ preset: String) -> String {
+            "downloadsSettings.ladder.\(resolution).\(preset).reset"
+        }
+        static let ladderResetAll = "downloadsSettings.ladder.resetAll"
+        /// The confirmation dialog's own Reset All to Defaults.
+        static let ladderResetAllConfirm = "downloadsSettings.ladder.resetAll.confirm"
+    }
+
+    /// The sheet a long press on a detail page's Download button opens
+    /// (`AdvancedDownloadOptionsView`).
+    enum AdvancedDownloadOptions {
+        /// The Version picker, shown for a title with two or more (#289).
+        static let versionPicker = "advancedDownload.version"
+        /// A Version menu option, by its `MediaVersion.id`.
+        static func versionOption(_ versionID: String) -> String { "advancedDownload.version.\(versionID)" }
+        static let resolutionPicker = "advancedDownload.resolution"
+        static let qualityPicker = "advancedDownload.quality"
+        /// A Quality menu option, by `DownloadBitratePreset`'s raw value.
+        static func qualityOption(_ preset: String) -> String { "advancedDownload.quality.\(preset)" }
+        /// The Estimated Size row's value.
+        static let estimatedSize = "advancedDownload.estimatedSize"
+        static let downloadButton = "advancedDownload.download"
+        static let cancelButton = "advancedDownload.cancel"
+    }
+
+    /// Profile → About's License and Privacy Policy pages.
+    enum About {
+        /// The app's own licence text, first on the License page.
+        static let appLicense = "about.license.app"
+        /// A bundled library's heading on the License page, by its name.
+        static func licenseComponent(_ name: String) -> String { "about.license.component.\(name)" }
+        static let privacyPolicyText = "about.privacyPolicy.text"
+    }
+
     /// Shared across every surface that renders a media tile, so a test can
     /// address one specific item wherever it appears.
     /// Approving another device's code, pushed from the Account screen.
     enum QuickConnectApproval {
+        static let instructions = "quickConnectApproval.instructions"
         static let codeField = "quickConnectApproval.codeField"
         static let authorizeButton = "quickConnectApproval.authorizeButton"
         static let errorMessage = "quickConnectApproval.errorMessage"
@@ -446,6 +695,22 @@ enum A11yID {
         static let retryButton = "state.retryButton"
     }
 
+    /// The UI-test harness's own probes, mounted only under its launch flags.
+    enum UITest {
+        /// `UITestAnnouncementProbe`: its label is the last VoiceOver
+        /// announcement, under `-UITestSimulateVoiceOver`.
+        static let lastAnnouncement = "uitest.lastAnnouncement"
+        /// `UITestTimeZoneProbe`: its label is the app's
+        /// `TimeZone.current.identifier`, under `-UITestShowTimeZone`.
+        static let timeZone = "uitest.timeZone"
+        /// The still the scrub bubble last showed, as
+        /// `UITestTrickplay.describe` puts it (`scrubThumbnails` only).
+        static let lastScrubPreview = "uitest.lastScrubPreview"
+        /// `UITestOpenedURLProbe`: its value is the last URL
+        /// `TrailerLauncher.open` was given.
+        static let openedURL = "uitest.openedURL"
+    }
+
     /// The Apple TV app's identifiers. Never on a screen-root container (see the
     /// file's header); each sits on a concrete element inside the screen.
     enum TV {
@@ -472,6 +737,29 @@ enum A11yID {
             static let changeServer = "tv.onboarding.whosWatching.changeServer"
             static let signingInTo = "tv.onboarding.whosWatching.signingInTo"
             static let passwordSignIn = "tv.onboarding.password.signIn"
+            /// Why a sign-in was refused, in red: on Who's Watching, the
+            /// password screen and Other's form.
+            static let signInError = "tv.onboarding.signIn.error"
+            /// Why a server couldn't be reached, in red, on Find Your Server.
+            static let serverSetupError = "tv.onboarding.findServer.error"
+            /// A discovered HTTPS server's plain-HTTP fallback (#429): the
+            /// port page shown when nothing answers on 8096, and the
+            /// question's Connect Over HTTP (its Cancel is
+            /// `TV.confirmationCancel`).
+            static let httpPortField = "tv.onboarding.httpPort.field"
+            static let httpPortTry = "tv.onboarding.httpPort.try"
+            static let httpPortCancel = "tv.onboarding.httpPort.cancel"
+            static let insecureFallbackConfirm = "tv.onboarding.insecureFallback.confirm"
+            /// The trust offer's page (#466): its reason, the certificate's
+            /// details as one focusable section (value: every row,
+            /// fingerprint in full, then the pin note), and its buttons.
+            static let certificateTrustReason = "tv.onboarding.certificateTrust.reason"
+            static let certificateTrustDetails = "tv.onboarding.certificateTrust.details"
+            static let certificateTrustTrust = "tv.onboarding.certificateTrust.trust"
+            static let certificateTrustHTTP = "tv.onboarding.certificateTrust.http"
+            static let certificateTrustCancel = "tv.onboarding.certificateTrust.cancel"
+            /// Other's username field, with Quick Connect off.
+            static let manualUsername = "tv.onboarding.manual.username"
             static let getNewCode = "tv.onboarding.quickConnect.getNewCode"
         }
         enum Main {
@@ -480,6 +768,9 @@ enum A11yID {
             static let heroInfo = "tv.main.hero.info"
             static let heroTitle = "tv.main.hero.title"
             static let heroDots = "tv.main.hero.dots"
+            /// Test-only: present while Home draws the hero's backdrop, which
+            /// is hidden from accessibility.
+            static let heroBackdrop = "tv.main.hero.backdrop"
             static func seeAll(_ title: String) -> String { "tv.main.seeAll.\(title)" }
             /// A rail as one container named for its heading (not a screen
             /// root, so its tiles keep their identifiers).
@@ -546,6 +837,9 @@ enum A11yID {
             /// named for its heading (M5), and that heading.
             static func fullDetailsSection(_ id: String) -> String { "tv.detail.fullDetails.section.\(id)" }
             static func fullDetailsSectionTitle(_ id: String) -> String { "tv.detail.fullDetails.sectionTitle.\(id)" }
+            /// A version's tab in Full Details, by `MediaVersion.id` (#289);
+            /// only a title with more than one version has them.
+            static func versionTab(_ versionID: String) -> String { "tv.detail.fullDetails.version.\(versionID)" }
             /// Which episode a show page's Details describe.
             static let detailsSubject = "tv.detail.details.subject"
             static func season(_ seasonID: String) -> String { "tv.detail.season.\(seasonID)" }
@@ -561,6 +855,15 @@ enum A11yID {
             static let headerArt = "tv.detail.headerArt"
             /// More Actions, after Favorite.
             static let more = "tv.detail.more"
+            /// Trailers (#34): the button, YouTube's question's action and
+            /// the App Store action of "Get YouTube" (Cancel and OK are
+            /// `TV.confirmationCancel`).
+            static let trailer = "tv.detail.trailer"
+            static let trailerOpenYouTube = "tv.detail.trailerOpenYouTube"
+            static let trailerOpenAppStore = "tv.detail.trailerOpenAppStore"
+            /// A row of the trailer menu, shown when a show has several: the
+            /// trailer's owner (show, season or episode).
+            static func trailerRow(_ ownerID: String) -> String { "tv.detail.trailer.\(ownerID)" }
         }
         /// A detail page's More Actions: its menu's rows, the playlist
         /// picker and the new-playlist form.
@@ -583,11 +886,34 @@ enum A11yID {
             static let create = "tv.actions.newPlaylist.create"
             static let createConfirm = "tv.actions.newPlaylist.create.confirm"
         }
+        /// The changed-certificate warning's page (#466). Each certificate
+        /// is one focusable section: its heading as label, every row as value.
+        enum CertificateWarning {
+            static let message = "tv.certificateWarning.message"
+            /// The trusted certificate (`changed` only).
+            static let previousFingerprint = "tv.certificateWarning.previousFingerprint"
+            /// The presented certificate's details, fingerprint in full.
+            static let newFingerprint = "tv.certificateWarning.newFingerprint"
+            static let trust = "tv.certificateWarning.trust"
+            static let changeServer = "tv.certificateWarning.changeServer"
+            static let notNow = "tv.certificateWarning.notNow"
+            /// The `TVConfirmation`'s Trust (its Cancel is `confirmationCancel`).
+            static let trustConfirm = "tv.certificateWarning.trust.confirm"
+            /// Change Server's `TVConfirmation` (Profile's question).
+            static let changeServerConfirm = "tv.certificateWarning.changeServer.confirm"
+        }
         /// `TVConfirmation`'s Cancel, wherever it asks.
         static let confirmationCancel = "tv.confirmation.cancel"
+        /// `TVVersionPickerPage`'s heading, "Choose a Version" (#289).
+        static let versionPickerTitle = "tv.versions.title"
+        /// One version's button on `TVVersionPickerPage`, keyed by its
+        /// `MediaVersion.id`, since its label may carry "(Last Played)".
+        static func versionOption(_ versionID: String) -> String { "tv.versions.option.\(versionID)" }
         enum Profile {
             static let name = "tv.profile.name"
             static let server = "tv.profile.server"
+            /// The trusted certificate's line under the address (#466).
+            static let certificate = "tv.profile.certificate"
             static let switchUser = "tv.profile.switchUser"
             static let changeServer = "tv.profile.changeServer"
             static let changeServerConfirm = "tv.profile.changeServer.confirm"
@@ -601,6 +927,24 @@ enum A11yID {
             static let chaptersInScrubber = "tv.profile.chaptersInScrubber"
             static let subtitleAppearance = "tv.profile.subtitleAppearance"
             static let advanced = "tv.profile.advanced"
+            /// Playback → Night Mode (`TVNightModePage`): its row, the
+            /// switches, each level's and time's value (under VoiceOver the
+            /// whole row) and buttons, the schedule's switch, and the note
+            /// shown while both times are the same.
+            static let nightMode = "tv.profile.night.link"
+            static let nightToggle = "tv.profile.night.toggle"
+            static let nightAudio = "tv.profile.night.nightAudio"
+            static let nightVolume = "tv.profile.night.volume"
+            static let nightBrightness = "tv.profile.night.brightness"
+            static func nightControl(_ level: String, _ control: String) -> String { "tv.profile.night.\(level).\(control)" }
+            static let nightSchedule = "tv.profile.night.schedule"
+            static let nightTurnOn = "tv.profile.night.turnOn"
+            static let nightTurnOff = "tv.profile.night.turnOff"
+            /// A time's − and +: `turnOn` or `turnOff`, then `decrease` or
+            /// `increase`, e.g. `tv.profile.night.turnOn.increase`.
+            static func nightTimeControl(_ time: String, _ control: String) -> String { "tv.profile.night.\(time).\(control)" }
+            static let nightSameTimesNote = "tv.profile.night.sameTimesNote"
+            static let nightRows = "tv.profile.night.rows"
             static let license = "tv.profile.license"
             static let privacyPolicy = "tv.profile.privacyPolicy"
             static let version = "tv.profile.version"
@@ -659,6 +1003,21 @@ enum A11yID {
             static let audioOffsetRow = "tv.player.audioOffset"
             static let audioOffsetScope = "tv.player.audioOffset.scope"
             static let audioOffsetReset = "tv.player.audioOffset.reset"
+            /// The Night tab's rows (`TVPlayerPanelView.nightContent`). The
+            /// tab itself is `panelTab("night")`. The dimming layer has no
+            /// identifier: journeys read its level from Playback Stats'
+            /// "Night Mode" row.
+            static let nightToggle = "tv.player.night.toggle"
+            static let nightAudio = "tv.player.night.nightAudio"
+            /// A level's value (label the level's name, value "60%"); in
+            /// the accessible transport, the whole adjustable row.
+            static let nightVolume = "tv.player.night.volume"
+            static let nightBrightness = "tv.player.night.brightness"
+            /// A level's control: `min`, `decrease`, `increase` or `max`,
+            /// e.g. `tv.player.night.volume.decrease`.
+            static func nightControl(_ level: String, _ control: String) -> String { "tv.player.night.\(level).\(control)" }
+            /// The moon beside the elapsed time while Night Mode is on.
+            static let nightIndicator = "tv.player.night.indicator"
             static let transport = "tv.player.transport"
             static let titleBlock = "tv.player.title"
             static let elapsed = "tv.player.elapsed"

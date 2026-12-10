@@ -130,15 +130,20 @@ final class DownloadManager: NSObject {
     /// configuration: it is re-evaluated per fetch, so a preference change
     /// takes effect immediately against a single session, and
     /// `allowsExpensiveNetworkAccess` also covers a personal hotspot.
-    private let adHocFetchSession: URLSession = {
+    ///
+    /// Injectable (`init`'s `fetchSession`) so tests can answer these fetches
+    /// with `MockURLProtocol`.
+    private let adHocFetchSession: URLSession
+
+    static func makeAdHocFetchSession() -> URLSession {
         let configuration = URLSessionConfiguration.default
         // Permitted here; the real gate is per-request in `makeFetchRequest`.
         configuration.allowsCellularAccess = true
         #if DEBUG
         UITestHarness.decorate(configuration)
         #endif
-        return URLSession(configuration: configuration)
-    }()
+        return URLSession(configuration: configuration, delegate: ServerTrustDelegate.shared, delegateQueue: nil)
+    }
 
     /// Applies `DownloadPreferencesStore.wifiOnly` to one request. A transfer's
     /// effective policy is the AND of session and request flags, so gating here
@@ -166,8 +171,18 @@ final class DownloadManager: NSObject {
     /// `startVideoDownloadOverride` never construct one; `@ObservationIgnored`
     /// because `@Observable` can't make a tracked property `lazy`.
     @ObservationIgnored private lazy var backgroundSession: URLSession = {
-        URLSession(configuration: Self.makeBackgroundConfiguration(), delegate: router, delegateQueue: nil)
+        if let makeBackgroundSession { return makeBackgroundSession(router) }
+        return URLSession(configuration: Self.makeBackgroundConfiguration(), delegate: router, delegateQueue: nil)
     }()
+    /// Test seam: builds `backgroundSession` from the router instead of a real
+    /// background configuration, whose transfers run in `nsurlsessiond` out of
+    /// a test's reach. Lets `DownloadManagerBackgroundTests` hand relaunch
+    /// adoption and background-event handling a session whose task list it
+    /// controls.
+    private let makeBackgroundSession: ((URLSessionDelegate) -> URLSession)?
+    /// How long `handleBackgroundSessionEvents` waits before answering the
+    /// completion handler on its own. Injectable so a test needn't wait 25s.
+    private let backgroundEventsBackstop: Duration
     /// Item IDs whose video transfer is running: the in-flight count for
     /// `canStartAnotherDownload`, and the once-only gate that makes completion
     /// handling idempotent.
@@ -242,14 +257,20 @@ final class DownloadManager: NSObject {
         automaticRetryBackoff: [Duration] = [.seconds(2), .seconds(8), .seconds(20)],
         startVideoDownloadOverride: ((String, URL, String) -> Void)? = nil,
         cancelVideoDownloadOverride: ((String) -> Void)? = nil,
-        reattachVideoDownloadOverride: ((String) -> Void)? = nil
+        reattachVideoDownloadOverride: ((String) -> Void)? = nil,
+        fetchSession: URLSession? = nil,
+        makeBackgroundSession: ((URLSessionDelegate) -> URLSession)? = nil,
+        backgroundEventsBackstop: Duration = .seconds(25)
     ) {
         self.store = store
+        self.adHocFetchSession = fetchSession ?? Self.makeAdHocFetchSession()
         self.preferences = preferences
         self.automaticRetryBackoff = automaticRetryBackoff
         self.startVideoDownloadOverride = startVideoDownloadOverride
         self.cancelVideoDownloadOverride = cancelVideoDownloadOverride
         self.reattachVideoDownloadOverride = reattachVideoDownloadOverride
+        self.makeBackgroundSession = makeBackgroundSession
+        self.backgroundEventsBackstop = backgroundEventsBackstop
         super.init()
         router.onProgress = { [weak self] itemID, downloaded, expected in
             self?.handleDownloadProgress(itemID: itemID, downloaded: downloaded, expected: expected)
@@ -290,9 +311,13 @@ final class DownloadManager: NSObject {
 
     /// `mediaSource`/`audioTrack`/`subtitleTracks` come from the caller's own
     /// `playbackInfo` fetch and prompts; this neither re-fetches nor re-prompts.
+    /// `versionLabel` names which of the title's versions `mediaSource` is,
+    /// recorded on the row (`DownloadedItem.versionLabel`); `nil` when the
+    /// title has only one.
     func enqueue(
         item: MediaItem,
         mediaSource: MediaSourceInfo,
+        versionLabel: String? = nil,
         audioTrack: MediaStream?,
         subtitleTracks: [MediaStream],
         resolution: DownloadResolution,
@@ -357,6 +382,7 @@ final class DownloadManager: NSObject {
             itemID: item.id,
             userID: userID,
             mediaSourceID: mediaSourceID,
+            versionLabel: versionLabel,
             kind: item.kind == .episode ? .episode : .movie,
             title: item.name,
             seriesID: item.dto.seriesId,
@@ -410,9 +436,11 @@ final class DownloadManager: NSObject {
         // Already populated: `JellyfinAPIClient.detailFields` carries
         // `Chapters`, so this needs no extra fetch the way trickplay does.
         async let chaptersTask = downloadChapterImages(itemID: item.id, chapters: item.chapters, images: images)
+        async let nextEpisodeTask = nextEpisodeRecord(for: item, client: client, userID: userID)
 
-        let (posterPath, backdropPath, logoPath, thumbPath, segmentDTOs, trickplayInfo, chapters) = await (
-            posterPathTask, backdropPathTask, logoPathTask, thumbPathTask, segmentDTOsTask, trickplayInfoTask, chaptersTask
+        let (posterPath, backdropPath, logoPath, thumbPath, segmentDTOs, trickplayInfo, chapters, nextEpisode) = await (
+            posterPathTask, backdropPathTask, logoPathTask, thumbPathTask, segmentDTOsTask, trickplayInfoTask, chaptersTask,
+            nextEpisodeTask
         )
 
         downloaded.posterImagePath = posterPath
@@ -425,6 +453,12 @@ final class DownloadManager: NSObject {
         }
         downloaded.chapters = chapters
         downloaded.trickplayInfo = trickplayInfo
+        downloaded.episodeNumberEnd = item.dto.indexNumberEnd
+        if let nextEpisode {
+            downloaded.hasNextEpisodeRecord = true
+            downloaded.nextEpisodeSeasonNumber = nextEpisode.seasonNumber
+            downloaded.nextEpisodeNumber = nextEpisode.episodeNumber
+        }
         downloaded.subtitleFiles = await downloadSubtitles(
             itemID: item.id, mediaSourceID: mediaSourceID, tracks: subtitleTracks, client: client
         )
@@ -458,9 +492,14 @@ final class DownloadManager: NSObject {
         let item = MediaItem(dto: dto, images: images)
 
         let info = try await client.playbackInfo(itemID: itemID, userID: row.userID, mediaSourceID: row.mediaSourceID)
-        guard let mediaSource = info.mediaSources?.first(where: { $0.id == row.mediaSourceID }) ?? info.mediaSources?.first else {
+        let sameVersion = info.mediaSources?.first { $0.id == row.mediaSourceID }
+        guard let mediaSource = sameVersion ?? info.mediaSources?.first else {
             throw DownloadError.missingMediaSource
         }
+        // Read before `enqueue` replaces the row. Kept only when the same
+        // version is still there: the fallback is another file, which the
+        // old label would misname.
+        let versionLabel = sameVersion != nil ? row.versionLabel : nil
         let streams = mediaSource.mediaStreams ?? []
         let audioTracks = streams.filter { $0.type == "Audio" }
         // The originally chosen index if this negotiation still offers it,
@@ -472,7 +511,8 @@ final class DownloadManager: NSObject {
         let subtitleTracks = streams.filter { $0.type == "Subtitle" }
 
         try await enqueue(
-            item: item, mediaSource: mediaSource, audioTrack: audioTrack, subtitleTracks: subtitleTracks,
+            item: item, mediaSource: mediaSource, versionLabel: versionLabel,
+            audioTrack: audioTrack, subtitleTracks: subtitleTracks,
             resolution: row.requestedResolution, preset: row.requestedPreset,
             client: client, userID: row.userID
         )
@@ -493,7 +533,12 @@ final class DownloadManager: NSObject {
         for stream in tracks where !JellyfinAPIClient.isImageBasedSubtitleCodec(stream.codec) {
             guard let url = await client.subtitleURL(itemID: itemID, mediaSourceID: mediaSourceID, streamIndex: stream.index, codec: stream.codec) else { continue }
             do {
-                let (data, _) = try await session.data(for: makeFetchRequest(url: url))
+                let (data, response) = try await session.data(for: makeFetchRequest(url: url), delegate: ServerTrustDelegate.forTasks(on: session))
+                // `URLSession` doesn't throw on a 404: an error body saved as
+                // a `.srt` would be offered offline as a track of garbage.
+                // The same guard as `downloadFontAttachments`.
+                guard let http = response as? HTTPURLResponse,
+                      (200..<300).contains(http.statusCode), !data.isEmpty else { continue }
                 let ext = JellyfinAPIClient.subtitleFileExtension(forCodec: stream.codec)
                 let relativePath = DownloadFileStore.subtitleRelativePath(itemID: itemID, index: stream.index, language: stream.language, fileExtension: ext)
                 try DownloadFileStore.write(data, toRelativePath: relativePath)
@@ -536,7 +581,7 @@ final class DownloadManager: NSObject {
                 itemID: itemID, mediaSourceID: mediaSourceID, index: attachment.index
             ) else { continue }
             do {
-                let (data, response) = try await session.data(for: makeFetchRequest(url: url))
+                let (data, response) = try await session.data(for: makeFetchRequest(url: url), delegate: ServerTrustDelegate.forTasks(on: session))
                 // Checked explicitly because `URLSession` doesn't throw on a
                 // 404, and writing an error body to disk would give playback a
                 // file `CTFontManager` can only refuse — see
@@ -575,7 +620,7 @@ final class DownloadManager: NSObject {
         }
         guard let url = images.url(itemID: sourceItemID, imageType: imageType, tag: tag, maxWidth: maxWidth) else { return nil }
         do {
-            let (data, response) = try await adHocFetchSession.data(for: makeFetchRequest(url: url))
+            let (data, response) = try await adHocFetchSession.data(for: makeFetchRequest(url: url), delegate: ServerTrustDelegate.forTasks(on: adHocFetchSession))
             guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode), !data.isEmpty else { return nil }
             try DownloadFileStore.write(data, toRelativePath: relativePath)
             return relativePath
@@ -637,7 +682,7 @@ final class DownloadManager: NSObject {
                 group.addTask {
                     guard let url = images.trickplayTileURL(itemID: itemID, width: info.width, sheetIndex: sheetIndex) else { return }
                     do {
-                        let (data, response) = try await session.data(for: Self.makeFetchRequest(url: url, allowsCellularAccess: allowsCellularAccess))
+                        let (data, response) = try await session.data(for: Self.makeFetchRequest(url: url, allowsCellularAccess: allowsCellularAccess), delegate: ServerTrustDelegate.forTasks(on: session))
                         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode), !data.isEmpty else { return }
                         let relativePath = DownloadFileStore.trickplayTileRelativePath(itemID: itemID, width: info.width, sheetIndex: sheetIndex)
                         try DownloadFileStore.write(data, toRelativePath: relativePath)
@@ -719,7 +764,7 @@ final class DownloadManager: NSObject {
         }
         guard let url = images.chapterImageURL(itemID: itemID, chapterIndex: chapterIndex, tag: tag, maxWidth: 640) else { return nil }
         do {
-            let (data, response) = try await session.data(for: Self.makeFetchRequest(url: url, allowsCellularAccess: allowsCellularAccess))
+            let (data, response) = try await session.data(for: Self.makeFetchRequest(url: url, allowsCellularAccess: allowsCellularAccess), delegate: ServerTrustDelegate.forTasks(on: session))
             // A 404 is expected here: an older server can report a phantom tag
             // for a chapter with no image. Checked explicitly because
             // `URLSession.data(from:)` doesn't throw on one.
@@ -761,6 +806,24 @@ final class DownloadManager: NSObject {
     static func isHDR(_ videoStream: MediaStream?) -> Bool {
         guard let type = videoStream?.videoRangeType ?? videoStream?.videoRange else { return false }
         return type.hasPrefix("DOVI") || type == "HDR10" || type == "HDR10Plus" || type == "HLG"
+    }
+
+    /// Where the server's next episode is, for offline Up Next (#274): `nil`
+    /// when unknown (not an episode, or the lookup failed, which never fails the
+    /// download); both numbers `nil` when the series ends here. The same lookup
+    /// the live player makes, `JellyfinAPIClient.nextEpisode`.
+    private func nextEpisodeRecord(
+        for item: MediaItem, client: JellyfinAPIClient, userID: String
+    ) async -> (seasonNumber: Int?, episodeNumber: Int?)? {
+        guard item.kind == .episode, let seriesID = item.dto.seriesId, let seasonID = item.dto.seasonId else { return nil }
+        do {
+            let next = try await client.nextEpisode(
+                currentEpisodeID: item.id, seriesID: seriesID, seasonID: seasonID, userID: userID
+            )
+            return (next?.parentIndexNumber, next?.indexNumber)
+        } catch {
+            return nil
+        }
     }
 
     private static func downloadedSegmentKind(from type: MediaSegmentType) -> DownloadedSegment.Kind? {
@@ -993,7 +1056,7 @@ final class DownloadManager: NSObject {
     /// app still being busy and reclaims its background time more aggressively.
     /// The remaining hole — events delivered before the handler was stashed —
     /// is closed by the empty-task-list check and the timed backstop below.
-    private func handleBackgroundSessionEvents(identifier: String, completionHandler: @escaping () -> Void) {
+    func handleBackgroundSessionEvents(identifier: String, completionHandler: @escaping () -> Void) {
         guard identifier == Self.backgroundSessionIdentifier else {
             // A per-item scheme identifier: nothing left to route callbacks to,
             // but the handler must still be answered and the session reclaimed.
@@ -1021,8 +1084,9 @@ final class DownloadManager: NSObject {
         }
         // Backstop, well inside the ~30s the OS allows: answering early beats
         // leaving it unanswered on an unanticipated path.
+        let backstop = backgroundEventsBackstop
         Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(25))
+            try? await Task.sleep(for: backstop)
             self?.answerBackgroundCompletionHandler()
         }
     }
@@ -1404,6 +1468,16 @@ final class DownloadManager: NSObject {
     /// Running transcode poll loops, so a test can assert that a queued item
     /// starts none. Compiled out of Release.
     var test_activeTranscodePollCount: Int { transcodeProgressPollTasks.count }
+
+    /// Whether a scheduled automatic retry is still waiting to run (it clears
+    /// itself the moment it fires, and `delete` cancels it), so a test can wait
+    /// on that instead of yielding and hoping. Compiled out of Release.
+    func test_hasPendingRetry(itemID: String) -> Bool { retryTasks[itemID] != nil }
+
+    /// Items whose transfer task this manager holds, so a test can see relaunch
+    /// adoption finish: it records each adopted task here, and an adopted
+    /// row's status doesn't change. Compiled out of Release.
+    var test_trackedDownloadTaskItemIDs: Set<String> { Set(downloadTasks.keys) }
     #endif
 }
 

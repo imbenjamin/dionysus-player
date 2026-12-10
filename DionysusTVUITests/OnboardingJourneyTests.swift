@@ -1,6 +1,9 @@
 import XCTest
 
 final class OnboardingJourneyTests: TVUITestCase {
+    // Its smoke journey passes on the tvOS 26.5 floor (`runsOnTVOS26`).
+    override class var runsOnTVOS26: Bool { true }
+
     /// Discovery lists the stub server with default focus on it, so one Select
     /// connects; the stub's public user list then shows, and choosing the
     /// passwordless user (second in the list, after one with a password) signs
@@ -217,11 +220,181 @@ final class OnboardingJourneyTests: TVUITestCase {
         XCTAssertTrue(waitForFocus(getNewCode))
     }
 
-    private func connectToDiscoveredServer(_ app: XCUIApplication) {
-        let server = app.buttons[A11yID.TV.Onboarding.serverRow(UITestFixtureIdentity.discoveredServerID)]
-        XCTAssertTrue(server.waitForExistence(timeout: 10))
-        XCTAssertTrue(waitForFocus(server), "The first discovered server must take default focus")
+    // MARK: - Errors (TQ-10)
+
+    /// A wrong password is refused on the password screen itself, in red,
+    /// with the field still there to try again.
+    func test_wrongPassword_saysWhyOnThePasswordScreen() {
+        let app = launch(scenario: "quickConnectDisabled")
+        connectToDiscoveredServer(app)
+        let user = app.buttons[A11yID.TV.Onboarding.user(UITestFixtureIdentity.userID)]
+        XCTAssertTrue(waitForFocus(user))
+        press(.select)
+        let field = app.secureTextFields[A11yID.TV.Onboarding.passwordField]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertTrue(waitForFocus(field))
+        press(.select)
+        field.typeText("not-the-password")
+        press(.menu)
+        let signIn = app.buttons[A11yID.TV.Onboarding.passwordSignIn]
+        for _ in 0..<3 where !signIn.hasFocus { press(.down) }
+        XCTAssertTrue(waitForFocus(signIn))
+        press(.select)
+        XCTAssertTrue(app.staticTexts[A11yID.TV.Onboarding.signInError].waitForExistence(timeout: 10), "The refusal is explained")
+        XCTAssertTrue(field.exists, "Still on the password screen, to try again")
+        XCTAssertFalse(app.buttons[A11yID.TV.Main.heroPlay].exists, "Not signed in")
+    }
+
+    /// "Other" with Quick Connect off opens the username and password form.
+    func test_other_withoutQuickConnect_opensTheUsernameAndPasswordForm() {
+        let app = launch(scenario: "quickConnectDisabled")
+        connectToDiscoveredServer(app)
+        let other = app.buttons[A11yID.TV.Onboarding.otherUser]
+        XCTAssertTrue(other.waitForExistence(timeout: 10))
+        for _ in 0..<6 where !other.hasFocus {
+            press(.right)
+            RunLoop.current.run(until: Date().addingTimeInterval(0.4))
+        }
+        XCTAssertTrue(waitForFocus(other))
+        press(.select)
+        XCTAssertTrue(app.textFields[A11yID.TV.Onboarding.manualUsername].waitForExistence(timeout: 5), "The username field")
+        XCTAssertFalse(app.staticTexts[A11yID.TV.Onboarding.quickConnectCode].exists, "Not a Quick Connect code")
+    }
+
+    // MARK: - HTTP fallback (#429)
+
+    /// A discovered HTTPS server whose certificate can't be verified, but which
+    /// answers over HTTP on 8096, asks before connecting unencrypted, Cancel
+    /// focused; Cancel stays on Find Your Server, explained, with the servers
+    /// still listed.
+    func test_unverifiableHTTPSServer_cancellingTheHTTPFallback_staysOnFindYourServer() {
+        let app = launch()
+        chooseUnencryptedHTTP(app)
+        XCTAssertTrue(app.buttons[A11yID.TV.Onboarding.insecureFallbackConfirm].waitForExistence(timeout: 10), "The question")
+        XCTAssertTrue(waitForFocus(app.buttons[A11yID.TV.confirmationCancel]), "It opens on Cancel")
+        press(.select)
+        XCTAssertTrue(app.staticTexts[A11yID.TV.Onboarding.serverSetupError].waitForExistence(timeout: 10), "The certificate is explained")
+        XCTAssertTrue(app.buttons[A11yID.TV.Onboarding.serverRow(UITestFixtureIdentity.discoveredServerID)].exists, "The servers are still there to pick from")
+        XCTAssertFalse(app.staticTexts[A11yID.TV.Onboarding.whosWatchingTitle].exists, "Not connected")
+    }
+
+    /// Accepting the same question connects over HTTP.
+    func test_unverifiableHTTPSServer_connectingOverHTTP_reachesWhosWatching() {
+        let app = launch()
+        chooseUnencryptedHTTP(app)
+        XCTAssertTrue(waitForFocus(app.buttons[A11yID.TV.confirmationCancel], timeout: 10))
+        let connect = app.buttons[A11yID.TV.Onboarding.insecureFallbackConfirm]
+        press(.up)
+        XCTAssertTrue(waitForFocus(connect))
         press(.select)
         XCTAssertTrue(app.staticTexts[A11yID.TV.Onboarding.whosWatchingTitle].waitForExistence(timeout: 10))
+    }
+
+    /// With nothing on 8096 the port is asked for first: a silent port asks
+    /// again, saying so; one that answers leads to the same question.
+    func test_httpFallback_asksForThePort_whenTheDefaultIsSilent() {
+        let app = launch(scenario: "customHTTPPort")
+        chooseUnencryptedHTTP(app)
+        let field = app.textFields[A11yID.TV.Onboarding.httpPortField]
+        XCTAssertTrue(field.waitForExistence(timeout: 10), "The port page")
+        XCTAssertTrue(waitForFocus(field), "It opens on the field")
+
+        enterPort("8096", into: field)
+        XCTAssertTrue(waitForFocus(field, timeout: 10), "Asked again")
+        XCTAssertTrue(
+            app.staticTexts.containing(NSPredicate(format: "label CONTAINS '8096'")).firstMatch.exists,
+            "Saying which port didn't answer"
+        )
+
+        enterPort("8097", into: field)
+        XCTAssertTrue(waitForFocus(app.buttons[A11yID.TV.confirmationCancel], timeout: 10), "The question, on Cancel")
+        press(.up)
+        XCTAssertTrue(waitForFocus(app.buttons[A11yID.TV.Onboarding.insecureFallbackConfirm]))
+        press(.select)
+        XCTAssertTrue(app.staticTexts[A11yID.TV.Onboarding.whosWatchingTitle].waitForExistence(timeout: 10))
+    }
+
+    // MARK: - Certificate trust (#466)
+
+    /// A discovered server's self-signed certificate is offered on a page
+    /// that opens on Cancel, with the certificate's details as a focusable
+    /// section; Trust connects over HTTPS.
+    func test_selfSignedCertificate_trusting_reachesWhosWatching() {
+        let app = launch(scenario: "selfSignedCertificate")
+        openCertificateTrustOffer(app)
+        let details = app.descendants(matching: .any)[A11yID.TV.Onboarding.certificateTrustDetails]
+        XCTAssertTrue(details.exists, "The certificate's details")
+        XCTAssertTrue((details.value as? String)?.contains("SHA-256") == true, "With its fingerprint")
+        XCTAssertTrue(app.buttons[A11yID.TV.Onboarding.certificateTrustHTTP].exists, "HTTP is still offered")
+        // The details take focus, since focus is how VoiceOver reaches them.
+        press(.left)
+        XCTAssertTrue(waitForFocus(details), "Left from Cancel reaches the details")
+        press(.right)
+        let buttons = [
+            A11yID.TV.Onboarding.certificateTrustTrust,
+            A11yID.TV.Onboarding.certificateTrustHTTP,
+            A11yID.TV.Onboarding.certificateTrustCancel
+        ].map { app.buttons[$0] }
+        XCTAssertTrue(poll(timeout: 5) { buttons.contains { $0.hasFocus } }, "Right returns to the buttons")
+        let trust = app.buttons[A11yID.TV.Onboarding.certificateTrustTrust]
+        for _ in 0..<3 where !trust.hasFocus { press(.up) }
+        XCTAssertTrue(waitForFocus(trust))
+        press(.select)
+        XCTAssertTrue(app.staticTexts[A11yID.TV.Onboarding.whosWatchingTitle].waitForExistence(timeout: 10))
+    }
+
+    /// A certificate valid for another name says which.
+    func test_nameMismatchCertificate_namesTheDomain() {
+        let app = launch(scenario: "nameMismatchCertificate")
+        openCertificateTrustOffer(app)
+        let reason = app.descendants(matching: .any)[A11yID.TV.Onboarding.certificateTrustReason]
+        XCTAssertTrue(reason.waitForExistence(timeout: 5))
+        // The name is the certificate's, not localized copy.
+        XCTAssertTrue(
+            reason.label.contains(UITestFixtureIdentity.nameMismatchCertificateName),
+            "The reason names the certificate's domain, got \(reason.label)"
+        )
+    }
+
+    /// Use Unencrypted HTTP leads into today's fallback unchanged.
+    func test_trustOffer_useUnencryptedHTTP_reachesWhosWatching() {
+        let app = launch(scenario: "selfSignedCertificate")
+        chooseUnencryptedHTTP(app)
+        XCTAssertTrue(waitForFocus(app.buttons[A11yID.TV.confirmationCancel], timeout: 10), "The HTTP question, on Cancel")
+        press(.up)
+        XCTAssertTrue(waitForFocus(app.buttons[A11yID.TV.Onboarding.insecureFallbackConfirm]))
+        press(.select)
+        XCTAssertTrue(app.staticTexts[A11yID.TV.Onboarding.whosWatchingTitle].waitForExistence(timeout: 10))
+    }
+
+    /// Cancel stays on Find Your Server, explained, with the servers listed.
+    func test_trustOffer_cancelling_staysOnFindYourServer() {
+        let app = launch(scenario: "selfSignedCertificate")
+        openCertificateTrustOffer(app)
+        press(.select)
+        XCTAssertTrue(app.staticTexts[A11yID.TV.Onboarding.serverSetupError].waitForExistence(timeout: 10), "The certificate is explained")
+        XCTAssertTrue(app.buttons[A11yID.TV.Onboarding.certificateTrustTrust].waitForNonExistence(timeout: 10), "The offer is gone")
+        XCTAssertTrue(app.buttons[A11yID.TV.Onboarding.serverRow(UITestFixtureIdentity.discoveredServerID)].exists)
+        XCTAssertFalse(app.staticTexts[A11yID.TV.Onboarding.whosWatchingTitle].exists, "Not connected")
+    }
+
+    /// Types `port` with the system keyboard, then presses Try Port.
+    private func enterPort(_ port: String, into field: XCUIElement) {
+        press(.select)
+        field.typeText(port)
+        press(.menu)
+        // Down presses made while the keyboard is still closing go nowhere,
+        // so wait for it to go and for focus to come back to the field.
+        _ = XCUIApplication().keyboards.firstMatch.waitForNonExistence(timeout: 5)
+        _ = waitForFocus(field, timeout: 3)
+        let tryPort = XCUIApplication().buttons[A11yID.TV.Onboarding.httpPortTry]
+        // One press at a time, each given time to land: pressed back to
+        // back, they raced the page's focus after the keyboard closed.
+        for _ in 0..<3 {
+            if poll(timeout: 1.5, { tryPort.hasFocus }) { break }
+            press(.down)
+        }
+        XCTAssertTrue(waitForFocus(tryPort))
+        press(.select)
     }
 }

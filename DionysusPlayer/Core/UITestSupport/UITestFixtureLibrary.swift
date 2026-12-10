@@ -98,11 +98,30 @@ enum UITestFixtureLibrary {
                 played: spec.watched,
                 isFavorite: spec.favorite
             )
-            item.mediaSources = [mediaSource(for: item)]
+            item.mediaSources = mediaSources(for: item, scenario: UITestConfiguration.scenario)
             item.people = cast(seed: index)
             item.chapters = chapters(runtimeMinutes: 92 + index * 3)
+            switch item.id {
+            case UITestFixtureIdentity.trailerFileMovieID:
+                item.localTrailerCount = 1
+                item.remoteTrailers = [MediaUrl(url: UITestFixtureIdentity.youTubeTrailerURL, name: "Official Trailer")]
+            case UITestFixtureIdentity.youTubeTrailerMovieID:
+                item.remoteTrailers = [MediaUrl(url: UITestFixtureIdentity.youTubeTrailerURL, name: "Official Trailer")]
+            default:
+                break
+            }
             return item
         }
+    }()
+
+    /// The trailer-file movie's trailer: an extra, typed as Jellyfin types
+    /// one (`Unknown` here), never listed in a library.
+    static let trailerFile: BaseItemDto = {
+        let movie = movies.first { $0.id == UITestFixtureIdentity.trailerFileMovieID }!
+        var item = base(id: UITestFixtureIdentity.trailerFileID, name: movie.name, type: .unknown)
+        item.runTimeTicks = ticks(minutes: 2)
+        item.mediaSources = mediaSources(for: item, scenario: UITestConfiguration.scenario)
+        return item
     }()
 
     // MARK: - Series, seasons, episodes
@@ -118,6 +137,9 @@ enum UITestFixtureLibrary {
         item.studios = [NameGuidPair(name: "Northlight Studios", id: studioID("Northlight Studios"))]
         item.childCount = 2
         item.userData = UserItemDataDto(playbackPositionTicks: 0, playedPercentage: 0, played: false, isFavorite: false)
+        if UITestConfiguration.scenario == .showTrailers {
+            item.remoteTrailers = [MediaUrl(url: UITestFixtureIdentity.youTubeTrailerURL, name: "Official Trailer")]
+        }
         return item
     }()
 
@@ -129,6 +151,7 @@ enum UITestFixtureLibrary {
         item.childCount = 3
         item.recursiveItemCount = 3
         item.productionYear = 2019 + number
+        if UITestConfiguration.scenario == .showTrailers, number == 1 { item.localTrailerCount = 1 }
         item.userData = UserItemDataDto(playbackPositionTicks: 0, playedPercentage: 0, played: false, isFavorite: false)
         return item
     }
@@ -152,14 +175,21 @@ enum UITestFixtureLibrary {
             item.premiereDate = date(year: 2019 + seasonNumber, month: number, day: 5)
             // Part-watched, so Continue Watching and Next Up both have
             // something to show.
-            let isPartWatched = seasonNumber == 1 && number == 1
+            // `.watchedEpisodes` has all of Season 1 watched instead (#437).
+            let isWatched = seasonNumber == 1
+                && [.watchedEpisodes, .watchedEpisodesPartialFailure].contains(UITestConfiguration.scenario)
+            let isPartWatched = seasonNumber == 1 && number == 1 && !isWatched
             item.userData = UserItemDataDto(
                 playbackPositionTicks: isPartWatched ? ticks(minutes: 12) : 0,
-                playedPercentage: isPartWatched ? 25 : 0,
-                played: false,
+                playedPercentage: isPartWatched ? 25 : (isWatched ? 100 : 0),
+                played: isWatched,
                 isFavorite: false
             )
-            item.mediaSources = [mediaSource(for: item)]
+            item.mediaSources = mediaSources(for: item, scenario: UITestConfiguration.scenario)
+            // Play's episode under `.showTrailers` has a trailer of its own.
+            if UITestConfiguration.scenario == .showTrailers, seasonNumber == 1, number == 2 {
+                item.remoteTrailers = [MediaUrl(url: UITestFixtureIdentity.youTubeTrailerURL, name: "Episode Trailer")]
+            }
             item.chapters = chapters(runtimeMinutes: 48)
             return item
         }
@@ -244,7 +274,7 @@ enum UITestFixtureLibrary {
     /// Every addressable item by id, which `/Users/{id}/Items/{itemID}` resolves
     /// against.
     static let allItems: [String: BaseItemDto] = {
-        let everything = libraries + movies + [series] + seasons + episodes + [boxSet] + playlists
+        let everything = libraries + movies + [series] + seasons + episodes + [boxSet] + playlists + [trailerFile]
         return Dictionary(uniqueKeysWithValues: everything.map { ($0.id, $0) })
     }()
 
@@ -347,6 +377,73 @@ enum UITestFixtureLibrary {
     /// test predicting it.
     private static func studioID(_ name: String) -> String {
         "studio-" + name.lowercased().replacingOccurrences(of: " ", with: "-")
+    }
+
+    /// The sources an item carries. One in every scenario but
+    /// `.multipleVersions`, which gives some of the catalogue the several
+    /// versions a library holds when a title exists in more than one file, so
+    /// the version choice has something to offer on a movie, a whole season
+    /// (every episode alike) and a mixed one.
+    ///
+    /// Takes the scenario rather than reading it, so a unit test can ask for
+    /// either without touching the process's launch arguments. Source ids
+    /// extend the item's id (`movie-01-4k`) so a journey can name one.
+    static func mediaSources(for item: BaseItemDto, scenario: UITestScenario) -> [MediaSourceInfo] {
+        var single = mediaSource(for: item)
+        // `.slowSubtitleFonts` too: a transcode is a route that fetches fonts
+        // from the server, where direct play waits for the engine's own.
+        if scenario == .transcode || scenario == .slowSubtitleFonts {
+            // The shape Jellyfin answers a transcode with: a path on the
+            // server, resolved against its address by the client.
+            single.transcodingUrl = "/videos/\(item.id)/master.m3u8?MediaSourceId=\(single.id ?? "")&PlaySessionId=uitest-play-session"
+        }
+        guard scenario == .multipleVersions else { return [single] }
+
+        /// The same file at another resolution and dynamic range: the video
+        /// stream is the only thing that differs, so audio and subtitle tracks
+        /// (and the journeys that pick them) behave as on any other source.
+        func resolutionVariant(id suffix: String, width: Int, height: Int, hdr: Bool) -> MediaSourceInfo {
+            var source = single
+            source.id = "\(item.id)-\(suffix)"
+            // Named as two files of one title are (a bracketed tag, no
+            // " - edition" suffix), so `MediaVersion` labels them by their
+            // video rather than finding a canonical name among them.
+            source.name = "\(item.name) [\(suffix)]"
+            source.mediaStreams = source.mediaStreams?.map { stream in
+                guard stream.type == "Video" else { return stream }
+                var video = stream
+                video.width = width
+                video.height = height
+                video.videoRange = hdr ? "HDR" : "SDR"
+                video.videoRangeType = hdr ? "HDR10" : "SDR"
+                return video
+            }
+            return source
+        }
+        let fourK = resolutionVariant(id: "4k", width: 3840, height: 2160, hdr: true)
+        let hd = resolutionVariant(id: "1080p", width: 1920, height: 1080, hdr: false)
+
+        /// A second cut named the way Jellyfin groups versions: the canonical
+        /// name, then `" - <edition>"`.
+        func edition(_ idSuffix: String, _ name: String) -> [MediaSourceInfo] {
+            var original = single
+            original.id = "\(item.id)-original"
+            var cut = single
+            cut.id = "\(item.id)-\(idSuffix)"
+            cut.name = "\(item.name) - \(name)"
+            return [original, cut]
+        }
+
+        switch item.id {
+        case UITestFixtureIdentity.movieID(1), "episode-s1e1", "episode-s1e2", "episode-s1e3", "episode-s2e1":
+            return [fourK, hd]
+        case UITestFixtureIdentity.movieID(2):
+            return edition("directors-cut", "Director's Cut")
+        case "episode-s2e2":
+            return edition("extended", "Extended Edition")
+        default:
+            return [single]
+        }
     }
 
     private static func mediaSource(for item: BaseItemDto) -> MediaSourceInfo {

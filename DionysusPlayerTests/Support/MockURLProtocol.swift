@@ -25,23 +25,96 @@ final class MockURLProtocol: URLProtocol {
     /// assert on method/headers/query rather than just the decoded result.
     nonisolated(unsafe) static var lastRequest: URLRequest?
 
+    /// Thrown for a request that belongs to an earlier test (its session was
+    /// made before the last `reset()`) or that carries no generation at all
+    /// while `acceptsUnmarkedRequests` is false.
+    struct StaleRequest: Error {}
+
+    static let generationHeader = "X-MockURLProtocol-Generation"
+
+    /// Bumped by `reset()`. Each session from `makeSession()` stamps its
+    /// requests with the generation it was made in, so a late request from a
+    /// finished test can't reach the next test's handler.
+    nonisolated(unsafe) static var generation = 0
+
+    /// For tests that register the mock process-wide (`URLSession.shared`
+    /// requests can't be stamped). Set it in `setUp`; `reset()` clears it.
+    nonisolated(unsafe) static var acceptsUnmarkedRequests = false
+
+    /// Requests this answers `true` for get no response until
+    /// `releaseHeldRequests()`, so a test can make one request's answer
+    /// arrive after another's. Blocking inside `requestHandler` instead stalls
+    /// every request: the session loads them all on one thread.
+    nonisolated(unsafe) static var holdsRequest: ((URLRequest) -> Bool)?
+
+    private static let heldLock = NSLock()
+    nonisolated(unsafe) private static var held: [(MockURLProtocol, Thread)] = []
+
+    /// How many requests are held now, for a test that must wait until one
+    /// is on its way before sending the next.
+    static var heldCount: Int {
+        heldLock.lock()
+        defer { heldLock.unlock() }
+        return held.count
+    }
+
+    /// Answers every held request through `requestHandler`, each on the thread
+    /// that started loading it, as `URLProtocol` requires. Safe to call from
+    /// inside `requestHandler`: the answers run after it returns.
+    static func releaseHeldRequests() {
+        heldLock.lock()
+        let released = held
+        held = []
+        heldLock.unlock()
+        for (loader, thread) in released {
+            loader.perform(#selector(answer), on: thread, with: nil, waitUntilDone: false,
+                           modes: [RunLoop.Mode.common.rawValue])
+        }
+    }
+
     static func makeSession() -> URLSession {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [MockURLProtocol.self]
+        configuration.httpAdditionalHeaders = [generationHeader: String(generation)]
         return URLSession(configuration: configuration)
     }
 
     /// Call from `tearDown()` so a forgotten stub doesn't affect later tests.
     static func reset() {
+        generation += 1
         requestHandler = nil
         lastRequest = nil
+        acceptsUnmarkedRequests = false
+        holdsRequest = nil
+        heldLock.lock()
+        held = []
+        heldLock.unlock()
     }
 
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
+        if let stamp = request.value(forHTTPHeaderField: MockURLProtocol.generationHeader) {
+            guard Int(stamp) == MockURLProtocol.generation else {
+                client?.urlProtocol(self, didFailWithError: StaleRequest())
+                return
+            }
+        } else if !MockURLProtocol.acceptsUnmarkedRequests {
+            client?.urlProtocol(self, didFailWithError: StaleRequest())
+            return
+        }
         MockURLProtocol.lastRequest = request
+        if MockURLProtocol.holdsRequest?(request) == true {
+            MockURLProtocol.heldLock.lock()
+            MockURLProtocol.held.append((self, Thread.current))
+            MockURLProtocol.heldLock.unlock()
+            return
+        }
+        answer()
+    }
+
+    @objc private func answer() {
         guard let handler = MockURLProtocol.requestHandler else {
             client?.urlProtocol(self, didFailWithError: UnhandledRequest())
             return

@@ -15,6 +15,10 @@
 <p align="center">
   <a href="https://testflight.apple.com/join/M6cu7Afs"><img src="https://img.shields.io/badge/TestFlight-Alpha%20Releases-blue?logo=appstore" alt="TestFlight Alpha Releases"></a>
   <a href="https://testflight.apple.com/join/sHQMQtjM"><img src="https://img.shields.io/badge/TestFlight-Beta%20Releases-blue?logo=appstore" alt="TestFlight Beta Releases"></a>
+  <a href="https://testflight.apple.com/join/2Apu47vM"><img src="https://img.shields.io/badge/TestFlight-Stable%20Releases-blue?logo=appstore" alt="TestFlight Beta Releases"></a>
+</p>
+<p align="center">
+  <a href="https://apps.apple.com/us/app/dionysus-player/id6803951723"><img alt="Download on the App Store" src="https://appure.io/badges/appstore/black/en.svg" height="40" /></a>
 </p>
 
 ## About Dionysus
@@ -54,37 +58,54 @@ see [iPhone Duo](#iphone-duo).
 
 ## Screenshots
 
-Captured against the [Jellyfin demo server](https://demo.jellyfin.org/stable),
-whose catalogue is public-domain and Creative Commons. These are the App Store
-sets (see [Store screenshots](#store-screenshots)).
+Captured against the [Jellyfin demo server](https://demo.jellyfin.org/stable).
+The App Store's own sets are captured against a separate server (see
+[Store screenshots](#store-screenshots)).
 
 **iPhone**
 
 <p align="center">
-  <img src="store-screenshots/appstore-iphone-69/01.png" alt="Home" width="19%">
-  <img src="store-screenshots/appstore-iphone-69/03.png" alt="A movie's detail page" width="19%">
-  <img src="store-screenshots/appstore-iphone-69/02.png" alt="The Movies grid with filters" width="19%">
-  <img src="store-screenshots/appstore-iphone-69/05.png" alt="Downloads" width="19%">
-  <img src="store-screenshots/appstore-iphone-69/06.png" alt="Home in light appearance" width="19%">
+  <img src="store-screenshots/demo-jellyfin-org/appstore-iphone-69/01.png" alt="Home" width="19%">
+  <img src="store-screenshots/demo-jellyfin-org/appstore-iphone-69/03.png" alt="A movie's detail page" width="19%">
+  <img src="store-screenshots/demo-jellyfin-org/appstore-iphone-69/02.png" alt="The Movies grid with filters" width="19%">
+  <img src="store-screenshots/demo-jellyfin-org/appstore-iphone-69/05.png" alt="Downloads" width="19%">
+  <img src="store-screenshots/demo-jellyfin-org/appstore-iphone-69/06.png" alt="Home in light appearance" width="19%">
 </p>
 
 **iPhone Duo**
 
 <p align="center">
-  <img src="store-screenshots/appstore-iphone-duo/01.png" alt="A movie's page as a two-page spread on the open phone" height="240">
-  <img src="store-screenshots/appstore-iphone-duo/02.png" alt="The player in tabletop: picture above the fold, controls below" height="240">
-  <img src="store-screenshots/appstore-iphone-duo/03.png" alt="Home in tabletop, its hero ending at the fold" height="240">
-  <img src="store-screenshots/appstore-iphone-duo/06.png" alt="Home on the closed phone's outer display" height="240">
+  <img src="store-screenshots/demo-jellyfin-org/appstore-iphone-duo/01.png" alt="A movie's page as a two-page spread on the open phone" height="240">
+  <img src="store-screenshots/demo-jellyfin-org/appstore-iphone-duo/02.png" alt="The player in tabletop: picture above the fold, controls below" height="240">
+  <img src="store-screenshots/demo-jellyfin-org/appstore-iphone-duo/03.png" alt="Home in tabletop, its hero ending at the fold" height="240">
+  <img src="store-screenshots/demo-jellyfin-org/appstore-iphone-duo/06.png" alt="Home on the closed phone's outer display" height="240">
 </p>
 
 **Apple TV**
 
 <p align="center">
-  <img src="store-screenshots/appstore-appletv/01.png" alt="Home with its hero" width="49%">
-  <img src="store-screenshots/appstore-appletv/03.png" alt="A movie's detail page" width="49%">
-  <img src="store-screenshots/appstore-appletv/05.png" alt="The player with its Info panel" width="49%">
-  <img src="store-screenshots/appstore-appletv/07.png" alt="Who's Watching?" width="49%">
+  <img src="store-screenshots/demo-jellyfin-org/appstore-appletv/01.png" alt="Home with its hero" width="49%">
+  <img src="store-screenshots/demo-jellyfin-org/appstore-appletv/03.png" alt="A movie's detail page" width="49%">
+  <img src="store-screenshots/demo-jellyfin-org/appstore-appletv/05.png" alt="The player with its Info panel" width="49%">
+  <img src="store-screenshots/demo-jellyfin-org/appstore-appletv/07.png" alt="Who's Watching?" width="49%">
 </p>
+
+## Downloading Dionysus
+
+<a href="https://apps.apple.com/us/app/dionysus-player/id6803951723">Dionysus Player is on the App Store for iOS, iPadOS and Apple TV.</a>
+
+For the most cutting edge versions before they hit the App Store, please use 
+the TestFlight links for installing both iOS and tvOS releases to your 
+device. There are different links for releases.
+
+If you are unsure, please use the App Store distribution, or the Stable Releases TestFlight link.
+
+- **[Alpha Releases](https://testflight.apple.com/join/M6cu7Afs)** - 
+  unstable, cutting-edge, first view of features.
+- **[Beta Releases](https://testflight.apple.com/join/sHQMQtjM)** -
+  considered release candidates, may have minor bugs.
+- **[Stable Releases](https://testflight.apple.com/join/2Apu47vM)** - mirrors
+  the Apple App Store submissions with the exact same builds.
 
 ## Features
 
@@ -103,14 +124,20 @@ sets (see [Store screenshots](#store-screenshots)).
 - **Playback** — AetherEngine (FFmpeg + VideoToolbox), HDR10/HDR10+/Dolby
   Vision on supported source+device combinations, trickplay-thumbnail
   scrubbing, subtitle/audio track selection, audio offset (lip sync, global
-  and per title), Atmos and DTS:X heights as Spatial Audio (see below), intro/outro skip segments, Picture in Picture, Now Playing/lock-screen/Control Center integration,
-  a live "stats for nerds" overlay (codec, pixel format and colour
-  description, bitrate, resolution, audio profile and sampling, dropped
-  frames and throughput, streaming session info, offline-vs-live playback
-  method), and
-  sequential playlist playback (mixed movies/episodes, start-to-finish with
-  its own client-driven "Up Next" — Jellyfin has no server-side equivalent
-  for playlists).
+  and per title), Atmos and DTS:X heights as Spatial Audio (see below),
+  intro/outro skip segments, Picture in Picture,
+  Now Playing/lock-screen/Control Center integration, a live "stats for
+  nerds" overlay (codec, pixel format and colour description, bitrate,
+  resolution, audio profile and sampling, dropped frames and throughput,
+  streaming session info, offline-vs-live playback method), and sequential
+  playlist playback (mixed movies/episodes, start-to-finish with its own
+  client-driven "Up Next" — Jellyfin has no server-side equivalent for
+  playlists).
+- **Night Mode** — one switch in the player (and in Profile → Playback) for
+  watching late: Night Audio compresses the dynamic range (it turns off Atmos
+  and passthrough while on), Volume Limit lowers the app's output and
+  Brightness dims the picture and subtitles, with a schedule that turns it on
+  and off. The levels are remembered until you change them.
 - **Subtitles** — authored ASS/SSA tracks render with their real typesetting
   through libass: the script's own fonts, positioning and on-picture signs,
   rather than just the dialogue text. Fonts the source container carries as
@@ -120,13 +147,19 @@ sets (see [Store screenshots](#store-screenshots)).
   SubRip, WebVTT, teletext, PGS and other bitmap tracks — renders through the
   app's own overlay. Styling can be switched off in Profile → Playback →
   Advanced, which renders an ASS track unstyled rather than dropping it.
-- **Streaming** — defaults to **Allow Transcoding** (Settings → Playback):
+- **Streaming** — defaults to **Allow Transcoding** (Profile → Playback → Advanced):
   negotiates with the server via a real `DeviceProfile`, falling back to a
   server-chosen AVC or HEVC transcode with a configurable max-bitrate cap
   when direct play isn't possible, so a source your device can't decode
   still plays instead of failing outright. **Direct Play Always** (send the
   original file untouched, no negotiation) is also available for anyone
   who'd rather force it.
+- **Versions** — a title with several versions on the server (4K and
+  1080p, a Director's Cut) asks which to play, marking the one you played
+  last, and which to download. Resuming plays the version you were watching
+  without asking; the next episode carries your choice on by itself.
+- **Trailers** — a trailer stored on the server plays in the app; a YouTube
+  trailer opens in YouTube. Shows fall back from episode to season to show.
 - **Downloads** — see below; this is the differentiator.
 - **Spatial Audio** — TrueHD Atmos and DTS:X with their height channels;
   see below.
@@ -141,7 +174,10 @@ sets (see [Store screenshots](#store-screenshots)).
   the server says *that* user may delete *that* item (Jellyfin's own
   per-item `CanDelete`, which respects per-folder delete rights, not just
   the global permission), so it's invisible to accounts without the right.
-  A local download of the same item can be removed at the same time.
+  A show's watched episodes can go in one step (All Watched), with a
+  confirmation saying how many go, how many remain, and that they go for
+  every user. A local download of the same item can be removed at the same
+  time.
 - **Accounts** — Jellyfin sign-in by password or Quick Connect (a code
   approved from another signed-in client), approving other devices' Quick
   Connect codes from the Account screen, silent session restore, per-server
@@ -206,7 +242,7 @@ Downloads are an iPhone and iPad feature; the Apple TV app has none.
   and the default tier is chosen per device class (720p on iPhone, 1080p on
   iPad) from the angular resolution each can actually resolve — see
   [DOWNLOADS.md](DOWNLOADS.md). Every Kbps value in that ladder can also be
-  customized per device (Settings → Downloads → Advanced), with a one-tap
+  customized per device (Profile → Downloads → Advanced), with a one-tap
   reset back to the shipped default per value or for the whole ladder at
   once.
 - **No pointless re-encoding**: a source that already fits the requested
@@ -289,12 +325,11 @@ live iPhone testing, not just unit tests. Areas still resting on unit-test
 coverage alone rather than confirmed live: non-Dolby-Vision HDR formats on
 other devices, and some seeking/scrubbing edge cases.
 
-**v1.2.0** is the next release, for iPhone, iPad and Apple TV under one App
-Store record (Universal Purchase); v1.0.0 is the version on the App Store
-today. Every release builds, tests, signs and uploads both apps from one
-tag. The Apple TV app is in TestFlight and has been checked on an Apple TV
-4K (3rd generation) on tvOS 27: HDR10, Dolby Vision, HDR10+ and HLG
-playback, the Top Shelf and Now Playing on a paired iPhone.
+**v1.2.0** is the first App Store release, for iPhone, iPad and Apple TV
+under one App Store record (Universal Purchase). Every release builds, tests,
+signs and uploads both apps from one tag. The Apple TV app has been checked
+on an Apple TV 4K (3rd generation) on tvOS 27: HDR10, Dolby Vision, HDR10+
+and HLG playback, the Top Shelf and Now Playing on a paired iPhone.
 
 ## Known limitations
 
@@ -308,8 +343,7 @@ playback, the Top Shelf and Now Playing on a paired iPhone.
   app's subtitle overlay isn't inside the layer AVKit captures — the track is
   handed to AVKit as a native rendition instead. In-app playback is
   unaffected, styled or not.
-- **The Apple TV app is in TestFlight, not yet on the App Store**, and
-  there's no Mac app; macOS hasn't started.
+- **There's no Mac app**; macOS hasn't started.
 - **On the Apple TV, the Top Shelf follows whoever last used Dionysus**, not
   the Apple TV user currently selected: the system gives the extension the
   default user's keychain whichever user is active. After a user switch it
@@ -371,7 +405,7 @@ the command line:
 
 ```sh
 xcodebuild build -project DionysusPlayer.xcodeproj -scheme DionysusTV \
-  -destination 'platform=tvOS Simulator,name=Apple TV 4K (3rd generation)'
+  -destination 'platform=tvOS Simulator,name=Apple TV 4K (4th generation)'
 ```
 
 ## Testing
@@ -408,12 +442,22 @@ whose full plan gates every release. Its unit tests run with:
 ```sh
 xcodebuild test -project DionysusPlayer.xcodeproj -scheme DionysusTV \
   -testPlan TVUnitTests \
-  -destination 'platform=tvOS Simulator,name=Apple TV 4K (3rd generation)'
+  -destination 'platform=tvOS Simulator,name=Apple TV 4K (4th generation)'
 ```
 
-All tests passing as of this writing. See [`TESTING.md`](TESTING.md) for the
-full strategy, a coverage table, the UI harness, and known gaps (snapshot
-tests, accessibility audits, and `AetherPlaybackEngine`'s own adapter code).
+For debugging, `dionysus://` links open any screen, title or playback on
+either app in the Simulator, without tapping through to it:
+
+```sh
+Scripts/deeplink.sh 'dionysus://play/<itemID>?t=1:02:03&stats=1'
+```
+
+They're for debugging and tests only: nothing in the app makes or shares
+one, and they never change data. Every link is listed in
+[`TESTING.md`](TESTING.md#deep-links-for-debugging-and-tests).
+
+See [`TESTING.md`](TESTING.md) for the full strategy, the UI harness, and
+known gaps (snapshot tests and `AetherPlaybackEngine`'s own adapter code).
 
 ## Architecture
 
@@ -448,10 +492,10 @@ DionysusTV/         The Apple TV app — its own UI over the iOS app's Core
 DionysusTVTopShelf/ The Apple TV app's Top Shelf extension
 ```
 
-The networking and playback layers are each behind a small protocol
-(`JellyfinAPIClient` speaks plain REST/JSON; `PlaybackEngine` wraps
-AetherEngine) so the concrete implementations can evolve — or be swapped for
-previews/tests — without touching feature code.
+Playback sits behind a small protocol (`PlaybackEngine` wraps AetherEngine)
+so the engine can evolve, or be swapped for previews and tests, without
+touching feature code. Networking is one actor, `JellyfinAPIClient`, speaking
+plain REST/JSON; tests drive it through a mock `URLProtocol`.
 
 ## Localization
 
@@ -487,17 +531,28 @@ changes.
 
 ## Store screenshots
 
-[`store-screenshots/`](store-screenshots) holds the App Store Connect
-screenshot sets — one folder per required size (`appstore-iphone-69`,
-`appstore-iphone-65`, `appstore-ipad-13`, six PNGs each;
-`appstore-iphone-duo`, six at the size of the display each shows; and
-`appstore-appletv`, seven at 1920×1080), at exact store pixel dimensions and
-with no alpha channel, which App Store Connect rejects.
-Every slide is a real screenshot of the running app
-(against the [Jellyfin demo server](https://demo.jellyfin.org/stable), so
-no personal library content or credentials appear in them) framed and
-captioned to match the brand palette in
-[`BrandColors.swift`](DionysusPlayer/Shared/BrandColors.swift).
+[`store-screenshots/`](store-screenshots) holds two copies of the
+screenshot sets, the same slides captured against two servers:
+
+- [`demo-jellyfin-org/`](store-screenshots/demo-jellyfin-org), against the
+  [Jellyfin demo server](https://demo.jellyfin.org/stable). These are the
+  images shown on this page. They are not uploaded to App Store Connect,
+  since not every title on the demo server is free to show in a store
+  listing.
+- [`apple-app-store/`](store-screenshots/apple-app-store), against the
+  developer's App Review server, whose library is only Blender Foundation
+  films under Creative Commons licences
+  ([`docs/store/review-server.md`](docs/store/review-server.md)). These are
+  the ones uploaded to App Store Connect.
+
+Neither shows a personal library or credentials. Each holds one folder per
+required size (`appstore-iphone-69`, `appstore-iphone-65`,
+`appstore-ipad-13`, six PNGs each; `appstore-iphone-duo`, six at the size of
+the display each shows; and `appstore-appletv`, seven at 1920×1080), at
+exact store pixel dimensions and with no alpha channel, which App Store
+Connect rejects, plus the raw captures in `raw/`. Every slide is a real
+screenshot of the running app, framed and captioned to match the brand
+palette in [`BrandColors.swift`](DionysusPlayer/Shared/BrandColors.swift).
 
 Producing a set is two steps:
 
@@ -505,7 +560,7 @@ Producing a set is two steps:
    iPhone and iPad, in both light and dark appearance where the slide calls
    for it: boot a Simulator, `xcrun simctl status_bar <udid> override
    --time "9:41" --batteryLevel 100 ...` for a clean status bar, sign in
-   against the demo server, and capture Home, the Movies grid, an asset
+   against that set's server, and capture Home, the Movies grid, an asset
    detail page, the player (landscape — `xcrun simctl` has no orientation
    flag, so rotate via the Device ▸ Orientation menu and screenshot; with
    Xcode 27's Device Hub the PNG comes out upright, while the older
@@ -528,18 +583,19 @@ Producing a set is two steps:
    phone, then unfold: the app keeps its screen. Launch fresh on the closed
    phone rather than signing in there, or the app stays tall when unfolded.
 
-   For the Apple TV, sign the tvOS Simulator in to the demo server and
+   For the Apple TV, sign the tvOS Simulator in to the set's server and
    capture with `xcrun simctl io <udid> screenshot` (no status bar or
    rotation to deal with): Home's hero, the Movies grid, a movie page, a
    show page, the player paused with its swipe-down panel on Info, Search
    with results, and Who's Watching?. Name them to match `gen.py`'s
-   `TV_SLIDES` into `<raw>/appletv/`. The captures used for the current sets
-   are kept in [`store-screenshots/raw/`](store-screenshots/raw), the Apple
+   `TV_SLIDES` into `<raw>/appletv/`. The captures used for each copy are
+   kept in its `raw/` folder (for example
+   [`store-screenshots/demo-jellyfin-org/raw/`](store-screenshots/demo-jellyfin-org/raw)), the Apple
    TV's downscaled to 1920×1080, so a set can be re-rendered without
    capturing again.
 2. **Render the store PNGs**:
    ```sh
-   ./Scripts/render-store-screenshots.sh <raw-dir> store-screenshots
+   ./Scripts/render-store-screenshots.sh store-screenshots/apple-app-store/raw store-screenshots/apple-app-store
    ```
    This builds `Scripts/store-screenshots/shot.swift` (a headless WKWebView
    snapshot tool — no Chrome/Node dependency) and runs `gen.py` to lay each

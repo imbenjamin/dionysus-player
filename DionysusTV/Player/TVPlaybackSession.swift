@@ -33,7 +33,8 @@ final class TVPlaybackSession {
         hasEnded = true
         startTask?.cancel()
         let outcome = PlaybackSessionOutcome(
-            itemID: viewModel.itemID, positionSeconds: viewModel.currentTime, durationSeconds: viewModel.duration
+            itemID: viewModel.itemID, positionSeconds: viewModel.currentTime, durationSeconds: viewModel.duration,
+            isTrailer: viewModel.trailerTitle != nil
         )
         Task { [viewModel] in await viewModel.stop(handingOff: handingOff) }
         TopShelfRefresh.contentChanged()

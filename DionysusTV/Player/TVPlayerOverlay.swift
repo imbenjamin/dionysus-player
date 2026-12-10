@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// Everything drawn over the video, bottom to top. Takes no interaction:
+/// Everything drawn over the video, bottom to top (subtitles, Night Mode's
+/// dimming, then the controls). Takes no interaction:
 /// the host's recognizers take every press (`TVPlayerInputModel`).
 ///
 /// In the accessible transport (M5) the controls move to a layer presented
@@ -33,9 +34,26 @@ struct TVPlayerOverlay: View {
                     controlsTop: chromeTop, metrics: .tv
                 )
                 .ignoresSafeArea()
+                // Night Mode's Brightness: black over the picture, the held
+                // still (`AetherStillView`, beneath this overlay) and the
+                // subtitles, below the transport and the panel, which stay
+                // at full brightness. Only in the player's own overlay: the
+                // accessible transport's layer sits above everything. Always
+                // mounted, so a scheduled switch fades it
+                // (`videoDimFadeSeconds`) rather than cutting in.
+                Color.black
+                    .opacity(viewModel.videoDimOpacity)
+                    .animation(viewModel.videoDimFadeSeconds.map { .linear(duration: $0) }, value: viewModel.videoDimOpacity)
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
             }
             if drawsControls {
                 controls
+                // The schedule switching Night Mode mid-play: with the
+                // controls, so it sits over the accessible transport's layer
+                // too. Top centre, inside the title-safe area.
+                NightModeNoticeOverlay(notice: viewModel.nightModeNotice, topClearance: 0)
             }
         }
         .modifier(AccessibleLayerCommands(isOn: role == .accessibleLayer, input: input))

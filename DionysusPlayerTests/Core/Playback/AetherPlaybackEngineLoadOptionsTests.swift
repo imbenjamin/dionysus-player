@@ -32,6 +32,33 @@ final class AetherPlaybackEngineLoadOptionsTests: XCTestCase {
         XCTAssertTrue(options.prepareNativeSubtitles)
         XCTAssertFalse(options.isLive)
     }
+
+    /// A file's fonts are read after the first frame (AE#1129), so tens of
+    /// megabytes of them never hold up the start: `PlayerViewModel` re-renders
+    /// in them when `onFontAttachmentsChange` announces them (#511).
+    func test_fontAttachments_areReadAfterTheFirstFrame() {
+        let options = AetherPlaybackEngine.makeLoadOptions(isRemoteHLS: false, externalSubtitles: [], display: .unknown)
+        XCTAssertFalse(options.readsContainerAttachmentsAtOpen)
+        XCTAssertFalse(options.skipsContainerAttachments, "Styled ASS needs the embedded fonts")
+    }
+
+    /// A slow server transcode gets twice the engine's 45 s before
+    /// `.noPlayableTrackWithinBudget` (AE#1123).
+    func test_remoteHLSReadinessBudget_is90Seconds() {
+        let options = AetherPlaybackEngine.makeLoadOptions(isRemoteHLS: true, externalSubtitles: [], display: .unknown)
+        XCTAssertEqual(options.nativeRemoteHLSReadinessBudgetSeconds, 90)
+    }
+
+    /// Closing the player keeps the segments for a Resume of the same title
+    /// (AE#1095). Reuse needs equal options, so the flag is set on every load,
+    /// direct play and transcode alike (the engine ignores it on the latter).
+    func test_sessionCache_isRetainedAfterStop() {
+        for isRemoteHLS in [false, true] {
+            let options = AetherPlaybackEngine.makeLoadOptions(isRemoteHLS: isRemoteHLS, externalSubtitles: [], display: .unknown)
+            XCTAssertTrue(options.retainsSessionCacheAfterStop)
+        }
+    }
+
     /// A direct-play remux has one fixed bitrate, so the read-ahead is its
     /// only cushion: five minutes by default (75 of the engine's ~4 s
     /// segments), not the engine's ~40 s (Benjamin, 2026-10-21).
@@ -194,5 +221,25 @@ final class AetherPlaybackEngineLoadOptionsTests: XCTestCase {
         XCTAssertNil(AetherPlaybackEngine.audioOffsetAvailability(on: .none))
         XCTAssertEqual(AetherPlaybackEngine.audioOffsetAvailability(on: .loopback), true)
         XCTAssertEqual(AetherPlaybackEngine.audioOffsetAvailability(on: .remoteBypass), false)
+    }
+
+    // MARK: Night Audio
+
+    /// Night Audio is AetherEngine's own night compressor, passed at load so a
+    /// session starts shaped instead of rebuilding once it has.
+    func test_nightAudio_setsNightCompressor() {
+        let on = AetherPlaybackEngine.makeLoadOptions(
+            isRemoteHLS: false, externalSubtitles: [], display: .unknown, nightAudio: true
+        )
+        XCTAssertEqual(on.audioShaping, AudioShaping(compressor: .night))
+        let off = AetherPlaybackEngine.makeLoadOptions(isRemoteHLS: false, externalSubtitles: [], display: .unknown)
+        XCTAssertEqual(off.audioShaping, AudioShaping())
+    }
+
+    /// Each of the engine's states has the app's of the same name.
+    func test_nightAudioState_mapsOneToOne() {
+        XCTAssertEqual(AetherPlaybackEngine.nightAudioState(.off), .off)
+        XCTAssertEqual(AetherPlaybackEngine.nightAudioState(.applied), .applied)
+        XCTAssertEqual(AetherPlaybackEngine.nightAudioState(.unavailable), .unavailable)
     }
 }
