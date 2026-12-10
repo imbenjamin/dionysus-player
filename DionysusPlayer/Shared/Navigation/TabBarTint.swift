@@ -192,6 +192,22 @@ extension View {
     func stableContentTint() -> some View {
         tint(Color.dionysusPrimary)
     }
+
+    /// Attaches alerts and confirmation dialogs whose buttons draw in the
+    /// label colour, not `stableContentTint()`'s brand tint (#537). Build them
+    /// on the view `popups` is handed: a clear view behind this one, tinted
+    /// `.primary`, so this view keeps its own tint.
+    ///
+    /// A popup's buttons take their colour from the tint where the popup is
+    /// attached; a button's own `.tint` is ignored. In dark mode the brand
+    /// tint drew magenta labels on the popups' grey glass at about 1.8:1, and
+    /// 1.3:1 where the glass glows magenta over a Play button. A dialog
+    /// anchored here still points at this view, the background having its
+    /// frame.
+    func labelTintedPopups(@ViewBuilder _ popups: (Color) -> some View) -> some View {
+        let host = popups(.clear)
+        return background { host.tint(.primary) }
+    }
 }
 
 extension View {
