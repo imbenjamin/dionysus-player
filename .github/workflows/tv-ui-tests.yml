@@ -4,6 +4,10 @@ name: tvOS UI tests
 # ui-tests.yml. Called by pr-checks.yml (smoke plan, tvOS 27.2) and
 # nightly-ui-tests.yml (full plan on tvOS 27.2, smoke plan on tvOS 26.5).
 #
+# With `reuse-passing-run`, an earlier successful release or nightly run on
+# this exact tree stands in for the suites, as in ui-tests.yml (see its
+# header): the shards are skipped and the result job passes and links it.
+#
 # An Apple TV 4K (3rd generation), on GitHub's `xcode-27` image (macOS 27),
 # which every job has used since 2026-10-20; tvOS moved first. On tvOS
 # 26.x in CI the app's accessibility tree never showed a page opened after
@@ -80,11 +84,45 @@ on:
         required: false
         type: number
         default: 1
+      reuse-passing-run:
+        description: >-
+          Pass at once when an earlier successful release.yml or
+          nightly-ui-tests.yml run tested this exact tree (ui-tests.yml's
+          header). Every caller grants `actions: read`, set or not.
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
+  evidence:
+    # As ui-tests.yml's: jobs below test its output, never its result, so a
+    # skipped or failed lookup runs the suites.
+    name: Look for a passing run on this tree
+    if: inputs.reuse-passing-run
+    runs-on: ubuntu-latest
+    # Every caller must grant `actions: read`, even one that never sets
+    # `reuse-passing-run`: GitHub checks a called job's permissions up front.
+    permissions:
+      contents: read
+      actions: read
+    timeout-minutes: 5
+    outputs:
+      tested-by: ${{ steps.find.outputs.tested-by }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          # Every branch and tag, so earlier runs' commits resolve; commits
+          # only (`tree:0`), which is all `<sha>^{tree}` reads.
+          fetch-depth: 0
+          filter: tree:0
+      - name: Find it
+        id: find
+        uses: ./.github/actions/find-tested-run
+
   plan:
     # Which classes each shard runs. On Linux: it only reads the sources.
     name: Plan the shards
@@ -106,7 +144,9 @@ jobs:
 
   shard:
     name: Apple TV 4K, tvOS ${{ matrix.tvos }}, part ${{ matrix.shard.index }} of ${{ matrix.shard.count }}
-    needs: plan
+    needs: [evidence, plan]
+    # Explicit, since a skipped `evidence` would otherwise skip this job.
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.evidence.outputs.tested-by == '' }}
     # See the top of this file for the image.
     runs-on: xcode-27
     timeout-minutes: ${{ inputs.timeout-minutes }}
@@ -219,7 +259,7 @@ jobs:
     # reads the shards of every version together, since `needs` can't tell
     # a matrix's legs apart; every caller passes one version per call.
     name: Apple TV 4K, tvOS ${{ matrix.tvos }}
-    needs: [plan, shard]
+    needs: [evidence, plan, shard]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -228,7 +268,16 @@ jobs:
       matrix:
         tvos: ${{ fromJSON(inputs.tvos-versions) }}
     steps:
+      - name: Already passed on this tree
+        if: needs.evidence.outputs.tested-by != ''
+        env:
+          TESTED_BY: ${{ needs.evidence.outputs.tested-by }}
+        run: |
+          echo "Already passed on this tree: $TESTED_BY"
+          echo "Already passed on this tree: $TESTED_BY" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Every shard passed
+        if: needs.evidence.outputs.tested-by == ''
         env:
           PLAN: ${{ needs.plan.result }}
           SHARDS: ${{ needs.shard.result }}

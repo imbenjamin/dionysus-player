@@ -720,7 +720,21 @@ Each UI-test job's "Build and test" step has its own timeout, ending 10 minutes 
 **iOS** goes through one reusable workflow, `.github/workflows/ui-tests.yml`,
 which owns the matrix. A PR into `develop` runs the smoke plan; a PR into
 `stable`, the nightly and a release run the full plan, and no smoke (the full
-plan holds every smoke journey):
+plan holds every smoke journey).
+
+**A PR into `stable` and a release reuse a passing run on the same tree.**
+With `reuse-passing-run` (on `ui-tests.yml` and `tv-ui-tests.yml`, set only
+by `pr-checks.yml`'s `ui-full`/`tv-ui-full` and by `release.yml`), an earlier
+successful `release.yml` or `nightly-ui-tests.yml` run whose commit has
+exactly this tree stands in for the suites: the test jobs are skipped and
+each required check passes, linking that run in its summary
+(`Scripts/ci/tested_run.py`, `.github/actions/find-tested-run`). Any change,
+or a failed lookup, runs the suites. Every caller grants `actions: read`,
+since GitHub checks a called job's permissions up front. The nightly never
+reuses. A nightly counts though it retries a failing iOS test and these gates
+don't: a test that passed on its retry is what `gh run rerun --failed` would
+accept anyway (Benjamin, 2026-12-11).
+
 
 | Device | iOS | Why | Smoke (`develop` PRs) | Full plan |
 | --- | --- | --- | --- | --- |
