@@ -50,6 +50,8 @@ on:
 # pr-checks.yml doesn't need write access.
 permissions:
   contents: write
+  # For ui-tests' and tv-ui-tests' `reuse-passing-run` lookup.
+  actions: read
 
 concurrency:
   # Never cancel a release mid-flight — unlike a PR run, there's no
@@ -71,6 +73,11 @@ jobs:
     # for the last gate before TestFlight. A misplaced tag is caught by
     # `prepare` in parallel with it, before anything is signed.
     #
+    # Unless the tree already passed: a final tagged on stable's merge of an
+    # unchanged beta (same files, new SHA) reuses that beta's run, or a
+    # nightly's, and goes straight on to unit tests and the archive
+    # (`reuse-passing-run`, ui-tests.yml's header).
+    #
     # It tests the triggering commit — the tag's, on both a tag push and a
     # dispatch on the tag (see `workflow_dispatch` above for why it must be
     # dispatched that way).
@@ -80,6 +87,7 @@ jobs:
       test-plan: UITests-Full
       # Split across two jobs per environment (ui-tests.yml's header, #480).
       shards: 2
+      reuse-passing-run: true
 
   tv-ui-tests:
     # The Apple TV app's full UI suite on tvOS 27.2, as ui-tests runs the
@@ -98,6 +106,7 @@ jobs:
       test-plan: TVUITests
       retry-tests-on-failure: true
       shards: 4
+      reuse-passing-run: true
 
   prepare:
     # What both platforms ship and what the release says, decided once.
