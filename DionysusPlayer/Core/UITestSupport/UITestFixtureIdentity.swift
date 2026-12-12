@@ -82,6 +82,17 @@ enum UITestFixtureIdentity {
     static let primaryMovieID = movieID(1)
     static let primaryMovieTitle = "The Quiet Ascent"
 
+    /// The person page (#18). Mara Ellis has a bio, dates and a place, movie
+    /// credits and a guest role on one episode of the show; Peter Vance has
+    /// only a name. Their ids are the cast fixtures' (`cast(seed:)`).
+    static let personWithBioID = "person-mara-ellis"
+    static let personWithBioName = "Mara Ellis"
+    static let personWithoutBioID = "person-peter-vance"
+    /// Julian Frost has died: his line gives both dates and his age at death.
+    static let deceasedPersonID = "person-julian-frost"
+    /// The episode Mara Ellis guest-stars in, as "Ellie".
+    static let guestEpisodeID = "episode-s2e1"
+
     /// The one part-watched movie: played, with a position, as a rewatch
     /// stopped partway leaves it, so the detail page shows Resume with a
     /// Restart button beside it.

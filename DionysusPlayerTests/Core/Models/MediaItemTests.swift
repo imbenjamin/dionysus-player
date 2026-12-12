@@ -1003,14 +1003,35 @@ final class MediaItemTests: XCTestCase {
         )
     }
 
+    // MARK: accessibilityDescription(subtitle:)
+
+    /// A person page's tiles (#18) read their role in place of the usual second line.
+    func test_accessibilityDescription_withSubtitle_replacesRailSubtitle() {
+        var dto = BaseItemDto(id: "m1", name: "Dune", type: .movie)
+        dto.productionYear = 2021
+        let item = MediaItem(dto: dto, images: images)
+        XCTAssertEqual(item.accessibilityDescription(subtitle: "2021 · Director"), "Dune, 2021 · Director")
+        XCTAssertEqual(item.accessibilityDescription(subtitle: nil), item.accessibilityDescription)
+    }
+
     // MARK: cast
 
     func test_cast_actorUsesRoleAsCharacterName() {
         let person = BaseItemPerson(id: "p1", name: "Timothée Chalamet", role: "Paul Atreides", type: "Actor")
         let dto = BaseItemDto(id: "movie-1", name: "Dune", type: .movie, people: [person])
         XCTAssertEqual(MediaItem(dto: dto, images: images).cast, [
-            CastMember(id: "p1-0", name: "Timothée Chalamet", role: "Paul Atreides", imageURL: nil)
+            CastMember(id: "p1-0", name: "Timothée Chalamet", role: "Paul Atreides", imageURL: nil, personID: "p1")
         ])
+    }
+
+    /// The person page (#18) needs the person's own id: `id` is per credit.
+    func test_cast_carriesPersonID() {
+        let acting = BaseItemPerson(id: "p1", name: "A", role: "X", type: "Actor")
+        let directing = BaseItemPerson(id: "p1", name: "A", type: "Director")
+        let dto = BaseItemDto(id: "movie-1", name: "M", type: .movie, people: [acting, directing])
+        let cast = MediaItem(dto: dto, images: images).cast
+        XCTAssertEqual(cast.map(\.personID), ["p1", "p1"])
+        XCTAssertEqual(cast.map(\.id), ["p1-0", "p1-1"])
     }
 
     /// The bug this guards against: the same real person can be credited

@@ -30,7 +30,16 @@ theirs is here?" second (Benjamin: lead with the bio, then the titles).
   downloaded title's page is untappable rows, online or not.
 - People in Search results, a "People" rail on Home, or a person page
   reached from anywhere but Cast & Crew and the link.
-- Editing a person, favouriting a person, external links (IMDb, TMDb).
+- Editing a person, favouriting a person.
+- Links out on the Apple TV: tvOS has no browser to open them in.
+
+## Links out (iOS; Benjamin, 2026-12-11)
+
+Under the bio, an IMDb and a TMDB button (in that order, each only when the
+server lists it in `ExternalUrls`) open the person's page in Safari. Only
+an `https` address with a host counts: the server's text decides where
+Safari goes. TheTVDB, which Jellyfin also lists, is left out. `PRIVACY.md`'s
+"People" says nothing goes to either site until one is tapped.
 - Music, books, Live TV: only Movies and Shows rails.
 - A filterable/sortable filmography grid (approach C, rejected).
 
@@ -125,8 +134,10 @@ theirs is here?" second (Benjamin: lead with the bio, then the titles).
   descending), a rolled-up show placed by its own date. A title is listed
   once however many credits the person has on it.
 - **Life line** (formatted with the locale's medium date style):
-  "Born 2 April 1975 · Santiago, Chile"; with a death date,
-  "2 April 1925 – 5 May 2020 · Santiago, Chile"; any part missing is left
+  "Born 2 April 1975 (Age 51) · Santiago, Chile" (a living person's current
+  age, whole years, Benjamin 2026-12-11); with a death date, the age at
+  death follows the dates, "2 April 1925 – 5 May 2020 (Age 95) · Santiago,
+  Chile"; any part missing is left
   out, and with nothing at all the line isn't drawn. `lifeLine` is pure and
   unit-tested.
 - `refresh()` re-runs the credits queries without a spinner, keeping
@@ -151,7 +162,9 @@ theirs is here?" second (Benjamin: lead with the bio, then the titles).
 ```
 
 - Pushed on the current tab's stack; the navigation title is the name
-  (inline, shown once the header has scrolled away).
+  (inline, shown once half the big name has scrolled under the bar, so a
+  short page that can't scroll the whole name away still gets it; Benjamin,
+  2026-12-11). It is also the next page's back label.
 - **Regular width** (iPad, the Duo's inner display): the header goes
   side by side, portrait leading, name/life line/bio trailing, capped at a
   readable width; rails full width below.
@@ -249,8 +262,8 @@ unchanged.
 `TESTING.md` (link table), root `CLAUDE.md` (a short "Person page" section:
 the `personID` rule for downloads, the episode roll-up), `DionysusTV/CLAUDE.md`
 ("Cast tiles take focus though Select does nothing" and the `TVCastRail` doc
-comment), `Localizable.xcstrings` (Xcode build). No `PRIVACY.md` change: the
-only destination is the user's server.
+comment), `Localizable.xcstrings` (Xcode build), and `PRIVACY.md` ("People": the
+IMDb and TMDB links, added with them).
 
 ## Left to the builder
 

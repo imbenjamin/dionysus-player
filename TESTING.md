@@ -679,7 +679,7 @@ system's "Open in Dionysus?" prompt); `XCUIApplication.open` relaunches the
 app with it, which suits only a cold-launch journey ("Writing a journey",
 rule 8). On the Apple TV `app.open(url)` is what the journeys use. The stub
 server's ids are `UITestFixtureIdentity`'s (`primaryMovieID`, `seriesID`,
-`playlistID`, `moviesLibraryID`, `missingItemID` for a title that's gone…).
+`playlistID`, `moviesLibraryID`, `personWithBioID`, `missingItemID` for a title or person that's gone…).
 A journey whose subject isn't the path to a page may open the page by link.
 
 **Ids** are Jellyfin's: on a real server, the web client's address bar
@@ -695,6 +695,7 @@ engine's track id).
 | `library/<libraryID>` | The library's grid; `sort=title\|dateAdded\|releaseDate`, `order=asc\|desc`, `genre=`, `studio=`, `filter=favorites\|unwatched\|watched` |
 | `item/<id>` | The title's page, pushed on Home; `season=<id or number>` (a show), `section=cast\|chapters\|details\|similar` |
 | `downloaded/<itemID>` (iOS) | The download's page, offline too |
+| `person/<id>` | A cast or crew member's page (#18), pushed on Home. One that's gone says "This Person Can't Be Found" (the Apple TV offers Go Back) |
 | `play/<id>` | Plays what the page's Play would, over that page: a show or season its next episode, a playlist its Play target with the rest queued, a collection its first title alone |
 | `play/<id>?…` | `t=<seconds or [h:]m:ss>` (`t=0` restarts), `chapter=<n>` (1-based), `source=<mediaSourceID>`, `audio=<index>`, `subtitle=<index or off>`, `stats=1`, `playlist=<id>` (that member, the rest queued), `offline=1` (iOS: the download). A play link never asks which version: `source`, else the remembered pick, else the server's default |
 | `play/<id>?from=topshelf` | **The Apple TV's Top Shelf Play.** Asks which version as the page's Play would (#289): the question over the title's page when the title has no resume point, or nothing remembered is still listed. `source=` still wins. A shelf link without it (an older carousel) plays as a plain link, and so does any link with it on iOS, which has no Top Shelf |

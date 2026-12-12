@@ -705,6 +705,19 @@ final class JellyfinAPIClientTests: XCTestCase {
         XCTAssertEqual(capturedQuery["PersonTypes"], "Actor")
     }
 
+    func test_items_sendsPersonIdsAndIds() async throws {
+        let client = makeClient()
+        var capturedQuery: [String: String] = [:]
+        MockURLProtocol.requestHandler = { request in
+            capturedQuery = request.queryDictionary
+            return try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDtoQueryResult(items: [], totalRecordCount: 0))
+        }
+
+        _ = try await client.items(userID: "u", personIDs: ["p1"], ids: ["s1", "s2"])
+        XCTAssertEqual(capturedQuery["PersonIds"], "p1")
+        XCTAssertEqual(capturedQuery["Ids"], "s1,s2")
+    }
+
     /// AUDIO SUPPRESSION: `excludeItemTypes`/`mediaTypes` back `JellyfinAPIClient
     /// .audioItemTypeExclusions`'s use in `HomeViewModel`/`CollectionGridViewModel`.
     func test_items_appliesExcludeItemTypesAndMediaTypesWhenProvided() async throws {
