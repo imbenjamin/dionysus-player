@@ -410,6 +410,7 @@ JSON, so a DTO change is a compile error rather than silent rot.
 | `manyUsers` | Six users, more than Who's Watching? fits in a row |
 | `librariesFailAtFirst` | `/Views` 500s for five seconds, then succeeds |
 | `thinDynamicRails` | Home's dynamic rails nearly all too thin, so it keeps loading |
+| `decadeRails` | Home's only dynamic rails are decades; just "10s Movies" has enough titles |
 | `skipIntro` / `earlyCredits` | An intro from 0:00 to 83:20, listed twice (a copy ending 20s sooner first, as from two segment providers); credits from 0:05 on every episode and playlist member (Next Up at once, where something follows) |
 | `audioOffsetUnavailable` | The fake engine reports the audio offset unavailable (a server transcode's case), so the player hides its offset controls |
 | `transcode` | `/PlaybackInfo` gives every source a `TranscodingUrl`, so the player loads the fake engine on the server-transcode route (`isRemoteHLS`) and Night Audio reports unavailable |

@@ -613,7 +613,7 @@ final class UITestStubURLProtocol: URLProtocol, @unchecked Sendable {
              .slowVideoDownload, .slowPlaybackInfo, .slowBoxSet, .emptyBoxSet, .slowItems, .manyLibraries, .manyUsers,
              .slowPublicUsers, .slowSignIn, .revokedSessions, .showTrailers:
             return nil
-        case .largeCast, .noBackdrop, .missingTileArtwork, .manyGenres, .failingLibrary, .failingHome, .thinDynamicRails, .skipIntro, .earlyCredits,
+        case .largeCast, .noBackdrop, .missingTileArtwork, .manyGenres, .failingLibrary, .failingHome, .thinDynamicRails, .decadeRails, .skipIntro, .earlyCredits,
              .audioOffsetUnavailable, .transcode, .rebuffering, .slowSeek, .introBeforeResume,
              .reconnecting, .pictureInPicture, .scrubThumbnails, .anamorphicVideo,
              .selfSignedCertificate, .nameMismatchCertificate, .changedCertificate, .untrustedCertificate,
@@ -793,6 +793,18 @@ final class UITestStubURLProtocol: URLProtocol, @unchecked Sendable {
         case path.hasSuffix("/Persons") && UITestConfiguration.scenario == .thinDynamicRails:
             return try encode(result(named(Set((1...100).map { "Nobody \($0)" }))))
 
+        case (path.hasSuffix("/Genres") || path.hasSuffix("/Studios") || path.hasSuffix("/Persons"))
+            && UITestConfiguration.scenario == .decadeRails:
+            return try encode(result([]))
+
+        // A year's `Name`, as Jellyfin answers; nothing under `thinDynamicRails`,
+        // whose journey expects its one Drama rail alone.
+        case path.hasSuffix("/Years"):
+            guard UITestConfiguration.scenario != .thinDynamicRails else { return try encode(result([])) }
+            let forMovies = query.contains { $0.name == "IncludeItemTypes" && ($0.value ?? "").contains("Movie") }
+            let titles = forMovies ? library.movies : [library.series]
+            return try encode(result(scoped(named(Set(titles.compactMap { $0.productionYear.map(String.init) })))))
+
         case path.hasSuffix("/Genres"):
             return try encode(result(scoped(named(Set(library.movies.compactMap { $0.genres?.first })))))
 
@@ -971,6 +983,11 @@ final class UITestStubURLProtocol: URLProtocol, @unchecked Sendable {
             items = items.filter { !studios.isDisjoint(with: Set(($0.studios ?? []).map(\.name))) }
         }
 
+        let years = Set(list("Years", separator: ",").compactMap { Int($0) })
+        if !years.isEmpty {
+            items = items.filter { $0.productionYear.map(years.contains) ?? false }
+        }
+
         for filter in list("Filters", separator: ",") {
             switch filter {
             case "IsPlayed":     items = items.filter { $0.userData?.played == true }
@@ -1092,7 +1109,7 @@ final class UITestStubURLProtocol: URLProtocol, @unchecked Sendable {
         BaseItemDtoQueryResult(items: items, totalRecordCount: items.count)
     }
 
-    /// `/Genres`, `/Studios` and `/Persons` return `BaseItemDto` values whose
+    /// `/Genres`, `/Studios`, `/Persons` and `/Years` return `BaseItemDto` values whose
     /// only meaningful field is the name.
     private static func named(_ names: Set<String>) -> [BaseItemDto] {
         names.sorted().map { name in

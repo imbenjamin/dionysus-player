@@ -240,6 +240,11 @@ enum UITestScenario: String {
     /// keep loading while its spinner is on screen.
     case thinDynamicRails
 
+    /// `.standard`, but `/Genres`, `/Studios` and `/Persons` name nothing, so
+    /// the only dynamic rails are decades (#169), and only one clears the
+    /// five-title minimum: the fixture's five 2010s movies, "10s Movies".
+    case decadeRails
+
     /// Every item has an intro from 0:00 to 83:20, long enough that a
     /// resumed title starts inside it: Skip Intro shows at once. It is
     /// listed twice, a copy ending 20s sooner first, as a server with two
