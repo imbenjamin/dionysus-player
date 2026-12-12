@@ -19,6 +19,9 @@ on:
 # `permissions` comment for why write access is scoped per-workflow here.
 permissions:
   contents: read
+  # Read-only: the full UI gates' `reuse-passing-run` lookup lists earlier
+  # runs, and ui-tests.yml/tv-ui-tests.yml ask for it whoever calls them.
+  actions: read
 
 concurrency:
   # Superseded pushes to the same PR are worth cancelling; a ~7 minute run
@@ -264,11 +267,15 @@ jobs:
     # iOS 18.6" and so on (see ui-tests.yml's job name for the other half).
     # On a `develop` PR it is skipped and reports nothing under those names,
     # which `develop protection` doesn't require.
+    #
+    # On a tree an earlier release or nightly run already passed (a beta
+    # promoted unchanged), it passes in seconds (`reuse-passing-run`).
     name: Full UI tests
     if: github.base_ref == 'stable'
     uses: ./.github/workflows/ui-tests.yml
     with:
       test-plan: UITests-Full
+      reuse-passing-run: true
       # Split across two jobs per environment (ui-tests.yml's header, #480).
       shards: 2
 
@@ -277,10 +284,12 @@ jobs:
     # split across four jobs, with retries, as the nightly and release.yml
     # run it (see tv-ui-tests.yml's header). "Secure stable" requires
     # "Full tvOS UI tests / Apple TV 4K, tvOS 27.2".
+    # Passes in seconds on an already-tested tree, as `ui-full` does.
     name: Full tvOS UI tests
     if: github.base_ref == 'stable'
     uses: ./.github/workflows/tv-ui-tests.yml
     with:
       test-plan: TVUITests
+      reuse-passing-run: true
       retry-tests-on-failure: true
       shards: 4

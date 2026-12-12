@@ -57,6 +57,13 @@ name: UI tests
 # `duo-ui-tests-result`) then reports under the environment's own name, which
 # the rulesets require; it passes only when every part of that environment
 # recorded a pass. A smoke run is one part per environment ("part 1 of 1").
+#
+# With `reuse-passing-run`, an earlier successful release or nightly run on
+# this exact tree stands in for the suites: `evidence` finds it, the test
+# jobs are skipped, and the result jobs pass and link it. Only the gates
+# after a prerelease set it (pr-checks.yml's `ui-full`, release.yml), so a
+# final cut from an unchanged beta doesn't run the suites twice more
+# (docs/superpowers/specs/2026-12-11-reuse-passing-ui-runs-design.md).
 on:
   workflow_call:
     inputs:
@@ -118,11 +125,46 @@ on:
         required: false
         type: number
         default: 150
+      reuse-passing-run:
+        description: >-
+          Pass at once when an earlier successful release.yml or
+          nightly-ui-tests.yml run tested this exact tree (see the top of
+          this file). Every caller grants `actions: read`, set or not.
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
+  evidence:
+    # An earlier passing run on this tree, when the caller asks for one.
+    # Skipped otherwise; every job below that needs it tests its output,
+    # never its result, so a skipped or failed lookup runs the suites.
+    name: Look for a passing run on this tree
+    if: inputs.reuse-passing-run
+    runs-on: ubuntu-latest
+    # Every caller must grant `actions: read`, even one that never sets
+    # `reuse-passing-run`: GitHub checks a called job's permissions up front.
+    permissions:
+      contents: read
+      actions: read
+    timeout-minutes: 5
+    outputs:
+      tested-by: ${{ steps.find.outputs.tested-by }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          # Every branch and tag, so earlier runs' commits resolve; commits
+          # only (`tree:0`), which is all `<sha>^{tree}` reads.
+          fetch-depth: 0
+          filter: tree:0
+      - name: Find it
+        id: find
+        uses: ./.github/actions/find-tested-run
+
   plan:
     # Which classes each part runs, and the iOS versions, which the parts and
     # the per-environment results below both read. On Linux: it only reads
@@ -171,7 +213,8 @@ jobs:
     # It never checks out the repository, so nothing a PR changes runs before
     # the save: the cache can hold only what the image itself carries.
     name: iOS 18.6 runtime
-    if: ${{ !inputs.latest-only }}
+    needs: evidence
+    if: ${{ !cancelled() && !inputs.latest-only && needs.evidence.outputs.tested-by == '' }}
     runs-on: macos-15
     timeout-minutes: 30
     outputs:
@@ -226,11 +269,11 @@ jobs:
     # One part of one environment's plan. The environment's own check, the
     # one the rulesets require, is `ui-tests-result` below.
     name: ${{ matrix.family }}, iOS ${{ matrix.os.version }}, part ${{ matrix.shard.index }} of ${{ matrix.shard.count }}
-    needs: [plan, floor-runtime]
+    needs: [evidence, plan, floor-runtime]
     # Runs when the runtime job succeeded, or was skipped (`latest-only`), or
     # was cancelled: the 27.2 legs don't need it, and the 18.6 legs' first
-    # step stops them with the reason.
-    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.floor-runtime.result != 'failure' }}
+    # step stops them with the reason. Not when `evidence` found a run.
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.floor-runtime.result != 'failure' && needs.evidence.outputs.tested-by == '' }}
     runs-on: ${{ matrix.os.runner }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
 
@@ -439,7 +482,7 @@ jobs:
     # One result per environment for the parts above. `always()`, not
     # `!cancelled()`: a skipped required check counts as passed.
     name: ${{ matrix.family }}, iOS ${{ matrix.os.version }}
-    needs: [plan, ui-tests]
+    needs: [evidence, plan, ui-tests]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -451,7 +494,16 @@ jobs:
           ${{ fromJSON(needs.plan.outputs.os || '[{"version": "27.2"}, {"version": "18.6"}]') }}
         family: [iPhone, iPad]
     steps:
+      - name: Already passed on this tree
+        if: needs.evidence.outputs.tested-by != ''
+        env:
+          TESTED_BY: ${{ needs.evidence.outputs.tested-by }}
+        run: |
+          echo "Already passed on this tree: $TESTED_BY"
+          echo "Already passed on this tree: $TESTED_BY" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Checkout the result check
+        if: needs.evidence.outputs.tested-by == ''
         uses: actions/checkout@v7
         with:
           sparse-checkout: Scripts/ci/check-part-results.sh
@@ -459,6 +511,7 @@ jobs:
 
       - name: Download every part's result
         # Finds nothing when no part recorded one; the next step fails then.
+        if: needs.evidence.outputs.tested-by == ''
         continue-on-error: true
         uses: actions/download-artifact@v7
         with:
@@ -467,6 +520,7 @@ jobs:
           merge-multiple: true
 
       - name: Every part passed
+        if: needs.evidence.outputs.tested-by == ''
         shell: bash
         env:
           SHARDS: ${{ inputs.shards }}
@@ -476,8 +530,8 @@ jobs:
     # One part of one pose's plan; the pose's own check is
     # `duo-ui-tests-result` below.
     name: iPhone Duo ${{ matrix.pose }}, iOS 27.1, part ${{ matrix.shard.index }} of ${{ matrix.shard.count }}
-    needs: plan
-    if: ${{ !cancelled() && needs.plan.result == 'success' && inputs.duo-poses != '[]' }}
+    needs: [evidence, plan]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && inputs.duo-poses != '[]' && needs.evidence.outputs.tested-by == '' }}
     runs-on: xcode-27
     timeout-minutes: ${{ inputs.timeout-minutes }}
 
@@ -621,7 +675,7 @@ jobs:
     #
     # One result per pose for the parts above; see `ui-tests-result`.
     name: iPhone Duo ${{ matrix.pose }}, iOS 27.1
-    needs: [plan, duo-ui-tests]
+    needs: [evidence, plan, duo-ui-tests]
     if: ${{ always() && inputs.duo-poses != '[]' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -630,7 +684,16 @@ jobs:
       matrix:
         pose: ${{ fromJSON(inputs.duo-poses) }}
     steps:
+      - name: Already passed on this tree
+        if: needs.evidence.outputs.tested-by != ''
+        env:
+          TESTED_BY: ${{ needs.evidence.outputs.tested-by }}
+        run: |
+          echo "Already passed on this tree: $TESTED_BY"
+          echo "Already passed on this tree: $TESTED_BY" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Checkout the result check
+        if: needs.evidence.outputs.tested-by == ''
         uses: actions/checkout@v7
         with:
           sparse-checkout: Scripts/ci/check-part-results.sh
@@ -638,6 +701,7 @@ jobs:
 
       - name: Download every part's result
         # Finds nothing when no part recorded one; the next step fails then.
+        if: needs.evidence.outputs.tested-by == ''
         continue-on-error: true
         uses: actions/download-artifact@v7
         with:
@@ -646,6 +710,7 @@ jobs:
           merge-multiple: true
 
       - name: Every part passed
+        if: needs.evidence.outputs.tested-by == ''
         shell: bash
         env:
           SHARDS: ${{ inputs.shards }}
