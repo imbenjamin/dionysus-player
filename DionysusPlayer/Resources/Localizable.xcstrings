@@ -4,13 +4,16 @@
     "" : {
 
     },
+    "-9:59:59" : {
+
+    },
     "“%@” Has a New Certificate" : {
 
     },
     "“%@”’s Certificate Is No Longer Valid" : {
 
     },
-    "-9:59:59" : {
+    "(Age %lld)" : {
 
     },
     "%@ (%@)" : {
@@ -116,49 +119,13 @@
         }
       }
     },
-    "Can't Verify “%@”" : {
-
-    },
-    "Certificate" : {
-
-    },
-    "Certificate trusted for %@" : {
-
-    },
-    "Couldn't connect to %@, even trusting its certificate. Check the address and try again." : {
-
-    },
-    "Couldn't Play Trailer" : {
-
-    },
-    "Expires" : {
-
-    },
-    "Get YouTube" : {
-
-    },
-    "Issued By" : {
-
-    },
-    "Issued To" : {
-
-    },
-    "New Certificate" : {
-
-    },
-    "Not Now (Stay Offline)" : {
-
-    },
-    "Only trust it if you replaced the certificate on “%@” yourself. Dionysus will accept this certificate from now on, and no longer the one you trusted before." : {
-
-    },
     "%@'s security certificate can't be verified, but the server also answers over unencrypted HTTP at %@. Your password and everything you watch would be sent without encryption, readable by others on this network." : {
 
     },
-    "%@'s security certificate can't be verified. If the server also accepts unencrypted HTTP connections, enter the port it uses for them." : {
+    "%@'s security certificate can't be verified." : {
 
     },
-    "%@'s security certificate can't be verified." : {
+    "%@'s security certificate can't be verified. If the server also accepts unencrypted HTTP connections, enter the port it uses for them." : {
 
     },
     "%@'s security certificate isn't valid for %@." : {
@@ -180,6 +147,38 @@
     },
     "%lld Downloads" : {
 
+    },
+    "%lld episodes" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%#@count@"
+          },
+          "substitutions" : {
+            "count" : {
+              "argNum" : 1,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg episode"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg episodes"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "%lld Episodes" : {
 
@@ -496,6 +495,9 @@
     "Account" : {
 
     },
+    "Actor" : {
+
+    },
     "Actual size depends on your server's transcoder and the video itself — often smaller." : {
 
     },
@@ -545,9 +547,6 @@
     "All" : {
 
     },
-    "All Watched" : {
-
-    },
     "All Decades" : {
 
     },
@@ -564,6 +563,9 @@
 
     },
     "All Titles" : {
+
+    },
+    "All Watched" : {
 
     },
     "Allow Transcoding" : {
@@ -597,6 +599,9 @@
 
     },
     "Artwork-first browsing, Continue Watching, collections and playlists." : {
+
+    },
+    "as %@" : {
 
     },
     "Ascending" : {
@@ -663,6 +668,19 @@
     "Bitrate" : {
 
     },
+    "Born %@" : {
+
+    },
+    "Born %@ (Age %lld)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Born %1$@ (Age %2$lld)"
+          }
+        }
+      }
+    },
     "Brightness" : {
 
     },
@@ -681,10 +699,19 @@
     "Can't reach your Jellyfin server. If it's on your local network, make sure you're connected to the same Wi-Fi." : {
 
     },
+    "Can't Verify “%@”" : {
+
+    },
     "Cancel" : {
 
     },
     "Cast & Crew" : {
+
+    },
+    "Certificate" : {
+
+    },
+    "Certificate trusted for %@" : {
 
     },
     "Change Server" : {
@@ -795,6 +822,9 @@
     "Couldn't build a playback URL for this item." : {
 
     },
+    "Couldn't connect to %@, even trusting its certificate. Check the address and try again." : {
+
+    },
     "Couldn't delete" : {
 
     },
@@ -816,6 +846,12 @@
     "Couldn't load this collection." : {
 
     },
+    "Couldn't Load This Person" : {
+
+    },
+    "Couldn't load this person." : {
+
+    },
     "Couldn't load this season's episodes." : {
 
     },
@@ -826,6 +862,9 @@
 
     },
     "Couldn't load your playlists." : {
+
+    },
+    "Couldn't Play Trailer" : {
 
     },
     "Couldn't reach %@." : {
@@ -985,10 +1024,10 @@
     "Delete Show" : {
 
     },
-    "Delete Watched Episodes" : {
+    "Delete this download?" : {
 
     },
-    "Delete this download?" : {
+    "Delete Watched Episodes" : {
 
     },
     "Deleted %lld of %lld episodes, then stopped: %@" : {
@@ -1029,6 +1068,9 @@
 
     },
     "Device Signed In" : {
+
+    },
+    "Died %@" : {
 
     },
     "Dionysus" : {
@@ -1199,6 +1241,9 @@
     "Expanded" : {
 
     },
+    "Expires" : {
+
+    },
     "External" : {
 
     },
@@ -1278,6 +1323,9 @@
     "Get Started" : {
 
     },
+    "Get YouTube" : {
+
+    },
     "gigabytes" : {
 
     },
@@ -1332,6 +1380,12 @@
     "iOS interrupted this download several times and it couldn't be completed. Try downloading again." : {
 
     },
+    "Issued By" : {
+
+    },
+    "Issued To" : {
+
+    },
     "It may have been removed from the server." : {
 
     },
@@ -1360,6 +1414,9 @@
 
     },
     "Learn More…" : {
+
+    },
+    "Less" : {
 
     },
     "Libraries" : {
@@ -1410,6 +1467,9 @@
     "Mono" : {
 
     },
+    "More" : {
+
+    },
     "More Actions" : {
 
     },
@@ -1429,6 +1489,9 @@
 
     },
     "Network" : {
+
+    },
+    "New Certificate" : {
 
     },
     "New Playlist" : {
@@ -1521,6 +1584,9 @@
     "Not available when transcoding" : {
 
     },
+    "Not Now (Stay Offline)" : {
+
+    },
     "Not on Wi-Fi" : {
 
     },
@@ -1528,6 +1594,9 @@
 
     },
     "Nothing to play here." : {
+
+    },
+    "Nothing with %@ in your library." : {
 
     },
     "NOW" : {
@@ -1555,6 +1624,9 @@
 
     },
     "Only a show has seasons." : {
+
+    },
+    "Only trust it if you replaced the certificate on “%@” yourself. Dionysus will accept this certificate from now on, and no longer the one you trusted before." : {
 
     },
     "Open App Store" : {
@@ -1606,6 +1678,9 @@
 
     },
     "petabytes" : {
+
+    },
+    "Photo of %@" : {
 
     },
     "Picture in Picture" : {
@@ -1955,6 +2030,9 @@
     "Shows every detail and track" : {
 
     },
+    "Shows the whole biography" : {
+
+    },
     "Sidebar" : {
 
     },
@@ -2163,6 +2241,9 @@
     "There's nothing like this title yet." : {
 
     },
+    "They may have been removed from the server." : {
+
+    },
     "This adds all %lld episodes of this season to \"%@\"." : {
       "localizations" : {
         "en" : {
@@ -2288,6 +2369,9 @@
     "This link works only before a server is set up." : {
 
     },
+    "This Person Can't Be Found" : {
+
+    },
     "This playlist is empty." : {
 
     },
@@ -2372,12 +2456,6 @@
     "Trust This Certificate" : {
 
     },
-    "Trusted Certificate" : {
-
-    },
-    "Trusted for %@" : {
-
-    },
     "Trusted (pinned) certificate" : {
 
     },
@@ -2388,6 +2466,12 @@
 
     },
     "Trusted (this certificate)" : {
+
+    },
+    "Trusted Certificate" : {
+
+    },
+    "Trusted for %@" : {
 
     },
     "Trusting keeps this exact certificate, so you'll be asked again whenever it changes. If it comes from a private certificate authority that renews often, install that authority on this device as a configuration profile instead." : {

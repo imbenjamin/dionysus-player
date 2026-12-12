@@ -6,6 +6,9 @@ struct CastMember: Identifiable, Hashable {
     var name: String
     var role: String?
     var imageURL: URL?
+    /// The person's own id, which `id` (one per credit) isn't. `nil` where
+    /// there is no person page to open: a downloaded title's credits (#18).
+    var personID: String? = nil
 }
 
 /// Container, codec, resolution and dynamic-range summary plus per-track audio
@@ -254,6 +257,14 @@ struct MediaItem: Identifiable {
     var accessibilityDescription: String {
         guard let railSubtitleAccessibilityText else { return railTitle }
         return "\(railTitle), \(railSubtitleAccessibilityText)"
+    }
+
+    /// `accessibilityDescription` with `subtitle` in place of `railSubtitle`,
+    /// for a tile that says something else under the title: a person page's
+    /// role (#18). `nil` keeps the usual description.
+    func accessibilityDescription(subtitle: String?) -> String {
+        guard let subtitle else { return accessibilityDescription }
+        return "\(railTitle), \(subtitle)"
     }
 
     /// `railSubtitle` with `durationAccessibilityText` in place of
@@ -579,7 +590,8 @@ struct MediaItem: Identifiable {
                 role: (person.role?.isEmpty ?? true) ? person.type : person.role,
                 imageURL: person.primaryImageTag.flatMap {
                     images.url(itemID: person.id, imageType: "Primary", tag: $0, maxWidth: 200)
-                }
+                },
+                personID: person.id
             )
         }
     }

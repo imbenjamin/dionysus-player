@@ -127,6 +127,30 @@ final class AccessibilityAuditTests: TVUITestCase {
         try audit(app)
     }
 
+    /// A person's page (#18), from Mara's cast tile, and her photo full screen.
+    func test_personPage() throws {
+        let app = openMarasPage()
+        try audit(app)
+    }
+
+    func test_personPortrait() throws {
+        let app = openMarasPage()
+        press(.left)
+        XCTAssertTrue(waitForFocus(app.buttons[A11yID.TV.Person.portrait]))
+        press(.select)
+        XCTAssertTrue(app.descendants(matching: .any)[A11yID.TV.Person.fullPortrait].waitForExistence(timeout: 5))
+        try audit(app)
+    }
+
+    private func openMarasPage() -> XCUIApplication {
+        let app = launchAtHome()
+        app.open(URL(string: "dionysus://item/\(UITestFixtureIdentity.movieID(1))?section=cast")!)
+        XCTAssertTrue(waitForFocus(app.buttons[A11yID.TV.Detail.cast("\(UITestFixtureIdentity.personWithBioID)-0")], timeout: 10))
+        press(.select)
+        XCTAssertTrue(waitForFocus(app.buttons[A11yID.TV.Person.header], timeout: 10))
+        return app
+    }
+
     /// Full Details, laid over a movie's page.
     func test_fullDetails() throws {
         let app = launchAtHomeTile()

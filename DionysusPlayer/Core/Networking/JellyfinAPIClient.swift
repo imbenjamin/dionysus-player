@@ -302,6 +302,11 @@ actor JellyfinAPIClient {
         person: String? = nil,
         /// Comma-delimited, unlike `genres`/`studios` above.
         personTypes: [String] = [],
+        /// People by id, any credit (#18). Unlike `person`, two people with
+        /// the same name stay apart.
+        personIDs: [String] = [],
+        /// Exactly these items.
+        ids: [String] = [],
         searchTerm: String? = nil,
         /// Jellyfin's `ImageType` values the item must have, e.g. `"Backdrop"`.
         /// Matched on the item's own images, not an ancestor's.
@@ -333,6 +338,8 @@ actor JellyfinAPIClient {
         if !studios.isEmpty { query.append(.init(name: "Studios", value: studios.joined(separator: "|"))) }
         if let person, !person.isEmpty { query.append(.init(name: "Person", value: person)) }
         if !personTypes.isEmpty { query.append(.init(name: "PersonTypes", value: personTypes.joined(separator: ","))) }
+        if !personIDs.isEmpty { query.append(.init(name: "PersonIds", value: personIDs.joined(separator: ","))) }
+        if !ids.isEmpty { query.append(.init(name: "Ids", value: ids.joined(separator: ","))) }
         if let searchTerm, !searchTerm.isEmpty { query.append(.init(name: "SearchTerm", value: searchTerm)) }
         if !imageTypes.isEmpty { query.append(.init(name: "ImageTypes", value: imageTypes.joined(separator: ","))) }
         if let limit { query.append(.init(name: "Limit", value: String(limit))) }

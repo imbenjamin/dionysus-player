@@ -935,7 +935,7 @@ final class UITestStubURLProtocol: URLProtocol, @unchecked Sendable {
     /// here rather than returning the full catalogue is what makes
     /// `CollectionGridView`'s server-side sort and library-scoped grids assert
     /// anything real.
-    private static func items(matching query: [URLQueryItem]) -> [BaseItemDto] {
+    static func items(matching query: [URLQueryItem]) -> [BaseItemDto] {
         func value(_ name: String) -> String? {
             query.first { $0.name.caseInsensitiveCompare(name) == .orderedSame }?.value
         }
@@ -982,6 +982,17 @@ final class UITestStubURLProtocol: URLProtocol, @unchecked Sendable {
 
         if let person = value("Person") {
             items = items.filter { ($0.people ?? []).contains { $0.name == person } }
+        }
+
+        // Any credit, as Jellyfin's `PersonIds` (#18).
+        let personIDs = Set(list("PersonIds", separator: ","))
+        if !personIDs.isEmpty {
+            items = items.filter { ($0.people ?? []).contains { personIDs.contains($0.id) } }
+        }
+
+        let ids = Set(list("Ids", separator: ","))
+        if !ids.isEmpty {
+            items = items.filter { ids.contains($0.id) }
         }
 
         if let term = value("SearchTerm"), !term.isEmpty {

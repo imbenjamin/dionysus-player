@@ -71,6 +71,8 @@ enum BaseItemKind: String, Codable {
     case collectionFolder = "CollectionFolder"
     case folder = "Folder"
     case playlist = "Playlist"
+    /// A cast or crew member's own item: the person page (#18).
+    case person = "Person"
     // AUDIO SUPPRESSION: these five decode audio types explicitly rather than
     // letting them fall to `.unknown`, which routes into `MovieDetailView`'s
     // default branch. Keep them once audio playback lands, repointed at a real
@@ -105,6 +107,7 @@ enum BaseItemKind: String, Codable {
         case .boxSet: "square.stack.3d.down.right"
         case .collectionFolder, .folder: "folder"
         case .playlist: "list.triangle"
+        case .person: "person.fill"
         case .audio, .audioBook, .musicAlbum, .musicArtist, .musicGenre: "music.note"
         case .unknown: "photo"
         }
@@ -121,8 +124,15 @@ struct BaseItemDto: Codable, Identifiable, Equatable {
     var type: BaseItemKind
 
     var productionYear: Int?
+    /// For a person (#18): the death date, as `premiereDate` is the birth date.
     var endDate: Date?
     var premiereDate: Date?
+    /// For a person, their birthplace; Jellyfin can send the same place
+    /// twice, spelled differently, so the person page reads the first.
+    var productionLocations: [String]?
+    /// The server's links out, "IMDb" or "TMDB" with a page's address; sent
+    /// only when `Fields` names `ExternalUrls`.
+    var externalUrls: [ExternalUrl]?
     /// When the item reached the library; sent only when `Fields` names
     /// `DateCreated`. A show's is when the show was first added.
     var dateCreated: Date?
@@ -280,6 +290,12 @@ extension BaseItemDto {
             return false
         }
     }
+}
+
+/// One of an item's `ExternalUrls`. `url` is the server's text, unchecked.
+struct ExternalUrl: Codable, Hashable {
+    var name: String
+    var url: String
 }
 
 /// One cast or crew credit. `Type` is as open-ended as `BaseItemKind`, and stays

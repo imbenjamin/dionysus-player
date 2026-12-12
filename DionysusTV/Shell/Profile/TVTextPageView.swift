@@ -4,7 +4,8 @@ import SwiftUI
 /// where a scroll view moves only with focus: the text is cut into
 /// paragraphs, each focusable, so Up and Down scroll through it.
 struct TVTextPageView: View {
-    let title: LocalizedStringKey
+    /// A `Text`, so a person's name (#18) is shown as written, not looked up.
+    let title: Text
     let paragraphs: [AttributedString]
     @FocusState private var focused: Int?
 
@@ -64,7 +65,7 @@ struct TVTextPageView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 24) {
-                Text(title)
+                title
                     .font(.title2.bold())
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier(A11yID.TV.Profile.textPage)

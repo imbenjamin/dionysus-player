@@ -7,6 +7,8 @@ struct TVPosterTile: View {
     let item: MediaItem
     var size: CGSize = TVTileMetrics.poster
     var caption: TVTileCaption = .always
+    /// See `TVShapedTile.subtitleOverride`.
+    var subtitleOverride: String? = nil
     let identifier: String
     let action: () -> Void
     @FocusState private var isFocused: Bool
@@ -20,12 +22,12 @@ struct TVPosterTile: View {
             }
             .buttonStyle(.card)
             .focused($isFocused)
-            .accessibilityLabel(item.accessibilityDescription)
+            .accessibilityLabel(item.accessibilityDescription(subtitle: subtitleOverride))
             .accessibilityValue(TVTileBadges.spokenValue(for: item))
             .accessibilityIdentifier(identifier)
 
             if caption != .none {
-                TVTileCaptionText(title: item.railTitle, subtitle: item.railSubtitle, artSize: size, isFocused: isFocused)
+                TVTileCaptionText(title: item.railTitle, subtitle: subtitleOverride ?? item.railSubtitle, artSize: size, isFocused: isFocused)
             }
         }
     }

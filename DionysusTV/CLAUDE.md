@@ -222,8 +222,8 @@ caption always shows.
 ## Detail pages
 
 **On a detail page Down walks a row at a time** (Benjamin, 2026-10-02): the
-actions, Cast & Crew, More Like This, Details. Cast tiles take focus though
-Select does nothing (there's no person page). The action row's focus section
+actions, Cast & Crew, More Like This, Details. Select on a cast tile opens
+the person's page (`TVPersonPage`, #18) when Jellyfin gave the credit an id. The action row's focus section
 spans the page's width (`TVDetailActions`); hugging its buttons, Up from a
 cast member right of Favorite found nothing. Details is a summary; Select
 opens the full list over the page (`TVFullDetailsView`: iOS's Details rows and

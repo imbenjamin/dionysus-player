@@ -55,6 +55,8 @@ struct DeepLink: Equatable, Sendable {
         case item(id: String, options: ItemOptions)
         /// A downloaded item's own page (iOS), which works offline.
         case downloaded(id: String)
+        /// A cast or crew member's page (#18).
+        case person(id: String)
         case play(id: String, options: PlaybackOptions)
         /// Server setup with the address filled in, not connected. Parsed in
         /// DEBUG builds only: a web page mustn't point the app at a server.
@@ -165,6 +167,9 @@ extension DeepLink {
         case "downloaded":
             guard let id = Self.singleID(path) else { return nil }
             destination = .downloaded(id: id)
+        case "person":
+            guard let id = Self.singleID(path) else { return nil }
+            destination = .person(id: id)
         case "play":
             guard let id = Self.singleID(path) else { return nil }
             destination = .play(id: id, options: Self.playbackOptions(&query))
@@ -331,6 +336,9 @@ extension DeepLink {
             query += [("season", options.season), ("section", options.section?.rawValue)]
         case .downloaded(let id):
             host = "downloaded"
+            path = [id]
+        case .person(let id):
+            host = "person"
             path = [id]
         case .play(let id, let options):
             host = "play"

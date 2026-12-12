@@ -120,7 +120,8 @@ If you are unsure, please use the App Store distribution, or the Stable Releases
   screens.
 - **Browse & search** — home rails, library grids (Movies/Shows/Collections/
   Playlists) with cascading genre/studio/decade/watched/favorite filters,
-  search, cast & crew, "Up Next"/continue-watching.
+  search, cast & crew with a page for each person (bio and their titles on
+  the server), "Up Next"/continue-watching.
 - **Playback** — AetherEngine (FFmpeg + VideoToolbox), HDR10/HDR10+/Dolby
   Vision on supported source+device combinations, trickplay-thumbnail
   scrubbing, subtitle/audio track selection, audio offset (lip sync, global

@@ -38,6 +38,8 @@ struct TVMainView: View {
     /// rebuilds from it without a refetch.
     @State private var detailModels: [UUID: AssetDetailViewModel] = [:]
     @State private var pushedGrids: [UUID: CollectionGridViewModel] = [:]
+    /// A person page's data (#18), kept per path entry as `detailModels` are.
+    @State private var personModels: [UUID: PersonViewModel] = [:]
     @State private var rememberedPushedFocus: [UUID: String] = [:]
     /// A `dionysus://item` link's season and section (#406), for the page it
     /// pushed, until that page has applied them.
@@ -252,6 +254,10 @@ struct TVMainView: View {
             if let grid = pushedGrids[entry.id] {
                 TVCollectionGridView(title: query.title, titleIdentifier: A11yID.TV.Library.title(query.title), viewModel: grid, rememberedItemID: focus)
             }
+        case .person:
+            if let model = personModels[entry.id] {
+                TVPersonPage(viewModel: model, rememberedFocus: focus, onBack: { pop(entry.id) })
+            }
         default:
             // The downloaded routes don't exist on tvOS.
             EmptyView()
@@ -265,6 +271,8 @@ struct TVMainView: View {
             detailModels[entry.id] = AssetDetailViewModel(client: client, userID: userID, itemID: itemID, preloadedItem: preloadedItem)
         case .collection(let query):
             pushedGrids[entry.id] = CollectionGridViewModel(client: client, userID: userID, query: query)
+        case .person(let personID, let preloaded):
+            personModels[entry.id] = PersonViewModel(client: client, userID: userID, personID: personID, preloaded: preloaded)
         default:
             break
         }
@@ -284,8 +292,8 @@ struct TVMainView: View {
         }
     }
 
-    /// A link to a title (the Top Shelf's, M6): Home with its path dropped,
-    /// the title's page pushed over it, and for Play the player over that
+    /// A link to a title (the Top Shelf's, M6) or a person (#18): Home with
+    /// its path dropped, the page pushed over it, and for Play the player over that
     /// page, playing what the page's Play would
     /// (`AssetDetailViewModel.linkPlaybackRequest`), so Menu lands on the
     /// page. A playlist member (`?playlist=`) plays over the playlist's page
@@ -299,6 +307,8 @@ struct TVMainView: View {
         let playback: (memberID: String?, overrides: PlaybackLinkOverrides)?
         /// For a title's page: the season and section to open.
         var linked: TVLinkedItemOptions?
+        /// A person's page (#18) in place of a title's; one that's gone says so itself.
+        var isPerson = false
         switch link.destination {
         case .item(let id, let options):
             (itemID, playback) = (id, nil)
@@ -314,6 +324,8 @@ struct TVMainView: View {
         case .serverSetup:
             ToastCenter.shared.post(.notice(DeepLink.cantOpenMessage))
             return
+        case .person(let id):
+            (itemID, playback, isPerson) = (id, nil, true)
         }
         TVPlayerPresenter.dismissPlayer()
         if nav.destination != .home || !nav.path.isEmpty { select(.home) }
@@ -329,6 +341,10 @@ struct TVMainView: View {
             }
             try? await Task.sleep(for: .milliseconds(300))
             guard canFinish() else { return }
+            if isPerson {
+                open(.person(personID: itemID))
+                return
+            }
             let dto = try? await client.item(userID: userID, itemID: itemID)
             guard canFinish() else { return }
             guard let dto else {
@@ -449,7 +465,7 @@ struct TVMainView: View {
                 go(to: .library(id))
                 let notices = issues.compactMap(\.libraryNotice)
                 if !notices.isEmpty { ToastCenter.shared.post(.notice(notices.joined(separator: " "))) }
-            case .item, .play, .serverSetup:
+            case .item, .play, .serverSetup, .person:
                 break
             }
         }
@@ -489,6 +505,7 @@ struct TVMainView: View {
         detailModels[entry.id]?.cancelBackgroundWork()
         detailModels[entry.id] = nil
         pushedGrids[entry.id] = nil
+        personModels[entry.id] = nil
         rememberedPushedFocus[entry.id] = nil
         linkedItemOptions[entry.id] = nil
     }
@@ -589,6 +606,7 @@ struct TVMainView: View {
             detailModels.values.forEach { $0.cancelBackgroundWork() }
             detailModels = [:]
             pushedGrids = [:]
+            personModels = [:]
             rememberedPushedFocus = [:]
             linkedItemOptions = [:]
         }
