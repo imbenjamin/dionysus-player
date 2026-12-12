@@ -11,7 +11,9 @@ extension CollectionQuery {
     var identifierKey: String {
         let scope = parentID ?? "all"
         let types = includeItemTypes.isEmpty ? "any" : includeItemTypes.sorted().joined(separator: "-")
-        return "\(scope).\(types)"
+        // A decade rail's See All shares Recently Added's library and type.
+        let decade = initialDecade.map { ".decade-\($0)" } ?? ""
+        return "\(scope).\(types)\(decade)"
     }
 }
 

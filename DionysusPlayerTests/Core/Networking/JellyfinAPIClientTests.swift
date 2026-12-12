@@ -2253,6 +2253,35 @@ final class JellyfinAPIClientTests: XCTestCase {
         XCTAssertEqual(capturedQuery["IncludeItemTypes"], "Series")
     }
 
+    func test_years_requestsExpectedPathAndScopesByIncludeItemTypes() async throws {
+        let client = makeClient(accessToken: "tok")
+        var capturedQuery: [String: String] = [:]
+        let year = BaseItemDto(id: "year-1994", name: "1994", type: .unknown)
+        MockURLProtocol.requestHandler = { request in
+            capturedQuery = request.queryDictionary
+            XCTAssertEqual(request.url?.path, "/Years")
+            return try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDtoQueryResult(items: [year], totalRecordCount: 1))
+        }
+
+        let result = try await client.years(userID: "user-1", includeItemTypes: ["Movie"])
+        XCTAssertEqual(result.items.map(\.name), ["1994"])
+        XCTAssertEqual(capturedQuery["userId"], "user-1")
+        XCTAssertEqual(capturedQuery["IncludeItemTypes"], "Movie")
+        XCTAssertEqual(capturedQuery["Recursive"], "true")
+    }
+
+    func test_items_sendsYearsCommaDelimited() async throws {
+        let client = makeClient(accessToken: "tok")
+        var capturedQuery: [String: String] = [:]
+        MockURLProtocol.requestHandler = { request in
+            capturedQuery = request.queryDictionary
+            return try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDtoQueryResult(items: [], totalRecordCount: 0))
+        }
+
+        _ = try await client.items(userID: "user-1", years: [1990, 1991])
+        XCTAssertEqual(capturedQuery["Years"], "1990,1991")
+    }
+
     func test_persons_requestsExpectedPathAndScopesByPersonTypes() async throws {
         let client = makeClient(accessToken: "tok")
         var capturedQuery: [String: String] = [:]

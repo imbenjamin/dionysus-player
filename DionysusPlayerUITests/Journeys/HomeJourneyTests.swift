@@ -27,6 +27,30 @@ final class HomeJourneyTests: UITestCase {
         CollectionScreen(app: app).awaitLoaded(UITestFixtureIdentity.primaryMovieID)
     }
 
+    /// A decade rail (#169) arrives among the dynamic rails, and its header
+    /// opens the Movies grid already filtered to its decade: the fixture's
+    /// five 2010s movies, not 2021's or 2009's. `decadeRails` makes it the
+    /// only dynamic rail, so it's found without luck.
+    func testDecadeRail_seeAllOpensTheGridFilteredToItsDecade() {
+        launch(scenario: "decadeRails")
+        let home = HomeScreen(app: app)
+        home.awaitLoaded()
+
+        let seeAll = app.buttons[A11yID.Home.seeAll("\(UITestFixtureIdentity.moviesLibraryID).Movie.decade-2010")]
+        for _ in 0..<10 where !(seeAll.exists && seeAll.isHittable) { app.swipeUp() }
+        seeAll.awaitExistence("the 10s Movies rail's header link")
+        seeAll.tap()
+
+        let collection = CollectionScreen(app: app)
+        collection.awaitLoaded(UITestFixtureIdentity.movieID(2))
+        for index in 2...6 {
+            XCTAssertTrue(collection.card(UITestFixtureIdentity.movieID(index)).exists, "2010s movie \(index) is listed")
+        }
+        XCTAssertFalse(collection.card(UITestFixtureIdentity.movieID(1)).exists, "2021's isn't")
+        XCTAssertFalse(collection.card(UITestFixtureIdentity.movieID(7)).exists, "2009's isn't")
+        XCTAssertTrue(collection.resetFiltersButton.exists, "the decade arrives as an ordinary, clearable filter")
+    }
+
     /// A hard refresh must leave every rail scrolled back to its first item,
     /// so a refreshed Home reads from item #1 like a fresh launch
     /// (`HomeViewModel.railResetToken`). Asserted on the library rail, the

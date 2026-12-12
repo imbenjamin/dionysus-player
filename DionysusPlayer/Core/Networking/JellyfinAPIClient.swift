@@ -305,6 +305,8 @@ actor JellyfinAPIClient {
         /// People by id, any credit (#18). Unlike `person`, two people with
         /// the same name stay apart.
         personIDs: [String] = [],
+        /// Production years, comma-delimited: a decade rail's ten (#169).
+        years: [Int] = [],
         /// Exactly these items.
         ids: [String] = [],
         searchTerm: String? = nil,
@@ -339,6 +341,7 @@ actor JellyfinAPIClient {
         if let person, !person.isEmpty { query.append(.init(name: "Person", value: person)) }
         if !personTypes.isEmpty { query.append(.init(name: "PersonTypes", value: personTypes.joined(separator: ","))) }
         if !personIDs.isEmpty { query.append(.init(name: "PersonIds", value: personIDs.joined(separator: ","))) }
+        if !years.isEmpty { query.append(.init(name: "Years", value: years.map(String.init).joined(separator: ","))) }
         if !ids.isEmpty { query.append(.init(name: "Ids", value: ids.joined(separator: ","))) }
         if let searchTerm, !searchTerm.isEmpty { query.append(.init(name: "SearchTerm", value: searchTerm)) }
         if !imageTypes.isEmpty { query.append(.init(name: "ImageTypes", value: imageTypes.joined(separator: ","))) }
@@ -356,6 +359,17 @@ actor JellyfinAPIClient {
             query.append(.init(name: "IncludeItemTypes", value: includeItemTypes.joined(separator: ",")))
         }
         return try await get("/Genres", query: query)
+    }
+
+    /// Production years present in the library, scoped by content type, for
+    /// Home's decade rails (#169). Each item's `Name` is the year ("1994");
+    /// `ProductionYear` comes back empty (checked on 12.4).
+    func years(userID: String, includeItemTypes: [String]) async throws -> BaseItemDtoQueryResult {
+        var query = [URLQueryItem(name: "userId", value: userID), URLQueryItem(name: "Recursive", value: "true")]
+        if !includeItemTypes.isEmpty {
+            query.append(.init(name: "IncludeItemTypes", value: includeItemTypes.joined(separator: ",")))
+        }
+        return try await get("/Years", query: query)
     }
 
     /// As `genres(...)`, for studios. Jellyfin has no separate Network concept —
