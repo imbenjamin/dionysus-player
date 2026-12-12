@@ -522,8 +522,11 @@ Design: `docs/superpowers/specs/2026-12-11-person-page-design.md`.
   "Director, Writer"), from the title's own `People`.
 - **Dates are formatted, and ages counted, in UTC**: Jellyfin stores a
   birthday as midnight UTC, and a local calendar west of Greenwich showed the
-  day before. A 1 January birthday may be TMDB's placeholder for a year
-  alone; it's shown as given.
+  day before.
+- **A 1 January date shows its year alone, with no age** ("Born 1965",
+  "1925 – 5 May 2020"; Benjamin, 2026-12-12): TMDB's people bible enters a
+  year-only date as 1 January, so the day and the age would be guesses. A
+  real 1 January birthday loses its day.
 - **iOS links out to IMDb and TMDB** (`PersonLink`: only those two, only
   https, from `ExternalUrls`); the Apple TV has no browser, so none there.
   Tapping the portrait (Select on the Apple TV) shows it full screen.

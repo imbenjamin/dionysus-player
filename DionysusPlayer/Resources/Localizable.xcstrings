@@ -668,6 +668,9 @@
     "Bitrate" : {
 
     },
+    "Born %@" : {
+
+    },
     "Born %@ (Age %lld)" : {
       "localizations" : {
         "en" : {

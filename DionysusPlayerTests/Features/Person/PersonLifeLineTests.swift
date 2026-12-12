@@ -79,6 +79,39 @@ final class PersonLifeLineTests: XCTestCase {
         )
     }
 
+    /// TMDB enters a year-only date as 1 January ("When only the year is
+    /// known (e.g. 1968), the date can be entered as 1968-01-01", its people
+    /// bible), so a 1 January date shows its year alone, and no age, which
+    /// would be a guess (Benjamin, 2026-12-12).
+    func test_firstOfJanuaryBirth_showsTheYearAlone() {
+        XCTAssertEqual(
+            PersonLifeLine.text(birth: date("1965-01-01"), death: nil, place: ["Leeds, England"], locale: locale, now: now),
+            "Born 1965 · Leeds, England"
+        )
+    }
+
+    func test_firstOfJanuaryBirth_withADeath_showsNoAge() {
+        XCTAssertEqual(
+            PersonLifeLine.text(birth: date("1925-01-01"), death: date("2020-05-05"), place: nil, locale: locale, now: now),
+            "1925 – 5 May 2020"
+        )
+    }
+
+    func test_firstOfJanuaryDeath_showsTheYearAlone() {
+        XCTAssertEqual(
+            PersonLifeLine.text(birth: date("1925-04-02"), death: date("2020-01-01"), place: nil, locale: locale, now: now),
+            "2 April 1925 – 2020"
+        )
+        XCTAssertEqual(PersonLifeLine.text(birth: nil, death: date("2020-01-01"), place: nil, locale: locale, now: now), "Died 2020")
+    }
+
+    /// Read in UTC like everything else: midnight on 1 January UTC is still
+    /// 31 December west of Greenwich.
+    func test_firstOfJanuary_isJudgedInUTC() {
+        NSTimeZone.default = TimeZone(identifier: "America/Los_Angeles")!
+        XCTAssertEqual(PersonLifeLine.text(birth: date("1965-01-01"), death: nil, place: nil, locale: locale, now: now), "Born 1965")
+    }
+
     /// West of UTC, a local-time formatter showed the day before.
     func test_formatsInUTC() {
         NSTimeZone.default = TimeZone(identifier: "America/Los_Angeles")!

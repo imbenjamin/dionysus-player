@@ -133,12 +133,14 @@ Safari goes. TheTVDB, which Jellyfin also lists, is left out. `PRIVACY.md`'s
 - **Order:** each rail newest first (`SortBy=PremiereDate,ProductionYear,SortName`,
   descending), a rolled-up show placed by its own date. A title is listed
   once however many credits the person has on it.
-- **Life line** (formatted with the locale's medium date style):
+- **Life line** (formatted with the locale's long date style, in UTC):
   "Born 2 April 1975 (Age 51) · Santiago, Chile" (a living person's current
   age, whole years, Benjamin 2026-12-11); with a death date, the age at
   death follows the dates, "2 April 1925 – 5 May 2020 (Age 95) · Santiago,
   Chile"; any part missing is left
-  out, and with nothing at all the line isn't drawn. `lifeLine` is pure and
+  out, and with nothing at all the line isn't drawn. A 1 January date shows
+  its year alone and the line no age ("Born 1965"), since TMDB enters a
+  year-only date as 1 January (Benjamin, 2026-12-12). `lifeLine` is pure and
   unit-tested.
 - `refresh()` re-runs the credits queries without a spinner, keeping
   content on failure, for `ForegroundRefreshBroadcaster` (watched badges and
