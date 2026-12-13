@@ -47,7 +47,7 @@ final class HomeViewModelTests: XCTestCase {
         )
     }
 
-    /// Stubs `/Genres`, `/Studios`, and `/Persons` (every discovery call
+    /// Stubs `/Genres`, `/Studios`, `/Persons` and `/Years` (every discovery call
     /// `loadDynamicRailCandidates` makes) with no results — for tests
     /// focused on the curated rails, where dynamic rail discovery running
     /// (as it always does, as part of `load()`) shouldn't add any noise to
@@ -61,7 +61,7 @@ final class HomeViewModelTests: XCTestCase {
     // isolation here is free, not a workaround.
     nonisolated private static func stubNoDynamicRailCandidates(_ request: URLRequest) throws -> (HTTPURLResponse, Data)? {
         switch request.url?.path {
-        case "/Genres", "/Studios", "/Persons":
+        case "/Genres", "/Studios", "/Persons", "/Years":
             return try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDtoQueryResult(items: [], totalRecordCount: 0))
         default:
             return nil
@@ -445,6 +445,8 @@ final class HomeViewModelTests: XCTestCase {
                     ? BaseItemDto(id: "studio-marvel", name: "Marvel Studios", type: .unknown)
                     : BaseItemDto(id: "studio-hbo", name: "HBO", type: .unknown)
                 return try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDtoQueryResult(items: [studio], totalRecordCount: 1))
+            case "/Years":
+                return try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDtoQueryResult(items: [], totalRecordCount: 0))
             case "/Persons":
                 let person = query["personTypes"] == "Actor"
                     ? BaseItemDto(id: "person-hanks", name: "Tom Hanks", type: .unknown)
@@ -524,6 +526,86 @@ final class HomeViewModelTests: XCTestCase {
         XCTAssertEqual(personItemQueries["Christopher Nolan"]?["PersonTypes"], "Director")
     }
 
+    /// Decade rails (#169): `/Years` answers become one candidate per decade
+    /// per kind, and a rail's `/Items` request asks for the decade's ten
+    /// years with its kind.
+    func test_load_addsDecadeRails_perKind_withTheDecadesYears() async {
+        let viewModel = makeViewModel()
+        let nineties = (1990...1999).map(String.init).joined(separator: ",")
+        let noughties = (2000...2009).map(String.init).joined(separator: ",")
+        var decadeQueries: [[String: String]] = []
+
+        MockURLProtocol.requestHandler = { request in
+            if let stubbed = try Self.stubEmptyCuratedRails(request) { return stubbed }
+            let query = request.queryDictionary
+            switch request.url?.path {
+            case "/Years":
+                // A literal, not a `map`: a closure here would inherit the
+                // test's MainActor isolation and trap on CFNetwork's queue.
+                let years = query["IncludeItemTypes"] == "Movie"
+                    ? [BaseItemDto(id: "year-1994", name: "1994", type: .unknown), BaseItemDto(id: "year-1998", name: "1998", type: .unknown)]
+                    : [BaseItemDto(id: "year-2003", name: "2003", type: .unknown)]
+                return try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDtoQueryResult(items: years, totalRecordCount: years.count))
+            case "/Genres", "/Studios", "/Persons":
+                return try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDtoQueryResult(items: [], totalRecordCount: 0))
+            case "/Users/user-1/Items":
+                guard let years = query["Years"] else {
+                    return try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDtoQueryResult(items: [], totalRecordCount: 0))
+                }
+                decadeQueries.append(query)
+                let items: [BaseItemDto]
+                switch (years, query["IncludeItemTypes"]) {
+                case (nineties, "Movie"): items = Self.makeItems("nineties", count: 5)
+                case (noughties, "Series"): items = Self.makeItems("noughties", count: 5)
+                default: items = []
+                }
+                return try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDtoQueryResult(items: items, totalRecordCount: items.count))
+            default:
+                XCTFail("Unexpected request to \(request.url?.path ?? "?")")
+                return try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDtoQueryResult(items: [], totalRecordCount: 0))
+            }
+        }
+
+        await viewModel.load()
+
+        XCTAssertEqual(viewModel.rails.map(\.title), ["90s Movies", "00s Shows"], "1994 and 1998 make one 90s rail, not two")
+        XCTAssertEqual(viewModel.rails.first?.seeAllQuery?.initialDecade, 1990)
+        XCTAssertEqual(decadeQueries.filter { $0["Years"] == nineties }.count, 1, "Random sort found five, so no SortName fallback")
+        XCTAssertEqual(decadeQueries.first { $0["Years"] == nineties }?["SortBy"], "Random")
+        XCTAssertFalse(viewModel.dynamicRailCandidatesFailed)
+    }
+
+    /// `/Years` is best-effort like the other discovery calls: its failure
+    /// flags a retry and leaves the genre rail standing.
+    func test_load_failedYears_keepsOtherRails_andSetsFailedFlag() async {
+        let viewModel = makeViewModel()
+        MockURLProtocol.requestHandler = { request in
+            if let stubbed = try Self.stubEmptyCuratedRails(request) { return stubbed }
+            let query = request.queryDictionary
+            switch request.url?.path {
+            case "/Years":
+                if query["IncludeItemTypes"] == "Movie" { throw URLError(.networkConnectionLost) }
+                return try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDtoQueryResult(items: [], totalRecordCount: 0))
+            case "/Genres":
+                let genres = query["IncludeItemTypes"] == "Movie" ? [BaseItemDto(id: "genre-action", name: "Action", type: .unknown)] : []
+                return try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDtoQueryResult(items: genres, totalRecordCount: genres.count))
+            case "/Studios", "/Persons":
+                return try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDtoQueryResult(items: [], totalRecordCount: 0))
+            case "/Users/user-1/Items":
+                let items = query["Genres"] == "Action" ? Self.makeItems("action", count: 5) : []
+                return try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDtoQueryResult(items: items, totalRecordCount: items.count))
+            default:
+                XCTFail("Unexpected request to \(request.url?.path ?? "?")")
+                return try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDtoQueryResult(items: [], totalRecordCount: 0))
+            }
+        }
+
+        await viewModel.load()
+
+        XCTAssertEqual(viewModel.rails.map(\.title), ["Action Movies"])
+        XCTAssertTrue(viewModel.dynamicRailCandidatesFailed)
+    }
+
     /// A dynamic rail's own items are shuffled client-side (`itemShuffle`),
     /// not via the server's own `SortBy=Random` — see `loadMoreDynamicRails`'s
     /// doc comment for why. Uses a reversing "shuffle" (not the identity
@@ -545,7 +627,7 @@ final class HomeViewModelTests: XCTestCase {
                 }
                 let genre = BaseItemDto(id: "genre-action", name: "Action", type: .unknown)
                 return try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDtoQueryResult(items: [genre], totalRecordCount: 1))
-            case "/Studios", "/Persons":
+            case "/Studios", "/Persons", "/Years":
                 return try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDtoQueryResult(items: [], totalRecordCount: 0))
             case "/Users/user-1/Items":
                 guard query["Filters"] != "IsUnplayed" else {
@@ -590,7 +672,7 @@ final class HomeViewModelTests: XCTestCase {
                     BaseItemDto(id: "g-empty", name: "EmptyGenre", type: .unknown)
                 ]
                 return try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDtoQueryResult(items: genres, totalRecordCount: genres.count))
-            case "/Studios", "/Persons":
+            case "/Studios", "/Persons", "/Years":
                 return try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDtoQueryResult(items: [], totalRecordCount: 0))
             case "/Users/user-1/Items":
                 guard query["Filters"] != "IsUnplayed" else {
@@ -627,7 +709,7 @@ final class HomeViewModelTests: XCTestCase {
             case "/Genres":
                 let items = query["IncludeItemTypes"] == "Movie" ? genreDtos : []
                 return try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDtoQueryResult(items: items, totalRecordCount: items.count))
-            case "/Studios", "/Persons":
+            case "/Studios", "/Persons", "/Years":
                 return try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDtoQueryResult(items: [], totalRecordCount: 0))
             case "/Users/user-1/Items":
                 guard query["Filters"] != "IsUnplayed" else {
@@ -673,7 +755,7 @@ final class HomeViewModelTests: XCTestCase {
                     BaseItemDto(id: "g-real", name: "RealGenre", type: .unknown)
                 ]
                 return try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDtoQueryResult(items: genres, totalRecordCount: 2))
-            case "/Studios", "/Persons":
+            case "/Studios", "/Persons", "/Years":
                 return try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDtoQueryResult(items: [], totalRecordCount: 0))
             case "/Users/user-1/Items":
                 guard query["Filters"] != "IsUnplayed" else {
@@ -715,7 +797,7 @@ final class HomeViewModelTests: XCTestCase {
                     throw URLError(.networkConnectionLost)
                 }
                 return try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDtoQueryResult(items: [], totalRecordCount: 0))
-            case "/Studios", "/Persons":
+            case "/Studios", "/Persons", "/Years":
                 return try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDtoQueryResult(items: [], totalRecordCount: 0))
             case "/Users/user-1/Items":
                 return try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDtoQueryResult(items: [], totalRecordCount: 0))
@@ -749,7 +831,7 @@ final class HomeViewModelTests: XCTestCase {
                 if genresShouldFail { throw URLError(.networkConnectionLost) }
                 let genre = BaseItemDto(id: "genre-action", name: "Action", type: .unknown)
                 return try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDtoQueryResult(items: [genre], totalRecordCount: 1))
-            case "/Studios", "/Persons":
+            case "/Studios", "/Persons", "/Years":
                 return try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDtoQueryResult(items: [], totalRecordCount: 0))
             case "/Users/user-1/Items":
                 guard query["Filters"] != "IsUnplayed" else {
@@ -805,7 +887,7 @@ final class HomeViewModelTests: XCTestCase {
                 }
                 if studiosShouldFail { throw URLError(.networkConnectionLost) }
                 return try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDtoQueryResult(items: [], totalRecordCount: 0))
-            case "/Persons":
+            case "/Persons", "/Years":
                 return try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDtoQueryResult(items: [], totalRecordCount: 0))
             case "/Users/user-1/Items":
                 guard query["Filters"] != "IsUnplayed" else {
@@ -1014,7 +1096,7 @@ final class HomeViewModelTests: XCTestCase {
             case "/Genres":
                 let items = query["IncludeItemTypes"] == "Movie" ? genreDtos : []
                 return try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDtoQueryResult(items: items, totalRecordCount: items.count))
-            case "/Studios", "/Persons":
+            case "/Studios", "/Persons", "/Years":
                 return try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDtoQueryResult(items: [], totalRecordCount: 0))
             case "/Users/user-1/Items":
                 guard query["Filters"] != "IsUnplayed" else {
@@ -1527,7 +1609,7 @@ final class HomeViewModelTests: XCTestCase {
             case "/Genres":
                 let items = query["IncludeItemTypes"] == "Movie" ? [BaseItemDto(id: "genre-action", name: "Action", type: .unknown)] : []
                 return try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDtoQueryResult(items: items, totalRecordCount: items.count))
-            case "/Studios", "/Persons":
+            case "/Studios", "/Persons", "/Years":
                 return try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDtoQueryResult(items: [], totalRecordCount: 0))
             default:
                 XCTFail("Unexpected request to \(request.url?.path ?? "?")")
@@ -1574,7 +1656,7 @@ final class HomeViewModelTests: XCTestCase {
             case "/Genres":
                 let items = query["IncludeItemTypes"] == "Series" ? [BaseItemDto(id: "genre-comedy", name: "Comedy", type: .unknown)] : []
                 return try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDtoQueryResult(items: items, totalRecordCount: items.count))
-            case "/Studios", "/Persons":
+            case "/Studios", "/Persons", "/Years":
                 return try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDtoQueryResult(items: [], totalRecordCount: 0))
             default:
                 XCTFail("Unexpected request to \(request.url?.path ?? "?")")

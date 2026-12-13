@@ -72,6 +72,9 @@ struct DeepLinkNavigation: Equatable {
             itemPlan(id: id, options: options, issues: issues, isDownloaded: isDownloaded, isOffline: isOffline)
         case .downloaded(let id):
             DeepLinkNavigation(tab: .home, homePath: [.downloadedAsset(itemID: id)])
+        case .person(let id):
+            // A person that's gone shows the page's own "Can't Be Found".
+            DeepLinkNavigation(tab: .home, homePath: [.person(personID: id)])
         case .play(let id, let options):
             playPlan(id: id, options: options, issues: issues, isDownloaded: isDownloaded, isOffline: isOffline)
         case .serverSetup:

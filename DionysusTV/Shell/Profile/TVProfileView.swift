@@ -187,15 +187,15 @@ struct TVProfileView: View {
                     accessibilityLabel: \.accessibilityLabel
                 )
             case .spatialAudioHelp:
-                TVTextPageView(title: "About Spatial Audio", paragraphs: SpatialAudioHelp.paragraphs.map { AttributedString($0) })
+                TVTextPageView(title: Text("About Spatial Audio"), paragraphs: SpatialAudioHelp.paragraphs.map { AttributedString($0) })
             case .nightMode:
                 TVNightModePage()
             case .advanced:
                 TVAdvancedPlaybackView()
             case .license:
-                TVTextPageView(title: "License", paragraphs: TVTextPageView.licenseParagraphs(license: LicenseDocument.appLicense(), components: LicenseDocument.components()))
+                TVTextPageView(title: Text("License"), paragraphs: TVTextPageView.licenseParagraphs(license: LicenseDocument.appLicense(), components: LicenseDocument.components()))
             case .privacyPolicy:
-                TVTextPageView(title: "Privacy Policy", paragraphs: TVTextPageView.paragraphs(resource: "PRIVACY", extension: "md", markdown: true))
+                TVTextPageView(title: Text("Privacy Policy"), paragraphs: TVTextPageView.paragraphs(resource: "PRIVACY", extension: "md", markdown: true))
             }
         }
     }

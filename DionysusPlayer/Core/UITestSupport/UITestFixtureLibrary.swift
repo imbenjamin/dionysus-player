@@ -186,6 +186,13 @@ enum UITestFixtureLibrary {
                 isFavorite: false
             )
             item.mediaSources = mediaSources(for: item, scenario: UITestConfiguration.scenario)
+            // The person page's roll-up (#18): a guest credit the show itself doesn't carry.
+            if item.id == UITestFixtureIdentity.guestEpisodeID {
+                item.people = [BaseItemPerson(
+                    id: UITestFixtureIdentity.personWithBioID, name: UITestFixtureIdentity.personWithBioName,
+                    role: "Ellie", type: "GuestStar", primaryImageTag: "mara-ellis-primary"
+                )]
+            }
             // Play's episode under `.showTrailers` has a trailer of its own.
             if UITestConfiguration.scenario == .showTrailers, seasonNumber == 1, number == 2 {
                 item.remoteTrailers = [MediaUrl(url: UITestFixtureIdentity.youTubeTrailerURL, name: "Episode Trailer")]
@@ -274,8 +281,35 @@ enum UITestFixtureLibrary {
     /// Every addressable item by id, which `/Users/{id}/Items/{itemID}` resolves
     /// against.
     static let allItems: [String: BaseItemDto] = {
-        let everything = libraries + movies + [series] + seasons + episodes + [boxSet] + playlists + [trailerFile]
+        let everything = libraries + movies + [series] + seasons + episodes + [boxSet] + playlists + [trailerFile] + people
         return Dictionary(uniqueKeysWithValues: everything.map { ($0.id, $0) })
+    }()
+
+    /// The person pages' people (#18): addressable, never browsable.
+    static let people: [BaseItemDto] = {
+        var mara = BaseItemDto(id: UITestFixtureIdentity.personWithBioID, name: UITestFixtureIdentity.personWithBioName, type: .person)
+        mara.overview = """
+            Mara Ellis is a fixture actor whose biography runs long enough to be cut at four lines on a phone. \
+            She began on stage in Santiago before moving to film, where she has played explorers, detectives and \
+            one memorable lighthouse keeper. Critics praise her stillness; directors praise her punctuality. \
+            She lives with two cats and a large collection of maps, none of which are accurate.
+
+            Her second paragraph exists so the Apple TV's full biography has more than one paragraph to focus.
+            """
+        mara.premiereDate = date(year: 1975, month: 4, day: 2)
+        mara.productionLocations = ["Santiago, Chile", "Santiago, CL"]
+        mara.imageTags = ["Primary": "mara-ellis-primary"]
+        mara.externalUrls = [
+            ExternalUrl(name: "IMDb", url: "https://www.imdb.com/name/nm0000000"),
+            ExternalUrl(name: "TheTVDB", url: "https://www.thetvdb.com/people/0"),
+            ExternalUrl(name: "TMDB", url: "https://www.themoviedb.org/person/0"),
+        ]
+        let peter = BaseItemDto(id: UITestFixtureIdentity.personWithoutBioID, name: "Peter Vance", type: .person)
+        var julian = BaseItemDto(id: UITestFixtureIdentity.deceasedPersonID, name: "Julian Frost", type: .person)
+        julian.premiereDate = date(year: 1948, month: 6, day: 20)
+        julian.endDate = date(year: 2019, month: 3, day: 14)
+        julian.productionLocations = ["Leeds, England"]
+        return [mara, peter, julian]
     }()
 
     /// Every playlist in `SortName` order, which is also the picker's order

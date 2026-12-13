@@ -1,11 +1,11 @@
 import SwiftUI
 
-/// Cast & Crew on a detail page. Focusable and walkable, though Select does
-/// nothing yet: there is no person page (Benjamin, 2026-10-02). Focus ids
-/// are `cast.<id>`.
+/// Cast & Crew on a detail page. Select opens the person's page (#18), for
+/// a credit Jellyfin gave an id. Focus ids are `cast.<id>`.
 struct TVCastRail: View {
     let cast: [CastMember]
     let focus: FocusState<String?>.Binding
+    @Environment(\.tvOpenRoute) private var open
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -14,7 +14,9 @@ struct TVCastRail: View {
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: 56) {
                     ForEach(cast) { member in
-                        Button {} label: {
+                        Button {
+                            if let personID = member.personID { open(.person(personID: personID, preloaded: member)) }
+                        } label: {
                             VStack(spacing: 14) {
                                 AsyncRemoteImage(url: member.imageURL, placeholderSystemImage: "person.fill")
                                     .frame(width: 180, height: 180)
@@ -30,7 +32,6 @@ struct TVCastRail: View {
                         .buttonStyle(TVCastTileStyle())
                         .focused(focus, equals: "cast.\(member.id)")
                         .accessibilityElement(children: .combine)
-                        .accessibilityRemoveTraits(.isButton)
                         .accessibilityIdentifier(A11yID.TV.Detail.cast(member.id))
                     }
                 }

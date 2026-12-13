@@ -165,6 +165,20 @@ final class DeepLinkJourneyTests: UITestCase {
             .awaitExistence("This Title Can't Be Found")
     }
 
+    /// A person's page (#18), pushed on Home; one that's gone says so.
+    func testPersonLink_opensThePage() {
+        launchAtHome()
+        openLink(link("person/\(UITestFixtureIdentity.personWithBioID)"))
+        let name = app.staticTexts[A11yID.Person.name].awaitExistence("the person page's name")
+        XCTAssertEqual(name.label, UITestFixtureIdentity.personWithBioName)
+    }
+
+    func testPersonLink_forAMissingPerson_saysTheyCantBeFound() {
+        launchAtHome()
+        openLink(link("person/\(UITestFixtureIdentity.missingItemID)"))
+        app.descendants(matching: .any)[A11yID.Person.notFound].awaitExistence("This Person Can't Be Found")
+    }
+
     /// The player opens over the title's page, so closing it lands there.
     func testPlayLink_playsOverThePage() {
         launchAtHome()

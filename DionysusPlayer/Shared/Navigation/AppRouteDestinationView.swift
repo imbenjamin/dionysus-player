@@ -20,6 +20,7 @@ struct AppRouteDestinationView: View {
     var body: some View {
         switch route {
         case .assetDetail(let itemID, _): destination.id(itemID)
+        case .person(let personID, _): destination.id(personID)
         default: destination.id(route)
         }
     }
@@ -43,6 +44,13 @@ struct AppRouteDestinationView: View {
                 // This router only ever renders once signed in at least
                 // once (`.main` phase), so this shouldn't happen in
                 // practice — but avoid a hard crash if it somehow does.
+                ErrorStateView(message: String(localized: "You're not signed in."), retry: nil)
+            }
+        case .person(let personID, let preloaded):
+            if let client = appState.apiClient,
+               let userID = appState.currentUser?.id ?? appState.sessionStore.credentials?.userID {
+                PersonDetailView(personID: personID, preloaded: preloaded, client: client, userID: userID)
+            } else {
                 ErrorStateView(message: String(localized: "You're not signed in."), retry: nil)
             }
         // The three offline-downloads routes below need no live session at

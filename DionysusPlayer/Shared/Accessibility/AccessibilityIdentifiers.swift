@@ -666,6 +666,26 @@ enum A11yID {
         static let doneButton = "quickConnectApproval.doneButton"
     }
 
+    /// The person page (#18).
+    enum Person {
+        static let portrait = "person.portrait"
+        /// The portrait full-screen, and its Close.
+        static let fullPortrait = "person.fullPortrait"
+        static let fullPortraitClose = "person.fullPortraitClose"
+        static let name = "person.name"
+        /// The bar's title, shown once the name has scrolled away.
+        static let barTitle = "person.barTitle"
+        /// A link out, by the server's name for it ("IMDb", "TMDB").
+        static func link(_ name: String) -> String { "person.link.\(name)" }
+        static let lifeLine = "person.lifeLine"
+        static let bio = "person.bio"
+        static let bioToggle = "person.bioToggle"
+        static let moviesRail = "person.moviesRail"
+        static let showsRail = "person.showsRail"
+        static let empty = "person.empty"
+        static let notFound = "person.notFound"
+    }
+
     enum Media {
         static func card(_ itemID: String) -> String { "media.card.\(itemID)" }
 
@@ -809,6 +829,24 @@ enum A11yID {
             static func title(_ libraryID: String) -> String { "tv.library.title.\(libraryID)" }
             static func tile(_ itemID: String) -> String { "tv.library.tile.\(itemID)" }
         }
+        /// The person page (#18).
+        enum Person {
+            /// The text block: name, life line and bio, one focusable button.
+            static let header = "tv.person.header"
+            static let portrait = "tv.person.portrait"
+            static let fullPortrait = "tv.person.fullPortrait"
+            static let moviesHeading = "tv.person.movies.heading"
+            static let moviesGroup = "tv.person.movies.group"
+            static let moviesRow = "tv.person.movies.row"
+            static let showsHeading = "tv.person.shows.heading"
+            static let showsGroup = "tv.person.shows.group"
+            static let showsRow = "tv.person.shows.row"
+            static let empty = "tv.person.empty"
+            static let retry = "tv.person.retry"
+            static let back = "tv.person.back"
+            static func tile(_ itemID: String) -> String { "tv.person.tile.\(itemID)" }
+        }
+
         enum Detail {
             static let title = "tv.detail.title"
             static let play = "tv.detail.play"

@@ -221,6 +221,31 @@ final class AccessibilityAuditTests: UITestCase {
         try auditCurrentScreen()
     }
 
+    /// The person page (#18), reached from a cast card, and its portrait
+    /// full-screen.
+    func testPersonPageHasNoAccessibilityIssues() throws {
+        try openMarasPage()
+        try auditCurrentScreen()
+    }
+
+    func testPersonPortraitFullScreenHasNoAccessibilityIssues() throws {
+        try openMarasPage()
+        app.buttons[A11yID.Person.portrait].tap()
+        app.buttons[A11yID.Person.fullPortraitClose].awaitExistence("the full-screen portrait's Close")
+        try auditCurrentScreen()
+    }
+
+    private func openMarasPage() throws {
+        launch()
+        let home = HomeScreen(app: app)
+        home.awaitLoaded()
+        home.openItem(UITestFixtureIdentity.primaryMovieID)
+        AssetDetailScreen(app: app).openTab("cast")
+        app.buttons[A11yID.AssetDetail.castMember("\(UITestFixtureIdentity.personWithBioID)-0")]
+            .awaitExistence("Mara Ellis's cast card").tap()
+        app.descendants(matching: .any)[A11yID.Person.moviesRail].awaitExistence("her Movies rail")
+    }
+
     func testMovieDetailsTabHasNoAccessibilityIssues() throws {
         launch()
         let home = HomeScreen(app: app)

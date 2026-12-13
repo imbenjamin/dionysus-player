@@ -21,6 +21,9 @@ struct PosterCard: View {
     /// passes two, since a grid is where a title is read to pick something
     /// and one line cut "Addams Family Values" to "Addams Family V…".
     var titleLineLimit: Int = 1
+    /// Shown and read in place of `item.railSubtitle`: a person page's
+    /// "2019 · as Jo March" (#18).
+    var subtitleOverride: String? = nil
 
     private var imageHeight: CGFloat { width * 1.5 }
 
@@ -51,7 +54,7 @@ struct PosterCard: View {
                         // overlay painted right through the rounded corners).
                         .clipShape(.artworkCard)
 
-                    MediaCardLabel(item: item, titleLineLimit: titleLineLimit)
+                    MediaCardLabel(item: item, titleLineLimit: titleLineLimit, subtitleOverride: subtitleOverride)
                 }
                 .frame(width: width)
                 .contentShape(Rectangle())
@@ -62,7 +65,7 @@ struct PosterCard: View {
                 // would otherwise leak their raw SF Symbol names into a
                 // combined label).
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(item.accessibilityDescription)
+                .accessibilityLabel(item.accessibilityDescription(subtitle: subtitleOverride))
                 // Goes on the collapsed element, alongside the label —
                 // `.ignore` has already flattened everything inside, so an
                 // identifier on a child would be unreachable.
@@ -86,6 +89,8 @@ struct LandscapeMediaCard: View {
     /// read as a small, oddly cramped strip; this is picked to look
     /// reasonable as its own tile, independent of `PosterCard`'s sizing.
     var width: CGFloat = 220
+    /// See `PosterCard.subtitleOverride`.
+    var subtitleOverride: String? = nil
 
     private var imageHeight: CGFloat { width * 9 / 16 }
 
@@ -115,13 +120,13 @@ struct LandscapeMediaCard: View {
                         // the end fixes both corners at once.
                         .clipShape(.artworkCard)
 
-                    MediaCardLabel(item: item)
+                    MediaCardLabel(item: item, subtitleOverride: subtitleOverride)
                 }
                 .frame(width: width)
                 .contentShape(Rectangle())
                 // See `PosterCard.body`'s identical block for why.
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(item.accessibilityDescription)
+                .accessibilityLabel(item.accessibilityDescription(subtitle: subtitleOverride))
                 // Goes on the collapsed element, alongside the label —
                 // `.ignore` has already flattened everything inside, so an
                 // identifier on a child would be unreachable.
@@ -139,6 +144,7 @@ private struct MediaCardLabel: View {
     let item: MediaItem
     /// See `PosterCard.titleLineLimit`.
     var titleLineLimit: Int = 1
+    var subtitleOverride: String? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -147,7 +153,7 @@ private struct MediaCardLabel: View {
                 .lineLimit(titleLineLimit)
                 .foregroundStyle(.primary)
 
-            if let subtitle = item.railSubtitle {
+            if let subtitle = subtitleOverride ?? item.railSubtitle {
                 Text(subtitle)
                     .font(.caption2)
                     .lineLimit(1)

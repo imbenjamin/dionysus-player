@@ -108,6 +108,12 @@ trailer asks first, then opens it in the YouTube app or your browser,
 where YouTube's own privacy policy applies. A trailer stored on your
 server plays from your server, and involves nothing else.
 
+### People
+
+A person's page can link to their IMDb and TMDB pages, when your server
+lists them. Nothing is sent to either site until you tap one; the page then
+opens in your browser, where that site's own privacy policy applies.
+
 ## What We Don't Collect
 
 Dionysus Player contains no analytics, crash reporting, telemetry, or

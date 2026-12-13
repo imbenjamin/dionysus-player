@@ -378,8 +378,8 @@ final class DownloadsJourneyTests: UITestCase {
     /// and a 1080p file, each with the fixture's two audio tracks.
     private let quietAscent = UITestFixtureIdentity.primaryMovieID
 
-    private func openQuietAscent() -> AssetDetailScreen {
-        launch(scenario: "multipleVersions")
+    private func openQuietAscent(extraArguments: [String] = []) -> AssetDetailScreen {
+        launch(scenario: "multipleVersions", extraArguments: extraArguments)
         let home = HomeScreen(app: app)
         home.awaitLoaded()
         home.openItem(quietAscent)
@@ -478,8 +478,7 @@ final class DownloadsJourneyTests: UITestCase {
     /// tree: a magenta label has no near-white pixel at all, a white one
     /// thousands, whichever row the glow falls behind.
     func test_downloadQuestions_drawTheirOptionsInTheLabelColour_inDarkMode() {
-        useDarkMode()
-        let detail = openQuietAscent()
+        let detail = openQuietAscent(extraArguments: Self.darkTheme)
         detail.downloadButton.tap()
 
         let version = detail.versionOption("\(quietAscent)-1080p")
@@ -496,8 +495,7 @@ final class DownloadsJourneyTests: UITestCase {
 
     /// As the movie's questions, for the season's single version question.
     func test_seasonDownloadQuestion_drawsItsOptionsInTheLabelColour_inDarkMode() {
-        useDarkMode()
-        let detail = openShowWithVersions()
+        let detail = openShowWithVersions(extraArguments: Self.darkTheme)
         detail.seasonDownloadButton.awaitExistence("the season's download button").tap()
 
         let option = detail.bulkVersionOption(0)
@@ -506,25 +504,33 @@ final class DownloadsJourneyTests: UITestCase {
         assertDrawnInTheLabelColour(detail.bulkVersionOption(1), "the season question's second version")
     }
 
-    private func useDarkMode() {
-        let device = XCUIDevice.shared
-        let appearance = device.appearance
-        addTeardownBlock { @MainActor in device.appearance = appearance }
-        device.appearance = .dark
-    }
+    /// The app's own Dark theme (Profile → Appearance), set at launch.
+    /// `XCUIDevice.appearance` didn't reach the app on CI's Simulators (the
+    /// page and the popover were drawn light, 2026-12-11 nightly), and it
+    /// passed locally, so the test doesn't rely on it.
+    private static let darkTheme = ["-themePreference", "dark"]
 
+    /// White text on a dark option: enough near-white pixels for a label,
+    /// and too few for a light background. In light mode the option's own
+    /// background is near white, which the first check alone counted as a
+    /// white label (and so passed for 1080p on CI while the app was light).
     private func assertDrawnInTheLabelColour(
         _ option: XCUIElement, _ what: String, file: StaticString = #filePath, line: UInt = #line
     ) {
+        let (white, total) = Self.nearWhitePixels(in: option.screenshot().image)
         XCTAssertGreaterThan(
-            Self.nearWhitePixelCount(in: option.screenshot().image), 100,
+            white, 100,
             "\(what) should be drawn in white, the label colour, not the brand tint", file: file, line: line
+        )
+        XCTAssertLessThan(
+            white, total / 2,
+            "\(what) should sit on a dark background: is the app in dark mode?", file: file, line: line
         )
     }
 
-    /// Pixels whose every channel is at least 235 of 255.
-    private static func nearWhitePixelCount(in image: UIImage) -> Int {
-        guard let cgImage = image.cgImage else { return 0 }
+    /// Pixels whose every channel is at least 235 of 255, and all pixels.
+    private static func nearWhitePixels(in image: UIImage) -> (white: Int, total: Int) {
+        guard let cgImage = image.cgImage else { return (0, 0) }
         let width = cgImage.width, height = cgImage.height
         var pixels = [UInt8](repeating: 0, count: width * height * 4)
         let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
@@ -536,10 +542,11 @@ final class DownloadsJourneyTests: UITestCase {
             context.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
             return true
         }
-        guard drawn else { return 0 }
-        return stride(from: 0, to: pixels.count, by: 4).filter {
+        guard drawn else { return (0, 0) }
+        let white = stride(from: 0, to: pixels.count, by: 4).filter {
             pixels[$0] >= 235 && pixels[$0 + 1] >= 235 && pixels[$0 + 2] >= 235
         }.count
+        return (white, width * height)
     }
 
     // MARK: - Season versions (#289)
@@ -547,8 +554,8 @@ final class DownloadsJourneyTests: UITestCase {
     /// Under `multipleVersions`, the show's Season 1 episodes are each a 4K
     /// HDR10 and a 1080p file; Season 2 is mixed (S2:E1 the same pair, S2:E2
     /// Original and Extended Edition, S2:E3 one file).
-    private func openShowWithVersions() -> AssetDetailScreen {
-        launch(scenario: "multipleVersions")
+    private func openShowWithVersions(extraArguments: [String] = []) -> AssetDetailScreen {
+        launch(scenario: "multipleVersions", extraArguments: extraArguments)
         let home = HomeScreen(app: app)
         home.awaitLoaded()
         home.openItem(UITestFixtureIdentity.showsLibraryID)

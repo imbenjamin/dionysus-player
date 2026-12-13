@@ -34,18 +34,25 @@ struct TVShapedTile: View {
     var posterSize: CGSize = TVTileMetrics.poster
     var landscapeSize: CGSize = TVTileMetrics.landscape
     var posterCaption: TVTileCaption = .always
+    /// Shown and read in place of `item.railSubtitle`: a person page's role (#18).
+    var subtitleOverride: String? = nil
     let identifier: String
     let action: () -> Void
 
     var body: some View {
         switch shape {
         case .poster:
-            TVPosterTile(item: item, size: posterSize, caption: posterCaption, identifier: identifier, action: action)
+            TVPosterTile(
+                item: item, size: posterSize, caption: posterCaption, subtitleOverride: subtitleOverride,
+                identifier: identifier, action: action
+            )
         case .landscape:
             TVLandscapeTile(
                 item: item, size: landscapeSize,
-                title: item.railTitle, subtitle: item.railSubtitle,
-                identifier: identifier, action: action
+                title: item.railTitle, subtitle: subtitleOverride ?? item.railSubtitle,
+                identifier: identifier,
+                accessibilityLabel: subtitleOverride.map { _ in item.accessibilityDescription(subtitle: subtitleOverride) },
+                action: action
             )
         }
     }

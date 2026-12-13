@@ -59,6 +59,13 @@ final class AetherPlaybackEngineLoadOptionsTests: XCTestCase {
         }
     }
 
+    /// Interlaced sources shot as whole pictures keep their vertical detail
+    /// (AE#1230); the engine falls back to bwdif where decomb can't run.
+    func test_deinterlace_usesDecomb() {
+        let options = AetherPlaybackEngine.makeLoadOptions(isRemoteHLS: false, externalSubtitles: [], display: .unknown)
+        XCTAssertTrue(options.deinterlaceDecomb)
+    }
+
     /// A direct-play remux has one fixed bitrate, so the read-ahead is its
     /// only cushion: five minutes by default (75 of the engine's ~4 s
     /// segments), not the engine's ~40 s (Benjamin, 2026-10-21).

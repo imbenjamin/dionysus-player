@@ -502,6 +502,35 @@ its terms. Design: `docs/superpowers/specs/2026-12-03-trailers-design.md`.
   season), Now Playing shows it, and it offers no next episode. It starts
   from the beginning and doesn't touch the title's own resume point.
 
+### Person pages (#18)
+
+**A Cast & Crew entry opens the person's page** (`PersonViewModel`, shared;
+`PersonDetailView` on iOS, `TVPersonPage` on the Apple TV;
+`dionysus://person/<id>`): portrait, name, a life line ("Born 2 April 1975
+(Age 51) · Santiago, Chile", or "1925 – 2020 (Age 94)" with the age at
+death), the bio, then Movies and Shows on this server that credit them.
+Design: `docs/superpowers/specs/2026-12-11-person-page-design.md`.
+
+- **Only a credit with a Jellyfin id links** (`CastMember.personID`). A
+  download's credits are stored without one, so a downloaded title's Cast &
+  Crew stays untappable (Benjamin, 2026-12-11): the page needs the server.
+- **Episode credits roll up to their show** (`PersonCredits`): `PersonIds`
+  doesn't match a show for its episodes' people (checked on 12.4: a guest
+  star's show came back only as an episode), so the page asks for episodes
+  too and shows each show once, "as Ellie · 9 episodes".
+- **Each tile's second line says what they did** ("2019 · as Jo March",
+  "Director, Writer"), from the title's own `People`.
+- **Dates are formatted, and ages counted, in UTC**: Jellyfin stores a
+  birthday as midnight UTC, and a local calendar west of Greenwich showed the
+  day before.
+- **A 1 January date shows its year alone, with no age** ("Born 1965",
+  "1925 – 5 May 2020"; Benjamin, 2026-12-12): TMDB's people bible enters a
+  year-only date as 1 January, so the day and the age would be guesses. A
+  real 1 January birthday loses its day.
+- **iOS links out to IMDb and TMDB** (`PersonLink`: only those two, only
+  https, from `ExternalUrls`); the Apple TV has no browser, so none there.
+  Tapping the portrait (Select on the Apple TV) shows it full screen.
+
 ### Deleting a season
 
 **A season with no folder of its own can't be deleted as a unit, by anyone.**

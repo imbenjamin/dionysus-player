@@ -222,8 +222,8 @@ caption always shows.
 ## Detail pages
 
 **On a detail page Down walks a row at a time** (Benjamin, 2026-10-02): the
-actions, Cast & Crew, More Like This, Details. Cast tiles take focus though
-Select does nothing (there's no person page). The action row's focus section
+actions, Cast & Crew, More Like This, Details. Select on a cast tile opens
+the person's page (`TVPersonPage`, #18) when Jellyfin gave the credit an id. The action row's focus section
 spans the page's width (`TVDetailActions`); hugging its buttons, Up from a
 cast member right of Favorite found nothing. Details is a summary; Select
 opens the full list over the page (`TVFullDetailsView`: iOS's Details rows and
@@ -1103,8 +1103,8 @@ state, so XCUITest reads it from a test-only marker
   on from the tracks; in the accessible transport the Offset row is one
   adjustable element. `Core/Playback/CLAUDE.md` has the rest.
   **The Night tab** (after Subtitles) has four rows: Night Mode, Night
-  Audio (its note, "Limits dynamic range. Turns off Atmos and passthrough
-  while on.", beside the name while it fits whole, else under it, never cut
+  Audio (its note, "Limits dynamic range. Turns off passthrough while
+  on.", beside the name while it fits whole, else under it, never cut
   short, and read as part of the row's label), then Volume Limit and
   Brightness, each `[0%] [−] value [+] [100%]` (Benjamin, 2026-11-16; what
   the settings do is `Core/Playback/CLAUDE.md`, "Night Mode"). Each control

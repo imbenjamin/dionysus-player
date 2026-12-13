@@ -95,6 +95,22 @@ final class DeepLinkPlacesJourneyTests: TVUITestCase {
                       "Focus on the cast; was \(focused.exists ? focused.identifier : "nothing")")
     }
 
+    /// A person's page (#18), pushed on Home with focus on its text; one
+    /// that's gone offers Go Back.
+    func test_personLink_opensThePage() {
+        let app = launchAtHome()
+        app.open(link("person/\(UITestFixtureIdentity.personWithBioID)"))
+        XCTAssertTrue(waitForFocus(app.buttons[A11yID.TV.Person.header], timeout: 10))
+        press(.menu)
+        XCTAssertTrue(waitForFocus(app.buttons[A11yID.TV.Main.heroPlay]), "Menu pops to Home")
+    }
+
+    func test_personLink_forAMissingPerson_offersGoBack() {
+        let app = launchAtHome()
+        app.open(link("person/\(UITestFixtureIdentity.missingItemID)"))
+        XCTAssertTrue(waitForFocus(app.buttons[A11yID.TV.Person.back], timeout: 10))
+    }
+
     func test_itemLink_forChapters_saysTheyArentShownHere() {
         let app = launchAtHome()
         app.open(link("item/\(UITestFixtureIdentity.primaryMovieID)?section=chapters"))

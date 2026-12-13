@@ -1,0 +1,50 @@
+name: Find a passing run on this tree
+description: >-
+  Looks for an earlier run of release.yml or nightly-ui-tests.yml that
+  succeeded on a commit with exactly this checkout's tree, so a full UI gate
+  on code that has already passed can stand on it instead of running again
+  (docs/superpowers/specs/2026-12-11-reuse-passing-ui-runs-design.md). Any
+  failure to look counts as finding nothing: the suites then run.
+  Needs a checkout with every branch and tag (fetch-depth 0; `filter:
+  tree:0` is enough), so the candidates' commits resolve, and `actions:
+  read` from the calling workflow.
+
+outputs:
+  tested-by:
+    description: >-
+      The run that tested this tree, as "<url> (<branch or tag>, <commit>)",
+      or empty.
+    value: ${{ steps.find.outputs.tested-by }}
+
+runs:
+  using: composite
+  steps:
+    - name: List successful release and nightly runs
+      continue-on-error: true
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        mkdir -p "$RUNNER_TEMP/tested-run"
+        for workflow in release.yml nightly-ui-tests.yml; do
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs?status=success&per_page=50" \
+            --jq .workflow_runs > "$RUNNER_TEMP/tested-run/$workflow.json"
+        done
+
+    - name: Match this tree
+      id: find
+      shell: bash
+      run: |
+        shopt -s nullglob
+        files=("$RUNNER_TEMP"/tested-run/*.json)
+        found=""
+        if [ ${#files[@]} -gt 0 ]; then
+          found=$(python3 Scripts/ci/tested_run.py "$(git rev-parse 'HEAD^{tree}')" "${files[@]}" || true)
+        fi
+        if [ -n "$found" ]; then
+          echo "This tree already passed the full suites: $found"
+        else
+          echo "No earlier passing run on this tree; the suites run."
+        fi
+        echo "tested-by=$found" >> "$GITHUB_OUTPUT"

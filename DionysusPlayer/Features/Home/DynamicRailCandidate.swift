@@ -24,6 +24,11 @@ enum DynamicRailCandidate: Hashable {
     case studio(kind: BaseItemKind, name: String)
     case actor(name: String)
     case director(name: String)
+    /// Titles whose `ProductionYear` falls in `startYear...startYear + 9`
+    /// (#169), `MediaItem.decade`'s rule, so a show's is its premiere year.
+    /// Discovered from `/Years`, so only decades the library holds become
+    /// candidates. `kind` is only ever `.movie` or `.series`.
+    case decade(kind: BaseItemKind, startYear: Int)
 
     /// e.g. "Action Movies" / "Documentary Shows" for genres, "Movies from
     /// Marvel Studios" / "Shows from HBO" for studios, "Starring Tom Hanks"
@@ -38,6 +43,11 @@ enum DynamicRailCandidate: Hashable {
             return "Starring \(name)"
         case .director(let name):
             return "Directed by \(name)"
+        case .decade(let kind, let startYear):
+            // Two digits from the 1930s on; four before, so the 1920s and
+            // the 2020s never share a name.
+            let decade = startYear < 1930 ? "\(startYear)s" : String(format: "%02ds", startYear % 100)
+            return kind == .movie ? "\(decade) Movies" : "\(decade) Shows"
         }
     }
 
@@ -75,8 +85,23 @@ enum DynamicRailCandidate: Hashable {
                 includeItemTypes: [kind.rawValue],
                 initialStudio: name
             )
+        case .decade(let kind, let startYear):
+            return CollectionQuery(
+                title: kind == .movie ? String(localized: "Movies") : String(localized: "Shows"),
+                parentID: kind == .movie ? moviesLibraryID : showsLibraryID,
+                includeItemTypes: [kind.rawValue],
+                initialDecade: startYear
+            )
         case .actor, .director:
             return nil
         }
+    }
+
+    /// The distinct decades (start years, ascending) of a `/Years` answer,
+    /// whose items carry the year as their `Name`. Implausible years are
+    /// skipped: a typo'd "20251" would title its rail "50s", the 1950s' name.
+    static func decades(fromYears years: [BaseItemDto]) -> [Int] {
+        let values = years.compactMap { Int($0.name) }.filter { (1880...2099).contains($0) }
+        return Set(values.map { ($0 / 10) * 10 }).sorted()
     }
 }

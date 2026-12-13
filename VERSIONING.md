@@ -105,6 +105,18 @@ git push origin 'v1.2.0-beta.3^{commit}:refs/heads/release/v1.2.0'
 # would rewrite the commits), then tag stable's merge commit as above
 ```
 
+**Promoting a beta unchanged doesn't run the full UI suites again.** The
+promotion PR and the final tag's run both look for an earlier successful
+release or nightly run on exactly the same files (a tree, not a SHA: the
+final sits on `stable`'s merge commit), and pass the full UI checks on it in
+seconds, linking the run (`reuse-passing-run`; TESTING.md, "Where they run in
+CI"). A final then takes about 40 minutes of PR checks and 45 of release run.
+Anything changed since the beta runs the suites in full; on a changed
+promotion branch, a branch nightly (`gh workflow run nightly-ui-tests.yml
+--ref release/vX.Y.Z`) earns the reuse for the tag run. Start it well clear
+of 21:00 UTC: nightlies share one concurrency group, so it cancels a
+`develop` nightly in progress and the scheduled one cancels it.
+
 `release.yml` refuses a tag on the wrong branch — a prerelease tag not
 contained in `develop`, or a final tag not contained in `stable` — and says
 so within seconds, rather than after a ~40 minute archive and upload.

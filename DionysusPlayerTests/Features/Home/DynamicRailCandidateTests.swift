@@ -93,4 +93,42 @@ final class DynamicRailCandidateTests: XCTestCase {
         XCTAssertNotNil(query)
         XCTAssertNil(query?.parentID)
     }
+
+    // MARK: decades (#169)
+
+    func test_railTitle_decades_twoDigitsFrom1930s_fourBefore() {
+        XCTAssertEqual(DynamicRailCandidate.decade(kind: .movie, startYear: 1990).railTitle, "90s Movies")
+        XCTAssertEqual(DynamicRailCandidate.decade(kind: .series, startYear: 2000).railTitle, "00s Shows")
+        XCTAssertEqual(DynamicRailCandidate.decade(kind: .series, startYear: 2020).railTitle, "20s Shows")
+        XCTAssertEqual(DynamicRailCandidate.decade(kind: .movie, startYear: 1930).railTitle, "30s Movies")
+        XCTAssertEqual(DynamicRailCandidate.decade(kind: .movie, startYear: 1920).railTitle, "1920s Movies")
+    }
+
+    func test_seeAllQuery_movieDecade_presetsTheDecade() {
+        let query = DynamicRailCandidate.decade(kind: .movie, startYear: 2010)
+            .seeAllQuery(moviesLibraryID: "lib-movies", showsLibraryID: "lib-shows")
+        XCTAssertEqual(query?.title, "Movies")
+        XCTAssertEqual(query?.parentID, "lib-movies")
+        XCTAssertEqual(query?.includeItemTypes, ["Movie"])
+        XCTAssertEqual(query?.initialDecade, 2010)
+        XCTAssertEqual(query?.identifierKey, "lib-movies.Movie.decade-2010",
+                       "Distinct from Recently Added Movies' key, which shares library and type")
+    }
+
+    func test_seeAllQuery_showDecade_scopesToShowsLibrary() {
+        let query = DynamicRailCandidate.decade(kind: .series, startYear: 2000)
+            .seeAllQuery(moviesLibraryID: "lib-movies", showsLibraryID: "lib-shows")
+        XCTAssertEqual(query?.parentID, "lib-shows")
+        XCTAssertEqual(query?.includeItemTypes, ["Series"])
+        XCTAssertEqual(query?.initialDecade, 2000)
+    }
+
+    /// Implausible years are dropped: "20251" would title a rail "50s",
+    /// the 1950s' name, and the Apple TV tells rails apart by title.
+    func test_decadesFromYears_groupsDistinctDecades_andSkipsNonYears() {
+        let years = ["1994", "1998", "2016", "abc", "", "5", "20251"].enumerated().map {
+            BaseItemDto(id: "y\($0.offset)", name: $0.element, type: .unknown)
+        }
+        XCTAssertEqual(DynamicRailCandidate.decades(fromYears: years), [1990, 2010])
+    }
 }

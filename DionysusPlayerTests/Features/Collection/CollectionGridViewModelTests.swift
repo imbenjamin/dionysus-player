@@ -105,7 +105,7 @@ final class CollectionGridViewModelTests: XCTestCase {
         let query = CollectionQuery(
             title: "Movies", includeItemTypes: ["Movie"],
             initialSortField: .dateAdded, initialSortOrder: .descending,
-            initialGenre: "Action", initialStudio: "Marvel Studios"
+            initialGenre: "Action", initialStudio: "Marvel Studios", initialDecade: 2010
         )
         let viewModel = makeViewModel(query: query)
         var captured: [String: String] = [:]
@@ -118,6 +118,7 @@ final class CollectionGridViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.sortOrder, .descending)
         XCTAssertEqual(viewModel.selectedGenre, "Action")
         XCTAssertEqual(viewModel.selectedStudio, "Marvel Studios")
+        XCTAssertEqual(viewModel.selectedDecade, 2010, "A decade rail's See All presets the Decade facet (#169)")
 
         await viewModel.load()
         XCTAssertEqual(captured["SortBy"], "DateCreated", "The preset sort should reach the actual request too")

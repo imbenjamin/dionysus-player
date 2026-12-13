@@ -23,6 +23,12 @@ final class DeepLinkNavigationTests: XCTestCase {
         )
     }
 
+    /// A person's page goes on Home's stack, as a title's does (#18). It
+    /// carries no preloaded credit, so it shows its own loading.
+    func test_person_pushesThePersonOnHome() {
+        XCTAssertEqual(DeepLinkNavigation.plan(for: .person(id: "p1")), .init(tab: .home, homePath: [.person(personID: "p1", preloaded: nil)]))
+    }
+
     func test_quickConnectApproval_opensQuickConnect_withTheCode() {
         XCTAssertEqual(
             DeepLinkNavigation.plan(for: .quickConnectApproval(code: "123456")),

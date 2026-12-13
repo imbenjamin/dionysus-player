@@ -418,6 +418,7 @@ JSON, so a DTO change is a compile error rather than silent rot.
 | `manyUsers` | Six users, more than Who's Watching? fits in a row |
 | `librariesFailAtFirst` | `/Views` 500s for five seconds, then succeeds |
 | `thinDynamicRails` | Home's dynamic rails nearly all too thin, so it keeps loading |
+| `decadeRails` | Home's only dynamic rails are decades; just "10s Movies" has enough titles |
 | `skipIntro` / `earlyCredits` | An intro from 0:00 to 83:20, listed twice (a copy ending 20s sooner first, as from two segment providers); credits from 0:05 on every episode and playlist member (Next Up at once, where something follows) |
 | `audioOffsetUnavailable` | The fake engine reports the audio offset unavailable (a server transcode's case), so the player hides its offset controls |
 | `transcode` | `/PlaybackInfo` gives every source a `TranscodingUrl`, so the player loads the fake engine on the server-transcode route (`isRemoteHLS`) and Night Audio reports unavailable |
@@ -687,7 +688,7 @@ system's "Open in Dionysus?" prompt); `XCUIApplication.open` relaunches the
 app with it, which suits only a cold-launch journey ("Writing a journey",
 rule 8). On the Apple TV `app.open(url)` is what the journeys use. The stub
 server's ids are `UITestFixtureIdentity`'s (`primaryMovieID`, `seriesID`,
-`playlistID`, `moviesLibraryID`, `missingItemID` for a title that's gone…).
+`playlistID`, `moviesLibraryID`, `personWithBioID`, `missingItemID` for a title or person that's gone…).
 A journey whose subject isn't the path to a page may open the page by link.
 
 **Ids** are Jellyfin's: on a real server, the web client's address bar
@@ -703,6 +704,7 @@ engine's track id).
 | `library/<libraryID>` | The library's grid; `sort=title\|dateAdded\|releaseDate`, `order=asc\|desc`, `genre=`, `studio=`, `filter=favorites\|unwatched\|watched` |
 | `item/<id>` | The title's page, pushed on Home; `season=<id or number>` (a show), `section=cast\|chapters\|details\|similar` |
 | `downloaded/<itemID>` (iOS) | The download's page, offline too |
+| `person/<id>` | A cast or crew member's page (#18), pushed on Home. One that's gone says "This Person Can't Be Found" (the Apple TV offers Go Back) |
 | `play/<id>` | Plays what the page's Play would, over that page: a show or season its next episode, a playlist its Play target with the rest queued, a collection its first title alone |
 | `play/<id>?…` | `t=<seconds or [h:]m:ss>` (`t=0` restarts), `chapter=<n>` (1-based), `source=<mediaSourceID>`, `audio=<index>`, `subtitle=<index or off>`, `stats=1`, `playlist=<id>` (that member, the rest queued), `offline=1` (iOS: the download). A play link never asks which version: `source`, else the remembered pick, else the server's default |
 | `play/<id>?from=topshelf` | **The Apple TV's Top Shelf Play.** Asks which version as the page's Play would (#289): the question over the title's page when the title has no resume point, or nothing remembered is still listed. `source=` still wins. A shelf link without it (an older carousel) plays as a plain link, and so does any link with it on iOS, which has no Top Shelf |
@@ -728,7 +730,21 @@ Each UI-test job's "Build and test" step has its own timeout, ending 10 minutes 
 **iOS** goes through one reusable workflow, `.github/workflows/ui-tests.yml`,
 which owns the matrix. A PR into `develop` runs the smoke plan; a PR into
 `stable`, the nightly and a release run the full plan, and no smoke (the full
-plan holds every smoke journey):
+plan holds every smoke journey).
+
+**A PR into `stable` and a release reuse a passing run on the same tree.**
+With `reuse-passing-run` (on `ui-tests.yml` and `tv-ui-tests.yml`, set only
+by `pr-checks.yml`'s `ui-full`/`tv-ui-full` and by `release.yml`), an earlier
+successful `release.yml` or `nightly-ui-tests.yml` run whose commit has
+exactly this tree stands in for the suites: the test jobs are skipped and
+each required check passes, linking that run in its summary
+(`Scripts/ci/tested_run.py`, `.github/actions/find-tested-run`). Any change,
+or a failed lookup, runs the suites. Every caller grants `actions: read`,
+since GitHub checks a called job's permissions up front. The nightly never
+reuses. A nightly counts though it retries a failing iOS test and these gates
+don't: a test that passed on its retry is what `gh run rerun --failed` would
+accept anyway (Benjamin, 2026-12-11).
+
 
 | Device | iOS | Why | Smoke (`develop` PRs) | Full plan |
 | --- | --- | --- | --- | --- |

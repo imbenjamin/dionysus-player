@@ -136,6 +136,7 @@ final class CollectionGridViewModel {
         self.sortOrder = query.initialSortOrder
         self.selectedGenre = query.initialGenre
         self.selectedStudio = query.initialStudio
+        self.selectedDecade = query.initialDecade
         self.selectedWatchStatus = query.initialWatchStatus
         self.selectedFavoriteStatus = query.initialFavoriteStatus
     }

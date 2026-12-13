@@ -1,6 +1,6 @@
 # The Apple TV App Store listing
 
-The `TV_OS` version's `en-US` page in App Store Connect (version 1.2.0), kept
+The `TV_OS` version's `en-US` page in App Store Connect (version 1.3.0), kept
 here for the record. The name ("Dionysus Player"), subtitle ("Your media,
 native everywhere"), age rating and App Privacy are shared with the iOS app
 and unchanged. Screenshots: `store-screenshots/apple-app-store/appstore-appletv/`, uploaded
@@ -26,7 +26,7 @@ REAL HDR PLAYBACK
 Dionysus decodes Dolby Vision, HDR10, HDR10+ and HLG video. It is not a downscaled or tone-mapped approximation. It works with your Apple TV's Match Content settings, so your TV switches to the right mode for each title. When your server and network support it, you get the same picture quality as the original file, untouched.
 
 DOLBY ATMOS AND DTS:X, HEIGHTS INCLUDED
-Apple TV can't send Dolby TrueHD or DTS-HD Master Audio to a receiver, so most apps play Atmos and DTS:X films as a flat 5.1 mix and lose the overhead channels. Dionysus can decode the height channels and objects and re-encode them as Apple's Spatial Audio, which your Apple TV sends to an Atmos receiver or soundbar as Dolby Atmos. Choose your speaker layout, from 5.1.2 to 9.1.6. Turn it on in Profile & Settings → Spatial Audio.
+Apple TV can't send Dolby TrueHD or DTS-HD Master Audio to a receiver, so most apps play Atmos and DTS:X films as a flat 5.1 mix and lose the overhead channels. Dionysus decodes the height channels and objects and sends them to your receiver or soundbar losslessly, heights included: Atmos films arrive as Dolby Atmos, and DTS:X films as multichannel PCM. Choose your speaker layout, from 5.1.2 to 9.1.6. Turn it on in Profile & Settings → Spatial Audio.
 
 SMART, SERVER-AWARE STREAMING
 The app negotiates with your Jellyfin server every time you press play. It uses Direct Play when your Apple TV can handle the source natively, or a transcode when it can't. The app chooses automatically, or you can force Direct Play if you'd rather control it yourself.
@@ -64,31 +64,35 @@ Dionysus is available across iPhone, iPad and Apple TV. On iPhone and iPad you c
 ## Apple TV Privacy Policy
 
 App Information's "Apple TV Privacy Policy" field (`appInfoLocalizations.privacyPolicyText`,
-shared app info, set 2026-11-02), which tvOS shows in place of a link. A
+shared app info, set 2026-11-02, updated for 1.3.0 on 2026-12-10), which tvOS shows in place of a link. A
 plain-text summary of `PRIVACY.md` for the Apple TV app; update both together.
 
 ```
-Dionysus Player Privacy Policy (last updated October 14, 2026)
+Dionysus Player Privacy Policy (last updated December 4, 2026)
 
 Dionysus Player is a client for Jellyfin media servers. It has no server of its own: everything it does happens on your Apple TV or between your Apple TV and the Jellyfin server you connect it to. The Dionysus Player team cannot see your library, your sign-in details or what you watch, and collects no data from you.
 
 STORED ON YOUR APPLE TV
 - Your Jellyfin username, password (none is stored if you sign in with Quick Connect) and access token, kept in the Keychain for each account you sign in with, so you can switch on the "Who's Watching?" screen. They are kept separately for each Apple TV user, unless you turn off Follow Apple TV Users in Profile; then every user of this Apple TV shares them.
 - Your server's address.
-- A copy of your session (server address, user ID, access token and device identifier), so the Top Shelf can show your Continue Watching, Next Up and recently added titles from your own server. It shows whoever used Dionysus last; signing out deletes it.
+- A server certificate you chose to trust, if your server's couldn't be verified, kept with its address so the app can tell that server from an impostor later. It is public, not a secret, and never leaves your Apple TV.
+- A copy of your session (server address, user ID, access token and device identifier, with that certificate, if any), so the Top Shelf can show your Continue Watching, Next Up and recently added titles from your own server. It shows whoever used Dionysus last; signing out deletes it.
 - A random identifier made on first launch, which identifies this app to your Jellyfin server, as every Jellyfin app does. It is not Apple's advertising identifier and is never sent anywhere except your own server.
 - Your audio and subtitle choices, recent searches and audio offset. These are never sent to the server.
 
 SENT TO YOUR JELLYFIN SERVER
-To sign in, browse, search and play, the app talks to the server you configured and no other. It sends your sign-in details, the identifier above and your playback progress, so Continue Watching and Next Up work. That is a server you control, not the Dionysus Player team.
+To sign in, browse, search and play, the app talks to the server you configured and, apart from trailers (below), no other. It sends your sign-in details, the identifier above and your playback progress, so Continue Watching and Next Up work. That is a server you control, not the Dionysus Player team.
 
 During setup, Find Your Server sends Jellyfin's standard discovery message to devices on your network and lists the servers that reply. Before you sign in, the app shows the users and login-screen branding your server makes public. Nothing about you is sent, and none of it is stored.
+
+TRAILERS
+A YouTube trailer your server lists opens in the YouTube app after asking, where YouTube's own privacy policy applies; the app itself sends nothing to YouTube. A trailer stored on your server plays from your server.
 
 WHAT WE DON'T COLLECT
 No analytics, crash reporting, telemetry, advertising or tracking of any kind. Playback uses the open-source AetherEngine, and styled subtitles are drawn with libass, both on your Apple TV.
 
 DELETING YOUR DATA
-There is no Dionysus Player account; your account belongs to your Jellyfin server. In Profile, Sign Out removes your stored sign-in from this Apple TV, and Change Server also forgets the server. Deleting the app removes everything it has stored.
+There is no Dionysus Player account; your account belongs to your Jellyfin server. In Profile, Sign Out removes your stored sign-in from this Apple TV, and Change Server also forgets the server and any certificate you trusted for it. Deleting the app removes everything it has stored.
 
 CONTACT
 dionysusplayerteam@gmail.com, or open an issue at github.com/imbenjamin/dionysus-player. The full policy is in the app under Profile.
