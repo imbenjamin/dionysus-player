@@ -111,7 +111,9 @@ that aren't guessable:
   `MockURLProtocol.generation`; `makeSession()` stamps its session's requests
   with `X-MockURLProtocol-Generation: <generation at creation>`
   (`httpAdditionalHeaders`), and a request naming an older generation, or none,
-  fails with `StaleRequest` without being recorded or reaching the handler. A
+  fails with `StaleRequest` without being recorded or reaching the handler.
+  It's checked again as the request is answered, since a held one can outlive
+  its test. A
   test that fails with `StaleRequest` was relying on a leak: make its request on
   a current session or wait for it. Tests that register the mock process-wide
   (below) can't stamp `URLSession.shared`'s requests, so they set
@@ -120,6 +122,12 @@ that aren't guessable:
   session made before a test's `setUp` (e.g. in a stored-property initializer)
   carries an older generation and is refused after the first `reset()`: make
   sessions in `setUp` or the test. `MockURLProtocolTests` pins this.
+  The statics sit behind one lock: such a request reads them on the loading
+  thread while `tearDown`'s `reset()` writes them on the main one, and unlocked
+  that crashed the test process (#539). The sign is a test listed as failing
+  with no assertion message, then xcodebuild's "Restarting after unexpected
+  exit" and a fresh "Selected tests" suite; Thread Sanitizer
+  (`-enableThreadSanitizer YES`, `-test-iterations`) reproduces such races.
 - **`URLSession`'s async `data(for:)` moves a request's body into
   `httpBodyStream`** before a custom `URLProtocol` sees it, so
   `request.httpBody` reads `nil`; `URLRequest.capturedHTTPBody` drains

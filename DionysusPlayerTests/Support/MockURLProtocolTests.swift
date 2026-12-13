@@ -51,6 +51,31 @@ final class MockURLProtocolTests: XCTestCase {
         XCTAssertNil(MockURLProtocol.lastRequest)
     }
 
+    /// A request that passed `startLoading()`'s check, then waited (held, or
+    /// just descheduled) while the next test's `setUp` installed its handler,
+    /// is checked again as it's answered.
+    func test_aRequestAnsweredAfterTheGenerationMoves_neverReachesTheNewHandler() async throws {
+        MockURLProtocol.holdsRequest = { _ in true }
+        let session = MockURLProtocol.makeSession()
+        let url = url
+        let request = Task { try await session.data(from: url) }
+        while MockURLProtocol.heldCount == 0 { try await Task.sleep(for: .milliseconds(5)) }
+
+        MockURLProtocol.generation += 1 // what the next `reset()` does
+        MockURLProtocol.requestHandler = { _ in
+            XCTFail("A request from an earlier generation reached the current handler")
+            throw MockURLProtocol.UnhandledRequest()
+        }
+        MockURLProtocol.releaseHeldRequests()
+
+        do {
+            _ = try await request.value
+            XCTFail("Expected StaleRequest")
+        } catch {
+            XCTAssertTrue(isStaleRequest(error), "got \(error)")
+        }
+    }
+
     func test_anUnmarkedRequest_isRefusedByDefault() async {
         MockURLProtocol.requestHandler = { _ in
             XCTFail("An unmarked request reached the handler")
