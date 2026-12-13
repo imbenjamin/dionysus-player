@@ -37,7 +37,14 @@ final class HomeJourneyTests: UITestCase {
         home.awaitLoaded()
 
         let seeAll = app.buttons[A11yID.Home.seeAll("\(UITestFixtureIdentity.moviesLibraryID).Movie.decade-2010")]
-        for _ in 0..<10 where !(seeAll.exists && seeAll.isHittable) { app.swipeUp() }
+        // Never `app.swipeUp()`: it starts at the window's centre, on the
+        // fold of an iPhone Duo held wide, and scrolled nothing there (CI,
+        // open and book, 2026-12-13). A drag down the leading half instead.
+        let window = app.windows.firstMatch
+        for _ in 0..<10 where !(seeAll.exists && seeAll.isHittable) {
+            window.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.8))
+                .press(forDuration: 0.1, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.3)))
+        }
         seeAll.awaitExistence("the 10s Movies rail's header link")
         seeAll.tap()
 
