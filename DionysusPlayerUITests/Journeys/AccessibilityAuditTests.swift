@@ -230,6 +230,9 @@ final class AccessibilityAuditTests: UITestCase {
 
     func testPersonPortraitFullScreenHasNoAccessibilityIssues() throws {
         try openMarasPage()
+        if AssetDetailScreen(app: app).isBookSpread {
+            throw XCTSkip("A book spread fills its leading page with the portrait, which isn't a button.")
+        }
         app.buttons[A11yID.Person.portrait].tap()
         app.buttons[A11yID.Person.fullPortraitClose].awaitExistence("the full-screen portrait's Close")
         try auditCurrentScreen()
