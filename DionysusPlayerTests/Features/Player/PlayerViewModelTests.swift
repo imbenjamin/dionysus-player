@@ -2206,7 +2206,7 @@ final class PlayerViewModelTests: XCTestCase {
     /// .endTimeText`, which truncates) for the entire time in between whole
     /// seconds — landing a scrub the scrubber itself would show as "0:06"
     /// remaining (6.4s truly remaining) showed `7` here instead of `6`.
-    func test_nextUpSecondsRemaining_fractionalRemaining_truncatesRatherThanRoundsUp_matchingScrubberLabel() async {
+    func test_nextUpSecondsRemaining_fractionalRemaining_truncatesRatherThanRoundsUp_matchingScrubberLabel() async throws {
         let (viewModel, engine) = makeViewModel(itemID: "ep-1")
         stubStartWithNextEpisode(mediaSegments: [
             MediaSegmentDto(id: "seg-outro", itemId: "ep-1", type: .outro, startTicks: 60 * 10_000_000, endTicks: 125 * 10_000_000)
@@ -2214,7 +2214,8 @@ final class PlayerViewModelTests: XCTestCase {
 
         await viewModel.start()
         await waitUntilNextEpisodeResolved(viewModel)
-        try? await waitUntil { !viewModel.mediaSegments.isEmpty }
+        // Throws on a timeout: without the outro this would pass on the duration branch instead.
+        try await waitUntil { !viewModel.mediaSegments.isEmpty }
 
         viewModel.seek(to: 118.6) // 6.4s from the item's real end (125) — the scrubber itself would read "0:06"
         engine.onTimeUpdate?(118.6, 125)
