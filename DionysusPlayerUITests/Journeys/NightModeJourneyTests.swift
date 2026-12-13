@@ -109,7 +109,7 @@ final class NightModeJourneyTests: UITestCase {
         let player = openPlayer(scenario: "transcode")
         player.nightButton.tap()
         player.nightToggle.awaitExistence("the Night panel")
-        let usual = "Limits dynamic range. Turns off Atmos and passthrough while on."
+        let usual = "Limits dynamic range. Turns off passthrough while on."
         XCTAssertTrue(player.nightAudioToggle.label.contains(usual), player.nightAudioToggle.label)
 
         player.nightToggle.switches.firstMatch.tap()

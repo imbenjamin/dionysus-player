@@ -850,15 +850,15 @@ final class PlayerViewModel {
                     settings: settings
                 )
             } ?? .off
-            // Night Audio overrides the object render, which would be built
-            // only to be replaced; it's corrected in when Night Audio ends.
+            // Night Audio shapes the rendered bed, so Atmos keeps its heights
+            // under it (AetherEngine 7.82.0).
             let nightAudio = prepareNightModeForLoad()
 
             isRemoteHLSSession = isRemoteHLS
             try await engine.load(
                 url: url, externalSubtitles: externalSubtitles, knownAtmosAudioTrackIndices: atmosAudioTrackIndices,
                 isRemoteHLS: isRemoteHLS, audioOffset: audioOffset.loadSeconds,
-                spatialAudio: nightAudio ? .off : spatialAudio, nightAudio: nightAudio
+                spatialAudio: spatialAudio, nightAudio: nightAudio
             )
             let restoredAudioTrackID = pendingLinkOverrides?.choosesTracks == true
                 ? applyLinkTrackSelection() : applyStoredTrackSelection()
@@ -1732,10 +1732,8 @@ final class PlayerViewModel {
     /// Rebuilds the session with the rendering the playing track needs, when
     /// the loaded one differs: a mispredicted track at start, or an audio
     /// switch between formats. A failure keeps playing as loaded.
-    /// Skipped while Night Audio is in force, which overrides the render:
-    /// `applyNightMode(_:)` corrects once it ends.
     private func correctSpatialAudio(forEngineTrackID id: Int?) async {
-        guard let settings = sessionSpatialAudio, !engineNightAudio else { return }
+        guard let settings = sessionSpatialAudio else { return }
         let needed = SpatialAudioRules.rendering(
             for: id.flatMap { Self.audioStream(forEngineTrackID: $0, in: mediaStreams) }, settings: settings
         )
@@ -1806,16 +1804,6 @@ final class PlayerViewModel {
         guard effect.nightAudio != engineNightAudio else { return }
         engineNightAudio = effect.nightAudio
         engine.setNightAudio(effect.nightAudio)
-        // Spatial Audio comes back after the shaping goes, so its rebuild
-        // reads the options with the shaping already off. Queued behind any
-        // audio switch, as `selectAudioTrack` queues its own.
-        guard !effect.nightAudio, sessionSpatialAudio != nil else { return }
-        let previous = spatialAudioCorrection
-        spatialAudioCorrection = Task { [weak self] in
-            await previous?.value
-            guard let self, !Task.isCancelled else { return }
-            await self.correctSpatialAudio(forEngineTrackID: self.engine.audioTracks.first(where: \.isSelected)?.id)
-        }
     }
 
     /// Steps `engine.outputVolume` to `target` over
