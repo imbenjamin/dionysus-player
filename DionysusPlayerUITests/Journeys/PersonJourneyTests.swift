@@ -43,18 +43,32 @@ final class PersonJourneyTests: UITestCase {
     }
 
     /// The big name is the title until it scrolls away; then the bar's is
-    /// (Benjamin, 2026-12-11).
-    func testBarTitle_appearsOnceTheNameScrollsAway() {
+    /// (Benjamin, 2026-12-11). An iPad shows Mara's whole page at once, so
+    /// nothing scrolls; the iPhone Duo's vertical side bar (closed, and held
+    /// wide) draws no title at all (both measured, 2026-12-13).
+    func testBarTitle_appearsOnceTheNameScrollsAway() throws {
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            throw XCTSkip("The whole page fits on an iPad: the name never scrolls away.")
+        }
         openMara()
+        let window = app.windows.firstMatch.frame
+        if ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] == "iPhone19,4",
+           window.width < 500 || window.width > window.height {
+            throw XCTSkip("The iPhone Duo's vertical side bar shows no title.")
+        }
         XCTAssertFalse(app.staticTexts[A11yID.Person.barTitle].exists, "no bar title at the top")
         app.swipeUp()
         app.staticTexts[A11yID.Person.barTitle].awaitExistence("the bar title once the name has gone")
     }
 
     /// The portrait opens full-screen; Close, or a tap anywhere, closes it
-    /// (Benjamin, 2026-12-11).
-    func testPortrait_opensFullScreen_andCloses() {
+    /// (Benjamin, 2026-12-11). A Duo book spread shows it whole on the
+    /// leading page instead, with no button.
+    func testPortrait_opensFullScreen_andCloses() throws {
         openMara()
+        if AssetDetailScreen(app: app).isBookSpread {
+            throw XCTSkip("A book spread fills its leading page with the portrait.")
+        }
         let portrait = app.buttons[A11yID.Person.portrait]
         portrait.awaitExistence("the portrait, as a button").tap()
         let full = app.descendants(matching: .any)[A11yID.Person.fullPortrait]
