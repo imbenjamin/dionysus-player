@@ -33,7 +33,7 @@ extension TVPlayerPanelView {
     nonisolated static func nightAudioNote(_ state: NightAudioState) -> String {
         state == .unavailable
             ? String(localized: "Not available when transcoding")
-            : String(localized: "Limits dynamic range. Turns off Atmos and passthrough while on.")
+            : String(localized: "Limits dynamic range. Turns off passthrough while on.")
     }
 
     private var nightAudioNote: String { Self.nightAudioNote(viewModel.nightAudioState) }

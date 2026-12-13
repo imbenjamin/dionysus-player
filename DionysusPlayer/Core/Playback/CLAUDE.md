@@ -247,14 +247,16 @@ and on `significantTimeChangeNotification`.
 
 - **Night Audio is `AudioShaping(compressor: .night)`**, passed at load
   (`LoadOptions.audioShaping`) and changed with `setAudioShaping`. It decodes
-  the audio to PCM, so **Atmos, TrueHD and DTS passthrough and the Spatial
-  Audio object render are traded for it, and it takes priority over Spatial
-  Audio** (AetherEngine's rule). The panel's note says so.
-- **Rebuild order.** The view model loads with Spatial Audio off while Night
-  Audio is on (`correctSpatialAudio` skips while it is). When it ends, the
-  shaping goes first and the Spatial Audio rebuild is queued after it
-  (`applyNightMode`), so that rebuild reads options with the shaping already
-  off.
+  the audio to PCM, so **passthrough is traded for it** (Dolby Digital Plus
+  Atmos included, which the channel bridge plays as 5.1), and the panel's
+  note says so.
+- **It keeps the Spatial Audio render** (AetherEngine 7.82.0): with
+  `objectAudioRendering` on and no channel cap, the engine shapes the
+  rendered TrueHD Atmos or DTS:X bed itself, heights included (its
+  formats.md, "Atmos keeps its heights under shaping"). So a load passes
+  Spatial Audio as usual and toggling Night Audio is the shaping's rebuild
+  alone. Before 7.82.0 shaping replaced the render, and the view model
+  loaded with Spatial Audio off and rebuilt it when Night Audio ended.
 - **On a server transcode (`.remoteBypass`) it can't apply**: AVPlayer owns
   the audio, `audioShapingState` reads `.unavailable` and the row says "Not
   available when transcoding". The next stream that can, gets it.
@@ -349,6 +351,18 @@ route.
 engine's default: a Jellyfin 4K HDR conversion during a library scan took
 45 s, and the engine then ended the session. Only a session where nothing
 happens at all waits that long.
+
+## Deinterlacing
+
+**Every load asks for decomb** (`LoadOptions.deinterlaceDecomb`,
+AetherEngine 7.80.0, AE#1230): 1080i and 480i shot as whole pictures (studio
+shows, progressive SD series) keep the vertical detail bwdif halves wherever
+something moves, and true interlace looks as before. It needs an A14 or later
+GPU (Apple TV 4K from the 3rd generation); elsewhere, and if the filter
+fails, the engine runs `bwdif_videotoolbox` as before. Upstream leaves it off
+by default until it has been compared with bwdif on a TV, so a device check
+on an interlaced title is owed; it costs about twice bwdif per 1080i frame
+(M1 Max), untimed on an Apple TV (`[Deinterlace] timing` in the log).
 
 ## After the app comes back from the background
 

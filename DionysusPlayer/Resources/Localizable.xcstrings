@@ -1431,7 +1431,7 @@
     "Light" : {
 
     },
-    "Limits dynamic range. Turns off Atmos and passthrough while on." : {
+    "Limits dynamic range. Turns off passthrough while on." : {
 
     },
     "Loading" : {

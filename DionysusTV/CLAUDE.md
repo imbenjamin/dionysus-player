@@ -1103,8 +1103,8 @@ state, so XCUITest reads it from a test-only marker
   on from the tracks; in the accessible transport the Offset row is one
   adjustable element. `Core/Playback/CLAUDE.md` has the rest.
   **The Night tab** (after Subtitles) has four rows: Night Mode, Night
-  Audio (its note, "Limits dynamic range. Turns off Atmos and passthrough
-  while on.", beside the name while it fits whole, else under it, never cut
+  Audio (its note, "Limits dynamic range. Turns off passthrough while
+  on.", beside the name while it fits whole, else under it, never cut
   short, and read as part of the row's label), then Volume Limit and
   Brightness, each `[0%] [−] value [+] [100%]` (Benjamin, 2026-11-16; what
   the settings do is `Core/Playback/CLAUDE.md`, "Night Mode"). Each control
