@@ -32,7 +32,7 @@ GET /Videos/{itemId}/stream.mp4
       &VideoCodec=hevc
       &AudioCodec=aac&AudioBitrate=…&MaxAudioChannels=2
       &MaxWidth=…&MaxHeight=…&VideoBitrate=…&VideoProfile=main10
-      [&MaxFramerate=30]            # Data Saver only
+      [&MaxFramerate=…]             # the source's rate up to 30fps (#555); Data Saver caps at 30
       [&AllowVideoStreamCopy=true]  # replaces the four video params above
 ```
 
@@ -126,7 +126,10 @@ bitrate is a function of both; audio bitrate depends only on the preset.
 | **480p SD** 854×480 | 1.1 Mbps | 700 Kbps | 350 Kbps |
 
 Audio, all tiers: **160 / 128 / 96 Kbps** AAC-LC stereo.
-Data Saver additionally caps frame rate at 30fps.
+Data Saver additionally caps frame rate at 30fps. Every preset also sends a
+source of 30fps or less its own frame rate, rounded up, which changes no frame
+but keeps Jellyfin from shrinking the picture (see
+[Jellyfin shrinks the width from the bitrate](#jellyfin-shrinks-the-width-from-the-bitrate-555)).
 
 ### The design rule: constant bits per pixel
 
@@ -272,10 +275,14 @@ Three real downloads, in the order they were measured:
 
 | Download | Size | Effective rate | Looks like |
 |---|---|---|---|
-| 1080p / Normal, H.264-era ladder, hardware encode | **2.42 GB** | 3.18 Mbps | acceptable |
+| 1080p / Normal, H.264-era ladder, hardware encode† | **2.42 GB** | 3.18 Mbps | acceptable |
 | 720p / Normal, new ladder, **hardware** encode | **1.25 GB** | 1.64 Mbps | visibly blocky |
 | 720p / Normal, new ladder, **software** x265 | **1.15 GB** | 1.51 Mbps | good |
 | *Disney+ "Medium" for reference* | *1.20 GB* | *1.58 Mbps* | — |
+
+† Almost certainly 1280 wide, not 1920: Jellyfin's normaliser (below) shrinks
+3 Mbps to 1280 unless it is told the source's frame rate, which the app did not
+send until #555. A hardware encode spends its whole cap, so the size holds.
 
 The first row is the load-bearing measurement for the *sizing* model: 3.0 Mbps
 video + 160 Kbps audio over 6090 seconds predicts 2.41 GB, and the server
@@ -355,30 +362,78 @@ line under the estimate makes the direction of the error explicit ("Actual size
 depends on your server's transcoder and the video itself — often smaller"), so
 the number reads as a bound to plan around, not a promise.
 
-### Cross-check: Jellyfin's own resolution logic
+### Jellyfin shrinks the width from the bitrate (#555)
 
-Jellyfin ships a `ResolutionNormalizer` that picks an output resolution from a
-requested bitrate. This app never invokes it — it hand-builds the stream URL
-rather than negotiating through `PlaybackInfo` + `DeviceProfile` — but it's a
-useful sanity check on whether a given rung is a sane operating point.
+Jellyfin runs a `ResolutionNormalizer` on **every** transcode whose bitrate is
+below the source's, which is every download that isn't a stream copy. It
+overrides our `MaxWidth` from the requested bitrate (`StreamingHelpers.cs`, read
+on master and confirmed against 12.4 on 2026-12-14):
 
-**Its thresholds are expressed in H.264 terms, and misreading this is easy and
-consequential.** The table's own comment states the values are "in the scale of
-SDR h264 bitrate at 30fps", so an HEVC figure has to be converted *up* before
-lookup — divide by ~0.6. Comparing an HEVC bitrate directly against the table
-understates the resolution it implies by roughly one full rung.
+1. The bitrate is converted to "H.264 equivalent" (`EncodingHelper.ScaleBitrate`):
+   at least ×4 up to 500 Kbps, ×3 up to 1 Mbps, ×2.5 up to 2 Mbps, ×2 up to
+   3 Mbps, and ×1/0.6 for HEVC above that.
+2. That is scaled to 30fps: × 30/fps for the request's `MaxFramerate` (else
+   `Framerate`), or ×1 when neither is sent.
+3. Width is capped at the first row it fits: 960 up to 3 Mbps, 1280 up to 6,
+   1920 up to 13.5, 2560 up to 28, 3840 up to 50.
 
-Worked through correctly, at the old 1080p/Normal setting: 3 Mbps HEVC ≈ 5.0 Mbps
-H.264-equivalent, which lands in the `(1280, 6_000_000)` bucket — meaning
-**Jellyfin's own logic would also have chosen 720p at that bitrate**, not 1080p.
-Reaching 1920 wide requires 13.5 Mbps H.264-equivalent, about 8.1 Mbps HEVC.
+Sending `Width`/`Height` doesn't escape it: on the VideoToolbox pipeline the
+normalised `MaxWidth` still caps them (probed: 1280×692 either way). What does
+work is step 2. **The app sends the source's own frame rate, rounded up, as
+`MaxFramerate`** when it is 30fps or less
+(`DownloadTranscodeCalculator.maxFramerate`). Jellyfin adds `-r` only for a
+source faster than the cap, so no frame changes; and the cap stays above the
+source rate, so a stream copy isn't refused for it. Above 30fps the hint would
+shrink the picture further, so it isn't sent.
 
-One honest caveat: the current 720p/Normal rung of 1.5 Mbps HEVC ≈ 2.5 Mbps
-H.264-equivalent, which sits just *below* the ~1.8 Mbps HEVC that table would want
-for a 1280-wide output. Jellyfin's numbers are tuned for realtime-preset live
-streaming with safety margin, and Disney+ ships 720p at this rate to hundreds of
-millions of people, so the empirical anchor was preferred. If 720p/Normal ever
-looks soft in practice, 1.8 Mbps is the fallback rung.
+What each rung gets on a 24fps film (probed on 12.4; 25fps gives the same,
+30fps and faster gets the "before" column):
+
+| Rung | Before #555 | With the frame rate |
+|---|---|---|
+| 4K High, 16 Mbps | 2560 | **3840** |
+| 4K Normal, 10 Mbps | 2560 | 2560 |
+| 4K Data Saver, 6 Mbps | 1920 | 1920 |
+| 1080p High, 4.5 Mbps | 1920 | 1920 |
+| 1080p Normal, 3 Mbps | 1280 | **1920** |
+| 1080p Data Saver, 1.5 Mbps | 1280 | 1280 |
+| 720p High / Normal | 1280 | 1280 |
+| 720p Data Saver, 750 Kbps | 960 | 960 |
+| 480p, all | 854 | 854 |
+
+**Whether full width is worth it was measured, not assumed.** 30-second clips of
+Elemental (animation), Apollo 13 (heavy grain) and The Greatest Showman (clean
+live action), each encoded with the server's exact x265 arguments at the tier's
+width and at Jellyfin's, scored with VMAF against a lossless reference at the
+tier's own size (the smaller encode upscaled bicubic, as a screen would):
+
+| Rung | Width | Elemental | Apollo 13 | Greatest Showman |
+|---|---|---|---|---|
+| 1080p Normal | **1920** | 2.96 Mbps, **90.5** | 1.33 Mbps, **90.2** | 1.64 Mbps, **93.4** |
+| | 1280 | 2.00 Mbps, 85.2 | 0.67 Mbps, 85.7 | 1.08 Mbps, 87.8 |
+| 1080p Data Saver | 1920 | 1.53 Mbps, 80.1 | 1.21 Mbps, 89.9 | 1.25 Mbps, 90.0 |
+| | **1280** | 1.53 Mbps, **80.8** | 0.67 Mbps, 85.7 | 1.00 Mbps, 87.1 |
+| 720p Data Saver | 1280 | 0.77 Mbps, 79.7 | 0.56 Mbps, 91.7 | 0.72 Mbps, 88.1 |
+| | **960** | 0.77 Mbps, **82.0** | 0.42 Mbps, 88.5 | 0.62 Mbps, 86.3 |
+| 4K Normal | 3840 | 8.03 Mbps, 91.1 | 6.05 Mbps, 87.8 | — |
+| | **2560** | 4.83 Mbps, 86.6 | 2.37 Mbps, 83.1 | — |
+
+- **1080p Normal is the rung the fix is for.** Full width costs 1.5–2× the bits,
+  all inside the 3 Mbps the ladder already budgets, and is the only width that
+  reaches the ~90 the rung is designed for.
+- **Data Saver is better left to Jellyfin.** Its smaller width keeps every clip
+  at or above Data Saver's ~80 at a smaller file, and on animation, the case
+  the cap binds, it scores *higher* at the same size. This is the one place
+  Jellyfin's table, tuned for realtime streaming, beats the bits-per-pixel rule.
+- **4K Normal stays 2560** (about 1440p; Benjamin, 2026-12-14): the frame rate
+  can't lift it, and reaching 3840 would mean asking for more than 13.4 Mbps. It
+  lands at 83–87, a few points short of the rung's design, at a much smaller file.
+- **4K High is the rung for the full 3840.** Keep it above Jellyfin's 3840 floor:
+  13.4 Mbps for a 24fps source, 16.8 Mbps for 30fps (16 Mbps today). Lower it
+  past that and it drops to 2560.
+
+`DownloadedItem.width`/`height` record the requested box, not what Jellyfin
+delivered, so a Data Saver or 4K Normal download's details overstate its size.
 
 ---
 

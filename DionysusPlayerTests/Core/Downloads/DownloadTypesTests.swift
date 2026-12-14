@@ -225,6 +225,23 @@ final class DownloadTypesTests: XCTestCase {
         XCTAssertNil(normal.maxFramerate)
     }
 
+    /// #555: Jellyfin shrinks the width from the bitrate assuming 30fps, so a
+    /// film's own rate is sent, rounded up so ffmpeg never drops a frame for it.
+    /// Above 30fps the hint would shrink the picture further; only the preset's
+    /// cap goes.
+    func test_maxFramerate_sendsSourceRateUpTo30() {
+        typealias C = DownloadTranscodeCalculator
+        XCTAssertEqual(C.maxFramerate(preset: .normal, sourceFrameRate: 23.976), 24)
+        XCTAssertEqual(C.maxFramerate(preset: .high, sourceFrameRate: 24), 24)
+        XCTAssertEqual(C.maxFramerate(preset: .normal, sourceFrameRate: 25), 25)
+        XCTAssertEqual(C.maxFramerate(preset: .dataSaver, sourceFrameRate: 23.976), 24)
+        XCTAssertEqual(C.maxFramerate(preset: .normal, sourceFrameRate: 29.97), 30)
+        XCTAssertNil(C.maxFramerate(preset: .normal, sourceFrameRate: 59.94))
+        XCTAssertEqual(C.maxFramerate(preset: .dataSaver, sourceFrameRate: 50), 30)
+        XCTAssertNil(C.maxFramerate(preset: .high, sourceFrameRate: nil))
+        XCTAssertNil(C.maxFramerate(preset: .normal, sourceFrameRate: 0))
+    }
+
     // MARK: Stream-copy passthrough
 
     /// A source already inside the requested tier is copied, not re-encoded
