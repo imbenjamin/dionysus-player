@@ -240,6 +240,35 @@ guideline 5.2.3 (2026-11-09). Before submitting:
 The server stays up for as long as the app is on the store, since every
 future review uses it.
 
+## When a release fails
+
+**A version number is spent only by a release that shipped on both
+platforms** (2026-12-14). Until then each platform uploaded as soon as its own
+tests passed, so `v1.4.0-alpha.1` reached TestFlight on the Apple TV while
+iOS failed its UI tests, and iOS needed `alpha.2`: a number half released.
+Now neither app uploads until both have passed every test and archived, so a
+failure before the uploads ships nothing, and the run summary says the tag
+is still free ("Say the version is still free"):
+
+- **A flaky test, or a job GitHub never started:** `gh run rerun <run id>
+  --failed`. Only the failed jobs run again, and the uploads follow.
+- **A code fix:** merge it, then move the tag to the fixed commit and push
+  it again, under the same name and with the same message:
+
+  ```sh
+  git tag -l v1.4.0-alpha.2 --format='%(contents)' > notes.txt
+  git push origin :refs/tags/v1.4.0-alpha.2 && git tag -d v1.4.0-alpha.2
+  git tag -a v1.4.0-alpha.2 <fixed commit> -F notes.txt
+  git push origin v1.4.0-alpha.2
+  ```
+
+  Safe because nothing used it: no TestFlight build, no GitHub Release. The
+  build number is the fixed commit's count, so it is new anyway.
+- **An upload failed after the other went through** (App Store Connect
+  refused or timed out): re-run just that job. It sends the same archive, with
+  the same build number, so the release still completes under its number.
+  This is the one place a half-shipped release can still exist, and it is
+  recoverable. Never move a tag once either upload has gone through.
 ## Signing setup
 
 `release.yml` signs, archives and uploads to App Store Connect using three
@@ -426,25 +455,21 @@ string isn't user-visible anyway.
 - **`.github/workflows/release.yml`** — runs on any `v*.*.*` tag push and
   ships both apps from it. `prepare` resolves the tag, refuses one on the
   wrong branch (see "Final releases come from `stable`" above) and composes
-  the notes. Then, in parallel, `ios-release` and `tvos-release` each stamp
+  the notes. Then, in parallel, `ios-build` and `tvos-build` each stamp
   the version from the tag via `Scripts/update-version.sh`, build and test the
-  exact tagged commit, archive, sign and upload their app to App Store
-  Connect; `ios-release` waits for the full iOS UI suite on every device and
-  iOS version `ui-tests.yml` covers, `tvos-release` for the full tvOS UI
-  suite on tvOS 27.2.
-  `publish` creates the GitHub Release only once both have finished, with the
-  tag's own message above GitHub's generated notes (`--prerelease` for
-  `-alpha`/`-beta` tags and for any `0.x` version).
+  exact tagged commit, archive and sign their app; `ios-build` waits for the
+  full iOS UI suite on every device and iOS version `ui-tests.yml` covers,
+  `tvos-build` for the full tvOS UI suite on tvOS 27.2. **Only once both
+  builds have succeeded** do `ios-upload` and `tvos-upload` send the archives
+  to App Store Connect, and `publish` creates the GitHub Release once both
+  uploads are in, with the tag's own message above GitHub's generated notes
+  (`--prerelease` for `-alpha`/`-beta` tags and for any `0.x` version).
 
-  An upload that went through can't be undone, so when one platform fails,
-  fix the cause and re-run just that job (`gh run rerun <run id> --job <job
-  id>`, or "Re-run failed jobs"), which also runs `publish`. The build number
-  comes from the tag and App Store Connect counts it per platform, so the two
-  uploads never collide. To re-run a release for an existing tag without
-  re-tagging (recovering from an infrastructure failure partway through),
-  dispatch it on the tag: `gh workflow run release.yml --ref <tag>`. That runs
-  the workflow as it was at the tag, so a fix to `release.yml` itself needs a
-  new tag.
+  So a release ships on both platforms or on neither, and released numbers
+  run on without gaps; see "When a release fails" below. To re-run a release
+  for an existing tag without re-tagging, dispatch it on the tag:
+  `gh workflow run release.yml --ref <tag>`. That runs the workflow as it was
+  at the tag, so a fix to `release.yml` itself needs the tag moved.
 
 - **`.github/workflows/promote-to-stable.yml`** — `workflow_dispatch` only:
   opens (or finds) the `develop` → `stable` PR that a final release is tagged

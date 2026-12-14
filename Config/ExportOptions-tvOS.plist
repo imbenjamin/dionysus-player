@@ -2,7 +2,7 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
   Export options for the Apple TV app's `xcodebuild -exportArchive` in
-  .github/workflows/release.yml (the tvos-release job). The iOS app's are in
+  .github/workflows/release.yml (the tvos-build job). The iOS app's are in
   Config/ExportOptions.plist; the comments below are shared with it.
 
   Hand-written and checked in, unlike Config/Version.xcconfig next to it — this
