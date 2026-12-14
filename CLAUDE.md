@@ -147,9 +147,12 @@ forward only through the `develop → stable` promotion PR
 directly. `develop` is the default branch and where all work happens.
 
 **Cutting a release is one annotated tag push.** `release.yml` stamps the
-version from the tag and, for both apps in parallel, builds, tests, archives,
-signs and uploads to App Store Connect (TestFlight); it publishes the GitHub
-Release once both have. Nothing needs stamping
+version from the tag and, for both apps in parallel, builds, tests, archives
+and signs; only once both have succeeded does it upload either to App Store
+Connect (TestFlight), and it publishes the GitHub Release once both uploads
+are in. So a failed release ships nothing and its number stays free: rerun
+failed jobs, or move the tag to the fix (`VERSIONING.md`, "When a release
+fails"). Nothing needs stamping
 beforehand; before adding a "stamp before tagging" step, read
 `VERSIONING.md`'s "Why there is no longer a release-prep PR". Three things
 the workflow doesn't show:

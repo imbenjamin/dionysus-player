@@ -828,7 +828,7 @@ it), and held wide a detail page's book spread replaces the hero
 an Apple TV 4K (3rd generation) with Xcode 27.1 on GitHub's `xcode-27` image,
 one job per tvOS version. `TVUITests-Smoke` runs on tvOS 27.2 on PRs into `develop`;
 `TVUITests` on 27.2 nightly, on PRs into `stable`, and in `release.yml` before
-`tvos-release` archives anything. The tvOS unit tests and `tvos-release` use
+`tvos-build` archives anything. The tvOS unit tests and `tvos-build` use
 the same Xcode and image, so what's tested is what ships: built with Xcode
 26.6, the app got tvOS 26's focus rendering on tvOS 27, light labels on a
 focused button's white platter. `pr-checks.yml`'s Release build compiles the

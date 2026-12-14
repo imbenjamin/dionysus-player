@@ -11,15 +11,22 @@ name: Release
 # VERSIONING.md for why the old "stamp on a release-prep branch, PR it, merge,
 # then tag" flow is gone.
 #
-# Both platforms ship from the one tag: `prepare` resolves it and composes
-# the notes, `ios-release` and `tvos-release` each test, archive, sign and
-# upload their app to App Store Connect (which is what puts it in
-# TestFlight) in parallel, and `publish` creates the GitHub Release only once
-# both have. An upload that went through can't be undone, so when one
-# platform fails, fix the cause and re-run just that job
-# (`gh run rerun <run id> --job <job id>`); the build number comes from the
-# tag, and App Store Connect counts it per platform, so the other platform's
-# upload doesn't collide with it.
+# Both platforms ship from the one tag, all or nothing: `prepare` resolves
+# it and composes the notes, `ios-build` and `tvos-build` each test, archive
+# and sign their app in parallel, and only once *both* have does either
+# upload to App Store Connect (`ios-upload`, `tvos-upload`; an upload is what
+# puts a build in TestFlight). `publish` creates the GitHub Release once both
+# uploads are in. So a failure anywhere before the uploads ships nothing, and
+# the version stays free (`nothing-shipped` says so in the run summary): a
+# flaky test or a lost runner is `gh run rerun <run id> --failed`; a code fix
+# moves the tag to the fixed commit and pushes it again, under the same name
+# (VERSIONING.md, "When a release fails"). Before this, each platform
+# uploaded as soon as its own tests passed, and v1.4.0-alpha.1 reached
+# TestFlight on the Apple TV only, spending a number on half a release.
+#
+# An upload that went through can't be undone, so when one upload fails
+# after the other went through, re-run just the failed job: it uploads the
+# same archive, with the same build number.
 #
 # Signing needs five repo secrets/variables — see "Signing setup" in
 # VERSIONING.md. When they're absent the signing steps are skipped with a
@@ -64,9 +71,9 @@ jobs:
   ui-tests:
     # The full UI suite on every environment the nightly run covers — one
     # iPhone and one iPad on each supported iOS version (see ui-tests.yml).
-    # Its own stage, not steps in `ios-release`: the environments run in
-    # parallel on separate runners, and the iOS app isn't signed or uploaded,
-    # and nothing is published, unless every one of them passes.
+    # Its own stage, not steps in `ios-build`: the environments run in
+    # parallel on separate runners, and neither app is uploaded, and nothing
+    # is published, unless every one of them passes.
     #
     # That makes a release take longer end to end (roughly the slowest UI
     # environment, then the unit tests and archive), which is the right trade
@@ -92,7 +99,8 @@ jobs:
   tv-ui-tests:
     # The Apple TV app's full UI suite on tvOS 27.2, as ui-tests runs the
     # full iOS plan (see tv-ui-tests.yml for why only 27.2). Gates
-    # tvos-release as ui-tests gates ios-release. A prerelease tag on develop
+    # tvos-build as ui-tests gates ios-build, and so both uploads. A
+    # prerelease tag on develop
     # has otherwise only had the smoke plan on its PRs.
     #
     # As the nightly runs it: split across four jobs, each failing test
@@ -227,13 +235,16 @@ jobs:
           path: ${{ runner.temp }}/notes.md
           retention-days: 7
 
-  ios-release:
-    name: iOS build, test, archive and upload
+  ios-build:
+    name: iOS build, test and archive
     needs: [ui-tests, prepare]
     # Xcode 27.1 on the xcode-27 image, like every job (setup-ios-project's
     # default; AetherEngine 7.43.0 and later don't compile with Xcode 26).
     runs-on: xcode-27
     timeout-minutes: 60
+    outputs:
+      # Whether there's a signed .ipa for ios-upload to send.
+      signed: ${{ steps.signing.outputs.available }}
 
     steps:
       - name: Checkout
@@ -275,7 +286,7 @@ jobs:
           include-hidden-files: true
 
       # ---------------------------------------------------------------
-      # Sign, archive, export, and ship to App Store Connect.
+      # Sign, archive and export. ios-upload ships it, once tvOS has too.
       # ---------------------------------------------------------------
 
       - name: Check for signing credentials
@@ -378,34 +389,22 @@ jobs:
           echo "ipa=$IPA" >> "$GITHUB_OUTPUT"
           echo "Exported $IPA"
 
-      - name: Upload to App Store Connect
-        if: steps.signing.outputs.available == 'true'
-        uses: apple-actions/upload-testflight-build@1ad58030672057aa084b4e96beb6f7a8c627f9e6 # v5
-        with:
-          app-path: ${{ steps.export.outputs.ipa }}
-          issuer-id: ${{ vars.APPSTORE_ISSUER_ID }}
-          api-key-id: ${{ vars.APPSTORE_API_KEY_ID }}
-          api-private-key: ${{ secrets.APPSTORE_API_PRIVATE_KEY }}
-          # The annotated tag's message doubles as TestFlight's "What to Test"
-          # — the same text this run publishes as the GitHub Release notes.
-          release-notes: ${{ needs.prepare.outputs.summary }}
-
       - name: Upload build artifacts
         if: steps.signing.outputs.available == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: ${{ needs.prepare.outputs.tag }}-build
-          # The .ipa is App Store-signed and so installable by nobody; it's
-          # kept for forensics, not distribution. dSYMs are what let a
-          # TestFlight crash report be symbolicated locally.
+          # What ios-upload sends. The .ipa is App Store-signed and so
+          # installable by nobody else; it's kept for forensics too. dSYMs are
+          # what let a TestFlight crash report be symbolicated locally.
           path: |
             .build/export/*.ipa
             .build/Dionysus.xcarchive/dSYMs
           retention-days: 30
-          if-no-files-found: warn
+          if-no-files-found: error
 
-  tvos-release:
-    name: tvOS build, test, archive and upload
+  tvos-build:
+    name: tvOS build, test and archive
     needs: [tv-ui-tests, prepare]
     # Xcode 27.1 on the xcode-27 image, as tv-ui-tests.yml. Why it moved first,
     # before iOS: an app built against the tvOS 26 SDK runs on tvOS 27 with the
@@ -414,6 +413,9 @@ jobs:
     # with 27.1 drew it black on the same Apple TV, 2026-10-17).
     runs-on: xcode-27
     timeout-minutes: 60
+    outputs:
+      # Whether there's a signed .ipa for tvos-upload to send.
+      signed: ${{ steps.signing.outputs.available }}
 
     steps:
       - name: Checkout
@@ -430,7 +432,7 @@ jobs:
           xcode-version: "27.1"
 
       - name: Stamp version from the tag being built
-        # As ios-release's step: the tag exists, so nothing is predicted.
+        # As ios-build's step: the tag exists, so nothing is predicted.
         run: ./Scripts/update-version.sh
 
       - name: Download the tvOS runtime if the image lacks it
@@ -473,7 +475,7 @@ jobs:
 
       - name: Check for signing credentials
         id: signing
-        # As ios-release's step. Skip-with-warning rather than fail: a missing secret shouldn't stop
+        # As ios-build's step. Skip-with-warning rather than fail: a missing secret shouldn't stop
         # the GitHub Release from being published, and this workflow has to be
         # mergeable before the App Store Connect setup is done. The warning and
         # the run summary are what make a skipped upload visible — a tag that
@@ -530,7 +532,7 @@ jobs:
       - name: Archive and export
         if: steps.signing.outputs.available == 'true'
         id: export
-        # Signed manually, as ios-release's archive is (see its comment):
+        # Signed manually, as ios-build's archive is (see its comment):
         # each profile is named on its target's Release config in
         # project.yml and in Config/ExportOptions-tvOS.plist.
         run: |
@@ -559,33 +561,122 @@ jobs:
           echo "ipa=$IPA" >> "$GITHUB_OUTPUT"
           echo "Exported $IPA"
 
-      - name: Upload to App Store Connect
+      - name: Upload build artifacts
         if: steps.signing.outputs.available == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          # What tvos-upload sends, and dSYMs, as ios-build's.
+          name: ${{ needs.prepare.outputs.tag }}-tvos-build
+          path: |
+            .build/tv-export/*.ipa
+            .build/DionysusTV.xcarchive/dSYMs
+          retention-days: 30
+          if-no-files-found: error
+
+  # The two uploads, each waiting for *both* builds: neither app reaches
+  # TestFlight unless both passed every test and archived (the header). On a
+  # macOS runner like the builds, for `xcrun altool`. Without signing
+  # credentials the build made no .ipa and the steps skip; the job still
+  # succeeds, so `publish` runs, as before.
+  ios-upload:
+    name: iOS upload to App Store Connect
+    needs: [prepare, ios-build, tvos-build]
+    runs-on: xcode-27
+    timeout-minutes: 30
+
+    steps:
+      - name: Fetch the archive
+        if: needs.ios-build.outputs.signed == 'true'
+        uses: actions/download-artifact@v7
+        with:
+          name: ${{ needs.prepare.outputs.tag }}-build
+          path: ${{ runner.temp }}/build
+
+      - name: Find the .ipa
+        if: needs.ios-build.outputs.signed == 'true'
+        id: ipa
+        run: |
+          IPA=$(find "$RUNNER_TEMP/build/export" -name '*.ipa' -maxdepth 1 | head -1)
+          [ -n "$IPA" ] || { echo "::error::The archive artifact holds no .ipa." >&2; exit 1; }
+          echo "path=$IPA" >> "$GITHUB_OUTPUT"
+
+      - name: Upload to App Store Connect
+        if: needs.ios-build.outputs.signed == 'true'
         uses: apple-actions/upload-testflight-build@1ad58030672057aa084b4e96beb6f7a8c627f9e6 # v5
         with:
-          app-path: ${{ steps.export.outputs.ipa }}
+          app-path: ${{ steps.ipa.outputs.path }}
+          issuer-id: ${{ vars.APPSTORE_ISSUER_ID }}
+          api-key-id: ${{ vars.APPSTORE_API_KEY_ID }}
+          api-private-key: ${{ secrets.APPSTORE_API_PRIVATE_KEY }}
+          # The annotated tag's message doubles as TestFlight's "What to Test"
+          # — the same text this run publishes as the GitHub Release notes.
+          release-notes: ${{ needs.prepare.outputs.summary }}
+
+  tvos-upload:
+    name: tvOS upload to App Store Connect
+    needs: [prepare, ios-build, tvos-build]
+    runs-on: xcode-27
+    timeout-minutes: 30
+
+    steps:
+      - name: Fetch the archive
+        if: needs.tvos-build.outputs.signed == 'true'
+        uses: actions/download-artifact@v7
+        with:
+          name: ${{ needs.prepare.outputs.tag }}-tvos-build
+          path: ${{ runner.temp }}/build
+
+      - name: Find the .ipa
+        if: needs.tvos-build.outputs.signed == 'true'
+        id: ipa
+        run: |
+          IPA=$(find "$RUNNER_TEMP/build/tv-export" -name '*.ipa' -maxdepth 1 | head -1)
+          [ -n "$IPA" ] || { echo "::error::The archive artifact holds no .ipa." >&2; exit 1; }
+          echo "path=$IPA" >> "$GITHUB_OUTPUT"
+
+      - name: Upload to App Store Connect
+        if: needs.tvos-build.outputs.signed == 'true'
+        uses: apple-actions/upload-testflight-build@1ad58030672057aa084b4e96beb6f7a8c627f9e6 # v5
+        with:
+          app-path: ${{ steps.ipa.outputs.path }}
           app-type: appletvos
           issuer-id: ${{ vars.APPSTORE_ISSUER_ID }}
           api-key-id: ${{ vars.APPSTORE_API_KEY_ID }}
           api-private-key: ${{ secrets.APPSTORE_API_PRIVATE_KEY }}
           release-notes: ${{ needs.prepare.outputs.summary }}
 
-      - name: Upload build artifacts
-        if: steps.signing.outputs.available == 'true'
-        uses: actions/upload-artifact@v7
-        with:
-          name: ${{ needs.prepare.outputs.tag }}-tvos-build
-          path: |
-            .build/tv-export/*.ipa
-            .build/DionysusTV.xcarchive/dSYMs
-          retention-days: 30
-          if-no-files-found: warn
+  nothing-shipped:
+    # Runs when anything before the uploads failed, which means neither
+    # upload ran: says so, and how to go on without skipping a number.
+    # A job GitHub never started is "cancelled", not a failure, so a lost
+    # runner doesn't trigger this; rerunning it is the fix there too.
+    name: Say the version is still free
+    needs: [prepare, ui-tests, tv-ui-tests, ios-build, tvos-build]
+    if: failure()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Write the run summary
+        # Via env: a ref name is chosen by whoever pushed it.
+        env:
+          TAG: ${{ github.ref_name }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          cat >> "$GITHUB_STEP_SUMMARY" <<EOF
+          ## Nothing shipped: $TAG is still free
+
+          A job before the uploads failed, so neither app went to App Store Connect and no GitHub Release was made.
+
+          - **A flaky test or a lost runner:** \`gh run rerun $RUN_ID --failed\`
+          - **A code fix:** merge it, then move the tag to the fixed commit and push it again, under the same name (VERSIONING.md, "When a release fails").
+          EOF
 
   publish:
     # Only once both apps are uploaded (or skipped for want of credentials),
     # so a published release always means both platforms shipped the tag.
     name: Publish the GitHub Release
-    needs: [prepare, ios-release, tvos-release]
+    needs: [prepare, ios-upload, tvos-upload]
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
