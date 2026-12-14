@@ -27,9 +27,11 @@ final class PersonJourneyTests: UITestCase {
         XCTAssertTrue(app.staticTexts[A11yID.Person.lifeLine].exists, "the life line")
         XCTAssertTrue(app.staticTexts[A11yID.Person.bio].exists, "the bio")
         // IMDb and TMDB, not TheTVDB, which the fixture also lists.
-        XCTAssertTrue(app.links[A11yID.Person.link("IMDb")].exists, "the IMDb link")
-        XCTAssertTrue(app.links[A11yID.Person.link("TMDB")].exists, "the TMDB link")
-        XCTAssertFalse(app.links[A11yID.Person.link("TheTVDB")].exists)
+        // Any type: iOS 18 reports a bordered `Link` as a button, iOS 27 as a link.
+        let links = app.descendants(matching: .any)
+        XCTAssertTrue(links[A11yID.Person.link("IMDb")].exists, "the IMDb link")
+        XCTAssertTrue(links[A11yID.Person.link("TMDB")].exists, "the TMDB link")
+        XCTAssertFalse(links[A11yID.Person.link("TheTVDB")].exists)
         let movies = app.descendants(matching: .any)[A11yID.Person.moviesRail]
         movies.awaitExistence("the Movies rail")
         XCTAssertTrue(app.descendants(matching: .any)[A11yID.Person.showsRail].exists, "the Shows rail")
@@ -56,9 +58,17 @@ final class PersonJourneyTests: UITestCase {
            window.width < 500 || window.width > window.height {
             throw XCTSkip("The iPhone Duo's vertical side bar shows no title.")
         }
-        XCTAssertFalse(app.staticTexts[A11yID.Person.barTitle].exists, "no bar title at the top")
-        app.swipeUp()
-        app.staticTexts[A11yID.Person.barTitle].awaitExistence("the bar title once the name has gone")
+        let barTitle = app.staticTexts[A11yID.Person.barTitle]
+        XCTAssertFalse(barTitle.exists, "no bar title at the top")
+        // Never `app.swipeUp()`: it starts at the window's centre, on the fold
+        // of an iPhone Duo in tabletop, and scrolled nothing there (CI,
+        // 2026-12-13). A drag in the lower half instead.
+        let screen = app.windows.firstMatch
+        for _ in 0..<4 where !barTitle.exists {
+            screen.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85))
+                .press(forDuration: 0.1, thenDragTo: screen.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)))
+        }
+        barTitle.awaitExistence("the bar title once the name has gone")
     }
 
     /// The portrait opens full-screen; Close, or a tap anywhere, closes it
@@ -109,7 +119,7 @@ final class PersonJourneyTests: UITestCase {
         XCTAssertFalse(app.staticTexts[A11yID.Person.lifeLine].exists)
         XCTAssertFalse(app.staticTexts[A11yID.Person.bio].exists)
         XCTAssertFalse(app.buttons[A11yID.Person.bioToggle].exists)
-        XCTAssertFalse(app.links[A11yID.Person.link("IMDb")].exists, "no links without any")
+        XCTAssertFalse(app.descendants(matching: .any)[A11yID.Person.link("IMDb")].exists, "no links without any")
     }
 
     /// A downloaded title's credits carry no person id: the card is there,
