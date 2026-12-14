@@ -264,11 +264,16 @@ is still free ("Say the version is still free"):
 
   Safe because nothing used it: no TestFlight build, no GitHub Release. The
   build number is the fixed commit's count, so it is new anyway.
-- **An upload failed after the other went through** (App Store Connect
-  refused or timed out): re-run just that job. It sends the same archive, with
-  the same build number, so the release still completes under its number.
-  This is the one place a half-shipped release can still exist, and it is
-  recoverable. Never move a tag once either upload has gone through.
+- **An upload job failed** (after the other went through, or both): re-run
+  it. It looks for its build on App Store Connect first
+  (`Scripts/ci/asc_build.py`): one already there isn't sent again, just given
+  its "What to Test"; otherwise it sends the same archive, with the same build
+  number. So the release still completes under its number. An upload the
+  action reports as failed counts once App Store Connect lists the build:
+  v1.4.0-alpha.2's iOS upload went through, then failed with a 401 while
+  waiting for processing, and a rerun was refused as a duplicate. This is the
+  one place a half-shipped release can still exist, and it is recoverable.
+  Never move a tag once either upload has gone through.
 ## Signing setup
 
 `release.yml` signs, archives and uploads to App Store Connect using three
