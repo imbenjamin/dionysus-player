@@ -321,7 +321,7 @@ targets:
       configs:
         # Release signs manually, as the iOS app target does (see its
         # comment): the distribution identity and the "Dionysus tvOS App
-        # Store" profile release.yml's tvos-release job installs.
+        # Store" profile release.yml's tvos-build job installs.
         Release:
           CODE_SIGN_STYLE: Manual
           CODE_SIGN_IDENTITY: Apple Distribution
