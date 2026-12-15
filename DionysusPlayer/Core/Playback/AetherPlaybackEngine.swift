@@ -613,6 +613,18 @@ final class AetherPlaybackEngine: PlaybackEngine {
         // are disk-backed (~750 MB for five minutes of 4K), and the engine
         // caps the window at a quarter of free space.
         options.forwardBufferSegments = ReadAheadBufferStore.segments(forSeconds: readAheadSeconds)
+        // Faster direct-play starts and seeks (AetherEngine 7.83.0, all three
+        // off by default; ignored on a server transcode). A 1 s cut, which
+        // the read-ahead count above assumes: a resume at 50 Mbit/s went from
+        // 4.8 to 3.5 s in the engine's measurements.
+        options.vodSegmentDuration = ReadAheadBufferStore.secondsPerSegment
+        // Starts, and continues after a seek, once 1.5 s is buffered and
+        // filling at 1.5x, instead of waiting for AVPlayer to trust a slow
+        // link (a remote server). A link that collapses right after can stall.
+        options.vodStartsPromptly = true
+        // A resume asks for 4 MB of head instead of 32, so the seek to the
+        // resume point can reuse the connection: pays behind a TLS proxy.
+        options.boundsResumedHeadFetch = true
         // Night Audio. With Spatial Audio on, the engine shapes the rendered
         // bed, so TrueHD Atmos and DTS:X keep their heights (AetherEngine 7.82.0).
         options.audioShaping = nightAudioShaping(nightAudio)

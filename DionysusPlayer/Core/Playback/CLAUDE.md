@@ -316,8 +316,8 @@ and on `significantTimeChangeNotification`.
 **How far ahead a direct-play file is loaded is a setting** (Profile →
 Playback → Advanced, both apps; `ReadAheadBufferStore`): 30 s to 10 min in
 30 s steps, 5 min by default, read at each load and passed as
-`LoadOptions.forwardBufferSegments` (the engine's segments are ~4 s, so 5 min
-is 75). AetherEngine's own default, about 40 s, ran dry on a 4K remux over
+`LoadOptions.forwardBufferSegments` (counted in the 1 s segments the
+start levers below ask for, so 5 min is 300). AetherEngine's own default, about 40 s, ran dry on a 4K remux over
 powerline and Wi-Fi: a direct-play remux has one fixed
 bitrate, so the buffer is its only cushion, where a streaming service drops
 quality instead. Players for local libraries buffer in minutes (Infuse,
@@ -345,6 +345,28 @@ direct-play URL carries no per-play id, so a Resume matches; a Spatial Audio
 rebuild or a changed setting changes the options and starts cold. Native
 loopback only: the engine ignores it on a server transcode and the software
 route.
+
+**Direct play turns on AetherEngine's start and seek levers** (7.83.0, all
+off upstream; ignored on a server transcode). Numbers are the engine's own,
+taken on a Mac against a throttled origin, none on an Apple TV:
+
+- `vodSegmentDuration` 1 s (`ReadAheadBufferStore.secondsPerSegment`, which
+  the read-ahead count divides by, so the two can't drift): a start or a
+  seek outside the buffer waits for whole segments. A resume went from 4.8
+  to 3.5 s at 50 Mbit/s and 1.5 to 1.1 s at 300. The engine won't cut
+  shorter than a file's keyframe interval (or 4 s without a keyframe index),
+  so a file with sparse keyframes buffers further than the setting says,
+  within the disk budget. A session kept for Resume from a 4 s build isn't
+  reused, once.
+- `vodStartsPromptly`: playback starts, and goes on after a seek, once 1.5 s
+  is buffered and filling at 1.5x, rather than when AVPlayer trusts the
+  link. Pays on a remote server (a seek at 50 Mbit/s: 4.0 to 2.8 s with the
+  1 s cut); a link that collapses right after starting can stall.
+- `boundsResumedHeadFetch`: a resume asks for 4 MB of head instead of 32,
+  so the seek to the resume point reuses the connection. Pays behind a TLS
+  proxy; costs a request only when the open reads past 4 MB.
+- Left off: `sourceTailPrefetchBytes` (an MKV's index past 64 KB costs one
+  more request at open; 512 KB on every open measured 0.06 s).
 
 **A server transcode gets 90 s to show its first frame**
 (`LoadOptions.nativeRemoteHLSReadinessBudgetSeconds`, AE#1123), twice the

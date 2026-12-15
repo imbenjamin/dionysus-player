@@ -38,11 +38,12 @@ final class ReadAheadBufferStoreTests: XCTestCase {
         XCTAssertEqual(ReadAheadBufferStore.seconds(in: defaults), 600)
     }
 
-    /// The engine counts ~4 s segments; a part segment rounds up.
+    /// The engine counts 1 s segments, the cut `makeLoadOptions` asks for;
+    /// the longest setting stays inside the engine's 2700-segment cap.
     func test_segments_forSeconds() {
-        XCTAssertEqual(ReadAheadBufferStore.segments(forSeconds: 30), 8)
-        XCTAssertEqual(ReadAheadBufferStore.segments(forSeconds: 300), 75)
-        XCTAssertEqual(ReadAheadBufferStore.segments(forSeconds: 600), 150)
+        XCTAssertEqual(ReadAheadBufferStore.segments(forSeconds: 30), 30)
+        XCTAssertEqual(ReadAheadBufferStore.segments(forSeconds: 300), 300)
+        XCTAssertEqual(ReadAheadBufferStore.segments(forSeconds: 600), 600)
     }
 
     func test_labels() {
