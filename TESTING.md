@@ -15,7 +15,7 @@ comment); "Where each thing is tested" at the end says where to look.
 | `DionysusTVTests` | `TVUnitTests` | The Apple TV app's own tests, plus the shared ones run on tvOS | Every PR |
 | `DionysusTVUITests` | `TVUITests-Smoke` | Seven Apple TV journeys: first launch to sign-in, Home, a detail page from Home and from a library, Search, the player | Every PR, tvOS 27.2; nightly on tvOS 26.5 as an allowed failure |
 | | `TVUITests` | Every Apple TV journey and audit | Nightly and PRs into `stable`, tvOS 27.2 |
-| `Scripts/ci/test_*.py` | none (`unittest`) | The CI's own scripts: the UI-test rerun and its failure classifier | Every PR, `CI scripts` job, on Linux |
+| `Scripts/ci/test_*.py` | none (`unittest`) | The CI's own scripts: the UI-test rerun and its failure classifier, and the release's App Store Connect check | Every PR, `CI scripts` job, on Linux |
 
 Unit tests run in-process with no real network and take seconds. UI tests
 (XCUITest) drive the real app in the Simulator against an in-process stub
