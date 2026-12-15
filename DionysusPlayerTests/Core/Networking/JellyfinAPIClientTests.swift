@@ -1248,6 +1248,19 @@ final class JellyfinAPIClientTests: XCTestCase {
         XCTAssertNil(URLRequest(url: normalURL!).queryDictionary["MaxFramerate"])
     }
 
+    /// #555: a 24fps film's rate reaches the request, so Jellyfin keeps
+    /// 1080p Normal at 1920 wide.
+    func test_downloadStreamURL_sendsSourceFrameRateAsMaxFramerate() async {
+        let client = makeClient()
+        let url = await client.downloadStreamURL(
+            itemID: "item-1", mediaSourceID: nil, audioStreamIndex: nil,
+            resolution: .hd1080p, preset: .normal, isSourceHDR: false,
+            sourceWidth: nil, sourceHeight: nil, sourceBitrate: nil,
+            sourceFrameRate: 23.976
+        )
+        XCTAssertEqual(URLRequest(url: url!).queryDictionary["MaxFramerate"], "24")
+    }
+
     /// A source already inside the tier asks Jellyfin to copy the video
     /// track rather than re-encode it. Two things this pins, both learned
     /// from probing a real server:

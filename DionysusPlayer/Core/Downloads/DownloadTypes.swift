@@ -213,7 +213,9 @@ struct DownloadTranscodeTarget: Equatable {
     /// costs nothing and a `libx265` server would honour it — but the
     /// efficiency gain isn't something this app currently gets.
     var videoProfile: String
-    /// Jellyfin's `MaxFramerate`, or `nil` to omit the param entirely.
+    /// Jellyfin's `MaxFramerate`, or `nil` to omit the param entirely. Also
+    /// carries the source's own frame rate; see
+    /// `DownloadTranscodeCalculator.maxFramerate(preset:sourceFrameRate:)`.
     var maxFramerate: Int?
     /// Whether the source's video track can be copied into the output MP4
     /// untouched. `DownloadTranscodeCalculator.target` has the conditions.
@@ -258,6 +260,7 @@ enum DownloadTranscodeCalculator {
         sourceHeight: Int?,
         sourceBitrate: Int?,
         sourceVideoCodec: String? = nil,
+        sourceFrameRate: Double? = nil,
         videoBitrateLadder: (DownloadResolution, DownloadBitratePreset) -> Int = { $0.videoBitrate(preset: $1) }
     ) -> DownloadTranscodeTarget {
         let maxHeight = min(resolution.maxHeight, sourceHeight ?? resolution.maxHeight)
@@ -279,12 +282,25 @@ enum DownloadTranscodeCalculator {
             maxHeight: maxHeight,
             videoBitrate: videoBitrate,
             videoProfile: "main10",
-            maxFramerate: preset.maxFramerate,
+            maxFramerate: maxFramerate(preset: preset, sourceFrameRate: sourceFrameRate),
             videoStreamCopyEligible: copyEligible,
             requestedVideoCodecs: requestedVideoCodecs(
                 streamCopyEligible: copyEligible, sourceVideoCodec: sourceVideoCodec
             )
         )
+    }
+
+    /// The preset's cap, lowered to the source's own frame rate rounded up
+    /// when that is 30fps or less (#555). Jellyfin shrinks a transcode's width
+    /// from its bitrate (`ResolutionNormalizer`), assuming 30fps unless a frame
+    /// rate is sent; told a film is 24fps, it keeps 1080p Normal at 1920 wide
+    /// instead of 1280. Rounding up keeps the cap above the source's rate, so
+    /// ffmpeg never drops a frame for it. Above 30fps the hint would shrink the
+    /// picture further, so only the preset's cap goes.
+    static func maxFramerate(preset: DownloadBitratePreset, sourceFrameRate: Double?) -> Int? {
+        guard let sourceFrameRate, sourceFrameRate > 0, sourceFrameRate <= 30 else { return preset.maxFramerate }
+        let hint = Int(sourceFrameRate.rounded(.up))
+        return min(hint, preset.maxFramerate ?? hint)
     }
 
     /// `["hevc"]`, the codec every download transcodes to. The stream-copy path
