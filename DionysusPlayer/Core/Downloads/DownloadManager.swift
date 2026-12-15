@@ -347,6 +347,11 @@ final class DownloadManager: NSObject {
         // overshoots by the weight of the audio tracks. Falls back to the
         // container figure only when no per-stream figure was reported.
         let sourceVideoBitrate = videoStream?.bitRate ?? mediaSource.bitrate
+        // The higher of the two rates Jellyfin may compare `MaxFramerate`
+        // against, so the cap never undercuts the source. Jellyfin misreads
+        // some files' average as 1000fps, hence the filter.
+        let sourceFrameRate = [videoStream?.realFrameRate, videoStream?.averageFrameRate]
+            .compactMap { $0 }.filter { $0 < 1000 }.max()
         // One per download, threaded through both the stream request and the
         // keep-alive ping loop (see `JellyfinAPIClient.pingDownloadTranscode`).
         let playSessionId = UUID().uuidString
@@ -356,14 +361,14 @@ final class DownloadManager: NSObject {
             resolution: resolution, preset: preset, isSourceHDR: isSourceHDR,
             sourceWidth: videoStream?.width, sourceHeight: videoStream?.height,
             sourceBitrate: sourceVideoBitrate, sourceVideoCodec: videoStream?.codec,
-            playSessionId: playSessionId
+            sourceFrameRate: sourceFrameRate, playSessionId: playSessionId
         ) else { throw DownloadError.invalidDownloadURL }
 
         let target = DownloadTranscodeCalculator.target(
             resolution: resolution, preset: preset, isSourceHDR: isSourceHDR,
             sourceWidth: videoStream?.width, sourceHeight: videoStream?.height,
             sourceBitrate: sourceVideoBitrate, sourceVideoCodec: videoStream?.codec,
-            videoBitrateLadder: DownloadQualityLadderStore().videoBitrate(resolution:preset:)
+            sourceFrameRate: sourceFrameRate, videoBitrateLadder: DownloadQualityLadderStore().videoBitrate(resolution:preset:)
         )
 
         let metadata = DownloadedItemMetadata(

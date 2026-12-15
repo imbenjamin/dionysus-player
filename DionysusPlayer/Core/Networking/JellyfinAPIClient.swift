@@ -977,6 +977,7 @@ actor JellyfinAPIClient {
         sourceHeight: Int?,
         sourceBitrate: Int?,
         sourceVideoCodec: String? = nil,
+        sourceFrameRate: Double? = nil,
         playSessionId: String? = nil
     ) -> URL? {
         guard var components = URLComponents(
@@ -992,6 +993,7 @@ actor JellyfinAPIClient {
             sourceHeight: sourceHeight,
             sourceBitrate: sourceBitrate,
             sourceVideoCodec: sourceVideoCodec,
+            sourceFrameRate: sourceFrameRate,
             videoBitrateLadder: DownloadQualityLadderStore().videoBitrate(resolution:preset:)
         )
 
