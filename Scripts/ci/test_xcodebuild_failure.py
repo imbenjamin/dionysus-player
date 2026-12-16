@@ -32,6 +32,10 @@ both. Where a fixture is not a real excerpt its name starts `handmade-`.
 - runner-failed-to-initialize.log: job from the iPad UI test run (iOS 18.6,
   2026-11-03), the Test step's output from its start, the runner timing out
   waiting for its AX loaded notification before any test ran.
+- runner-lost-the-simulator.log: job 153302781370 (nightly tvOS 26.5 smoke,
+  2026-12-16), test-attempt-1.log from "Testing started". CoreSimulatorService
+  restarted, the Simulator read Shutdown, and the runner never connected; no
+  test ran.
 - handmade-signature-after-a-test-failure.log: raw xcodebuild stdout (as
   run-test-plan.sh tees it) in which a test ran and failed and the runner then
   exited with an infrastructure signature.
@@ -80,6 +84,12 @@ class ClassifyTests(unittest.TestCase):
             ("infrastructure", "The test runner failed to initialize for UI testing"),
         )
 
+    def test_runnerThatLostTheSimulator_isInfrastructure(self):
+        self.assertEqual(
+            classify(fixture("runner-lost-the-simulator.log")),
+            ("infrastructure", "Failed to establish communication with the test runner"),
+        )
+
     def test_assertionFailure_isTest(self):
         log = fixture("assertion-failure.log")
         self.assertIn("XCTAssertTrue failed", log)
@@ -113,7 +123,7 @@ class ClassifyTests(unittest.TestCase):
                 log = f"Testing failed:\n\tRunner (1) encountered an error ({signature} …)\n"
                 self.assertEqual(classify(log), ("infrastructure", signature))
 
-    def test_theSixSignatures(self):
+    def test_theSevenSignatures(self):
         self.assertEqual(
             SIGNATURES,
             (
@@ -123,6 +133,7 @@ class ClassifyTests(unittest.TestCase):
                 "Test runner never began executing tests",
                 "The test runner crashed while preparing to run tests",
                 "The test runner failed to initialize for UI testing",
+                "Failed to establish communication with the test runner",
             ),
         )
 

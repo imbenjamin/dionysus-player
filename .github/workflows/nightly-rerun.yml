@@ -1,0 +1,47 @@
+name: Rerun the nightly
+
+# Reruns a failed nightly's failed and cancelled jobs once, as
+# `gh run rerun <id> --failed` by hand did. Most red nightlies are jobs no
+# macOS runner picked up ("The job was not acquired by Runner of type hosted
+# even after multiple attempts": 4 jobs on 2026-12-16, about 10 on each of
+# the two nights before), which no retry inside a job reaches.
+#
+# Only the first attempt is rerun, so a second failure stays red: a real
+# break fails both. Only a run that ended `failure`, never `cancelled`: a
+# whole nightly is cancelled when a newer one replaces it
+# (`cancel-in-progress`), and rerunning it would cancel that one in turn.
+# Jobs GitHub cancels for want of a runner leave the run `failure`.
+#
+# `workflow_run` fires only from this file on the default branch, so it
+# can't be tried from a branch; `workflow_dispatch` with a run id runs the
+# same step by hand.
+on:
+  workflow_run:
+    workflows: ["Nightly UI tests"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      run-id:
+        description: The nightly run whose failed jobs to rerun
+        required: true
+
+permissions:
+  actions: write
+
+jobs:
+  rerun:
+    name: Rerun failed jobs
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'failure' &&
+       github.event.workflow_run.run_attempt == 1)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Rerun failed jobs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run-id || github.event.workflow_run.id }}
+        run: |
+          gh run rerun "$RUN_ID" --failed --repo "$GITHUB_REPOSITORY"
+          echo "Reran the failed jobs of $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" >> "$GITHUB_STEP_SUMMARY"
