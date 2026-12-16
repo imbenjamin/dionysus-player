@@ -73,14 +73,14 @@ start_hub() {
   [ -n "$pid" ] || { echo "::error::Device Hub didn't start." >&2; exit 1; }
 }
 
+# pkill, not an AppleScript quit: that needs Automation access, which the
+# runner's bash may not have, and the simulator is rebooted next anyway.
 quit_hub() {
-  osascript -e 'quit app id "com.apple.dt.Devices"' > /dev/null 2>&1 || true
+  pkill -x DeviceHub || true
   for _ in $(seq 1 30); do
     pgrep -x DeviceHub > /dev/null || return 0
     sleep 1
   done
-  pkill -x DeviceHub || true
-  sleep 2
 }
 
 start_hub

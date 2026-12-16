@@ -1137,7 +1137,7 @@ fails every attempt is broken, not flaky.
   (`nightly-rerun.yml`, on `workflow_run`; 2026-12-16): most red nightlies
   were jobs no runner picked up. Only the first attempt, and only a run that
   ended `failure` (a nightly `cancelled` by a newer one is left alone). It
-  fires only from `develop`'s copy; dispatch it with a run id to try it. A retry never hides a
+  works only from `develop`'s copy, which can also be dispatched with a run id. A retry never hides a
   flake: the job summary's "Flaky" list and a `::warning title=Flaky test::`
   annotation name it.
 - **First response.** Read the job's summary, then `gh run view <id>

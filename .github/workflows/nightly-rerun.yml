@@ -12,9 +12,9 @@ name: Rerun the nightly
 # (`cancel-in-progress`), and rerunning it would cancel that one in turn.
 # Jobs GitHub cancels for want of a runner leave the run `failure`.
 #
-# `workflow_run` fires only from this file on the default branch, so it
-# can't be tried from a branch; `workflow_dispatch` with a run id runs the
-# same step by hand.
+# Both triggers work only once this file is on the default branch, so it
+# can't be tried from a branch; after that, `workflow_dispatch` with a run id
+# runs the same step by hand.
 on:
   workflow_run:
     workflows: ["Nightly UI tests"]
