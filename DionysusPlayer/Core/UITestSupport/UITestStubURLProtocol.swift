@@ -215,6 +215,13 @@ final class UITestStubURLProtocol: URLProtocol, @unchecked Sendable {
             return
         }
 
+        if scenario == .failingPlayerEpisodes, path.hasSuffix("/Episodes"),
+           URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?
+            .contains(where: { $0.name.caseInsensitiveCompare("SeasonId") == .orderedSame }) != true {
+            finish(.success((500, Data("{}".utf8), "application/json")))
+            return
+        }
+
         if scenario == .failingLibrary, path.hasSuffix("/Items"),
            URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?
             .contains(where: { $0.name.caseInsensitiveCompare("ParentId") == .orderedSame && $0.value == UITestFixtureIdentity.moviesLibraryID }) == true {
@@ -611,7 +618,7 @@ final class UITestStubURLProtocol: URLProtocol, @unchecked Sendable {
              .slowLogoImage, .slowSubtitleFonts, .showWithoutEpisodes, .customHTTPPort,
              .quickConnectDisabled, .quickConnectExpiring, .quickConnectPending, .hiddenUsers, .slowScan,
              .slowVideoDownload, .slowPlaybackInfo, .slowBoxSet, .emptyBoxSet, .slowItems, .manyLibraries, .manyUsers,
-             .slowPublicUsers, .slowSignIn, .revokedSessions, .showTrailers:
+             .slowPublicUsers, .slowSignIn, .revokedSessions, .showTrailers, .failingPlayerEpisodes:
             return nil
         case .largeCast, .noBackdrop, .missingTileArtwork, .manyGenres, .failingLibrary, .failingHome, .thinDynamicRails, .decadeRails, .skipIntro, .earlyCredits,
              .audioOffsetUnavailable, .transcode, .rebuffering, .slowSeek, .introBeforeResume,

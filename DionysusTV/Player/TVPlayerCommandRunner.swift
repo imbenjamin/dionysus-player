@@ -6,6 +6,9 @@ struct TVPlayerCommandRunner {
     let viewModel: PlayerViewModel
     let close: () -> Void
     let playNext: () -> Void
+    /// A pick from the Episodes tab (#33): the host decides its version and
+    /// plays it in place.
+    var playEpisode: (String) -> Void = { _ in }
 
     func run(_ commands: [TVPlayerCommand]) {
         for command in commands {
@@ -34,6 +37,11 @@ struct TVPlayerCommandRunner {
             case .stepBrightness(let step):
                 viewModel.nightMode.setBrightnessPercent(viewModel.nightMode.settings.brightnessPercent + step)
             case .setBrightness(let percent): viewModel.nightMode.setBrightnessPercent(percent)
+            case .selectEpisodeSeason(let index): viewModel.episodeList?.selectSeason(at: index)
+            case .playEpisode(let id): playEpisode(id)
+            case .retryEpisodes:
+                let list = viewModel.episodeList
+                Task { await list?.load() }
             case .close: close()
             }
         }

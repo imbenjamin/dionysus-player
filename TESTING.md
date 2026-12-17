@@ -406,6 +406,7 @@ JSON, so a DTO change is a compile error rather than silent rot.
 | `slowVideoDownload` | A download's stream held, so the tab can be opened mid-download |
 | `slowPlaybackInfo` | `/PlaybackInfo` held, so the Apple TV player can close while loading |
 | `failingDetail` / `failingHome` / `failingLibrary` | `movie-03`'s item, Home's hero query, or the Movies listing answers 500 |
+| `failingPlayerEpisodes` | A whole show's episode listing (no season) answers 500: the player's episode list (#33) offers Retry |
 | `slowBoxSet` / `emptyBoxSet` | The box set held, or empty |
 | `slowItems` | Every list of items held (Home and a library loading on Apple TV) |
 | `slowPublicUsers` | `/Users/Public` held, so Change Server can be checked while Who's Watching? loads (Apple TV) |

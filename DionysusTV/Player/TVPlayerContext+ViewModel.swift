@@ -9,6 +9,7 @@ extension TVPlayerContext {
         currentTime = viewModel.currentTime
         duration = viewModel.duration
         chapterStarts = viewModel.chapters.map(\.startSeconds)
+        episodes = EpisodeList(viewModel.episodeList)
         let audio = viewModel.audioTracks
         audioTrackIDs = audio.map(\.id)
         selectedAudioIndex = audio.firstIndex(where: \.isSelected)
@@ -55,5 +56,20 @@ extension TVPlayerContext {
         case .ended: .ended
         case .failed: .failed
         }
+    }
+}
+
+extension TVPlayerContext.EpisodeList {
+    @MainActor
+    init?(_ list: PlayerEpisodeListViewModel?) {
+        guard let list else { return nil }
+        let sections = list.sections.count
+        self.init(
+            seasonCount: sections > 1 ? sections : 0,
+            selectedSeasonIndex: list.selectedSeasonIndex,
+            ids: list.selectedEpisodes.map(\.id),
+            currentIndex: list.currentIndexInSelectedSeason,
+            failed: list.state == .failed
+        )
     }
 }

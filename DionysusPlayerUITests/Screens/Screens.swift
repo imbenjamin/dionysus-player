@@ -1149,6 +1149,14 @@ struct PlayerScreen: Screen {
     func chapterOption(_ index: Int) -> XCUIElement {
         app.buttons[A11yID.Player.chapterOption(index)]
     }
+
+    // MARK: Episodes (#33)
+
+    var episodesButton: XCUIElement { app.buttons[A11yID.Player.episodesButton] }
+    var episodeList: XCUIElement { app.descendants(matching: .any)[A11yID.Player.episodeList] }
+    var episodesRetry: XCUIElement { app.buttons[A11yID.Player.episodesRetry] }
+    func episodeRow(_ id: String) -> XCUIElement { app.buttons[A11yID.Player.episodeRow(id)] }
+    func episodeSeasonTab(_ index: Int) -> XCUIElement { app.buttons[A11yID.Player.episodeSeasonTab(index)] }
 }
 
 // MARK: - Asset detail (download)

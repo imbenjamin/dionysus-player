@@ -227,6 +227,29 @@ final class MediaVersionJourneyTests: UITestCase {
         assertPlaying("1080p")
     }
 
+    /// An episode picked from the player's list (#33) is a row play, not an
+    /// advance: S1:E2 has two versions and no resume point, so it asks once
+    /// the player has closed, though S1:E1 played in 1080p and S1:E2 has it.
+    func test_episodePickedInPlayer_asksForItsVersion() {
+        let episodeOne = UITestFixtureIdentity.episodeID(season: 1, episode: 1)
+        let episodeTwo = UITestFixtureIdentity.episodeID(season: 1, episode: 2)
+        let detail = openFromHome(episodeOne)
+        detail.playButton.tap()
+        detail.versionOption("\(episodeOne)-1080p").awaitExistence("the version question on Resume")
+        detail.versionOption("\(episodeOne)-1080p").tap()
+        let player = PlayerScreen(app: app)
+        player.awaitControls()
+
+        player.episodesButton.tap()
+        let pick = player.episodeRow(episodeTwo)
+        pick.awaitExistence("S1:E2's row")
+        pick.tap()
+
+        detail.versionOption("\(episodeTwo)-1080p").awaitExistence("the version question for the pick")
+        detail.versionOption("\(episodeTwo)-1080p").tap()
+        assertPlaying("1080p")
+    }
+
     /// The scrubber's position in seconds ("12:03" or "1:12:03"), or `nil`
     /// before it reads as a time (as `PlayerJourneyTests` reads it).
     private func position(_ player: PlayerScreen) -> Double? {

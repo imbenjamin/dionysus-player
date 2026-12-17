@@ -92,6 +92,31 @@ stack at accessibility text sizes, where the thumbnail is also capped.
 at `accessibility1` (#494): at AX XXXL it was as tall as the space above the
 scrubber and covered the transport wherever it sat.
 
+## Episodes (#33)
+
+**An episode played on its own gets an episode list in the player**
+(`PlayerEpisodeListViewModel`, made by `PlayerViewModel` only when
+`offers(item:trailerTitle:playbackQueue:)` allows): never a movie, a trailer
+or a playlist session (a pick would leave the queue with nothing next;
+Benjamin, 2026-12-17), and only when the show has another episode to offer.
+Streaming, it is the whole show in one request, missing (`Virtual`) episodes
+skipped, as season tabs opening on the playing episode's season (every time:
+the season browsed resets as the list closes); a download
+lists the show's other downloads only, never the server's. iOS draws it as
+`EpisodeListOverlay`, under its own button in the chapter picker's row; the
+Apple TV as the panel's Episodes tab (`DionysusTV/CLAUDE.md`). The playing
+episode is marked "Playing" and picking it does nothing.
+
+**A pick is a row play, not an advance**: the version rule is a row's
+(`MediaVersionResolver`), so a title with two versions and no resume point
+asks, even where auto-advance would have carried the label over. **iOS hands
+off**: the player closes and saves progress as Close does, then the page
+starts the pick (`PlayerView.onRequestEpisode`, wired by `ShowDetailView`; a
+download through `onRequestNextDownload(id, false)`, which never deletes), so
+any version question shows on the page. **The Apple TV plays it in place**
+(`TVPlayerHostController.playChosenEpisode`), asking over the player as
+auto-advance does. A pick that answers 404 shows the usual error.
+
 ## Reporting a stop
 
 **A stop is reported only after a start** (`PlayerViewModel.stop()`).

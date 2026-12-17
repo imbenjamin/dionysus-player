@@ -37,6 +37,40 @@ final class PlayerViewModelOfflineTests: XCTestCase {
         return (viewModel, engine)
     }
 
+    // MARK: Episode list (#33)
+
+    private func downloadedEpisode(_ id: String, episode: Int, series: String = "show") -> DownloadedItem {
+        DownloadTestHelpers.makeItem(
+            itemID: id, status: .completed, kind: .episode, seriesID: series, seasonID: "season-1",
+            seasonNumber: 1, episodeNumber: episode
+        )
+    }
+
+    func test_offlineEpisodeList_nilWhenNoOtherDownloadedEpisode() async {
+        let store = DownloadTestHelpers.makeInMemoryStore()
+        let item = downloadedEpisode("e1", episode: 1)
+        store.insert(item)
+        store.insert(downloadedEpisode("x", episode: 2, series: "other"))
+        let (viewModel, _) = makeOfflineViewModel(downloadedItem: item, store: store)
+
+        await viewModel.start()
+
+        XCTAssertNil(viewModel.episodeList)
+    }
+
+    func test_offlineEpisodeList_listsDownloadedEpisodes() async {
+        let store = DownloadTestHelpers.makeInMemoryStore()
+        let item = downloadedEpisode("e2", episode: 2)
+        store.insert(item)
+        store.insert(downloadedEpisode("e1", episode: 1))
+        let (viewModel, _) = makeOfflineViewModel(downloadedItem: item, store: store)
+
+        await viewModel.start()
+
+        XCTAssertEqual(viewModel.episodeList?.episodes.map(\.id), ["e1", "e2"])
+        XCTAssertEqual(viewModel.episodeList?.currentIndex, 1)
+    }
+
     func test_startOffline_loadsLocalFileURLForTheStoredVideoPath() async {
         let store = DownloadTestHelpers.makeInMemoryStore()
         let item = DownloadTestHelpers.makeItem(itemID: "item-1")

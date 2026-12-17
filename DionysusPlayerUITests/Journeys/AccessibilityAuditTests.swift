@@ -489,6 +489,21 @@ final class AccessibilityAuditTests: UITestCase {
         try auditCurrentScreen()
     }
 
+    /// The episode list (#33), with its season tabs and the playing row.
+    func testEpisodeListHasNoAccessibilityIssues() throws {
+        launch()
+        let home = HomeScreen(app: app)
+        home.awaitLoaded()
+        home.openItem(UITestFixtureIdentity.episodeID(season: 1, episode: 1))
+        AssetDetailScreen(app: app).play()
+        let player = PlayerScreen(app: app)
+        player.awaitControls()
+        player.episodesButton.tap()
+        player.episodeRow(UITestFixtureIdentity.episodeID(season: 1, episode: 2)).awaitExistence("S1:E2's row")
+
+        try auditCurrentScreen()
+    }
+
     /// Stats for Nerds on its first page (TQ-23).
     func testPlaybackStatsHaveNoAccessibilityIssues() throws {
         let player = openPlayer()

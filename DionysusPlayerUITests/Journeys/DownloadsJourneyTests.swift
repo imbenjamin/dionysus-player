@@ -239,9 +239,10 @@ final class DownloadsJourneyTests: UITestCase {
     /// Up Next card shows about 5 s into S1:E1 and counts down 10 s. Opens
     /// S1:E1's downloaded page from the show and plays it.
     private func playDownloadedEpisodeOneOffline(
+        scenario: String = "earlyCredits",
         download: () -> Void, file: StaticString = #filePath, line: UInt = #line
     ) -> (DownloadsScreen, PlayerScreen) {
-        launch(scenario: "earlyCredits")
+        launch(scenario: scenario)
         download()
         let downloads = relaunchOffline()
         downloads.showRow(seriesID: UITestFixtureIdentity.seriesID)
@@ -265,6 +266,47 @@ final class DownloadsJourneyTests: UITestCase {
         app.buttons[A11yID.Downloads.detailDeleteButton(episodeTwo)]
             .awaitExistence("S1:E2's page: the page followed playback")
         app.navigationBackButton.tap()
+    }
+
+    /// Offline, the player's episode list (#33) holds the downloaded
+    /// episodes only: Season 1 is downloaded and Season 2 isn't, so there
+    /// are no season tabs and no Season 2 rows. A pick plays offline, and
+    /// the page follows it.
+    func testADownloadsEpisodeListShowsOnlyDownloadedEpisodes() {
+        let episodeThree = UITestFixtureIdentity.episodeID(season: 1, episode: 3)
+        let (_, player) = playDownloadedEpisodeOneOffline(scenario: "standard") { downloadSeasons(["season-1"]) }
+        player.episodesButton.tap()
+        player.episodeList.awaitExistence("the episode list, offline")
+        for id in [episodeOne, episodeTwo, episodeThree] {
+            player.episodeRow(id).awaitExistence("\(id)'s row: it's downloaded")
+        }
+        XCTAssertFalse(
+            player.episodeRow(UITestFixtureIdentity.episodeID(season: 2, episode: 1)).exists,
+            "Season 2 isn't downloaded, so it isn't listed"
+        )
+        XCTAssertFalse(player.episodeSeasonTab(0).exists, "one season downloaded: no season tabs")
+
+        player.episodeRow(episodeThree).tap()
+        player.episodeList.awaitDisappearance("the list, once an episode is picked")
+        // The new session is told by its list: S1:E3 marked as playing.
+        let deadline = Date().addingTimeInterval(UITestCase.defaultTimeout)
+        var reopened = false
+        while !reopened, Date() < deadline {
+            if player.episodesButton.exists, player.episodesButton.isHittable {
+                if !player.episodeList.exists { player.episodesButton.tap() }
+                reopened = player.episodeRow(episodeThree).waitForExistence(timeout: 2)
+                    && player.episodeRow(episodeThree).isSelected
+            }
+            if !reopened { RunLoop.current.run(until: Date().addingTimeInterval(0.25)) }
+        }
+        XCTAssertTrue(reopened, "the player opens again on S1:E3, offline")
+        // A tap outside the list lands on its catcher and closes only the list.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
+        player.episodeList.awaitDisappearance("the list, tapped away")
+        player.close()
+        player.closeButton.awaitDisappearance("the player")
+        app.buttons[A11yID.Downloads.detailDeleteButton(episodeThree)]
+            .awaitExistence("S1:E3's page: the pick played, and the page followed it")
     }
 
     func test_offlineNextUp_deleteAndPlayNext_playsTheNext_landsOnIt_andDeletesTheFinished() {

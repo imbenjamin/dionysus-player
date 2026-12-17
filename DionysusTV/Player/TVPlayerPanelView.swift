@@ -7,6 +7,7 @@ extension TVPanelTab {
         case .chapters: String(localized: "Chapters")
         case .audio: String(localized: "Audio")
         case .subtitles: String(localized: "Subtitles")
+        case .episodes: String(localized: "Episodes")
         case .night: String(localized: "Night")
         }
     }
@@ -91,6 +92,7 @@ struct TVPlayerPanelView: View {
         case .subtitles:
             trackList(rows: [(String(localized: "Off"), nil, !viewModel.subtitleTracks.contains(where: \.isSelected))]
                 + viewModel.subtitleTracks.map { ($0.title, $0.metadata, $0.isSelected) })
+        case .episodes: episodesContent
         case .night: nightContent
         }
     }
@@ -181,7 +183,7 @@ struct TVPlayerPanelView: View {
                     }
                 }
             }
-            .frame(width: 380, height: 214)
+            .frame(width: 320, height: 180)
             .clipShape(RoundedRectangle(cornerRadius: 18))
             .overlay(RoundedRectangle(cornerRadius: 18).stroke(Color.white, lineWidth: focused ? 4 : 0))
             .scaleEffect(focused ? 1.06 : 1)
@@ -199,7 +201,7 @@ struct TVPlayerPanelView: View {
             }
             Text(TVPlaybackTimeFormat.string(chapter.startSeconds)).font(.caption2).foregroundStyle(.secondary)
         }
-        .frame(width: 380, alignment: .leading)
+        .frame(width: 320, alignment: .leading)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(chapter.name)
         // Spoken, not "0:00": read as a clock it was "0 01" (M5 review).

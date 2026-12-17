@@ -113,6 +113,10 @@ final class PlayerViewModel {
     /// Movie. Otherwise, for an episode, `JellyfinAPIClient.nextEpisode(...)`
     /// rather than `nextUp(...)`, which can't answer this reliably mid-playback.
     private(set) var nextEpisode: MediaItem?
+    /// The show's episodes, for the player's Episodes button (iOS) and tab
+    /// (Apple TV), #33. `nil` unless `PlayerEpisodeListViewModel.offers`
+    /// allows it; offline, also `nil` with no other episode downloaded.
+    private(set) var episodeList: PlayerEpisodeListViewModel?
     /// Set by the Up Next card's Cancel button. Once true,
     /// `nextUpSecondsRemaining` stays `nil` for the rest of this item's playback
     /// even if a backward scrub re-enters the countdown window — cancelling the
@@ -757,6 +761,7 @@ final class PlayerViewModel {
             engine.setNowPlayingInfo(title: text.title, subtitle: text.subtitle, artwork: nil)
             loadNowPlayingArtwork(for: mediaItem)
             loadNextUpItem(for: mediaItem, images: images)
+            loadEpisodeList(for: mediaItem, images: images)
             loadMediaSegments(for: mediaItem)
 
             // A `DeviceProfile` is built only in "Allow Transcoding" mode; `nil`
@@ -941,6 +946,11 @@ final class PlayerViewModel {
             nextEpisode = Self.offlineMediaItem(for: next)
             nextEpisodeImageFileURL = (next.thumbImagePath ?? next.backdropImagePath ?? next.posterImagePath)
                 .map(DownloadFileStore.url(forRelativePath:))
+        }
+        if let downloadStore,
+           PlayerEpisodeListViewModel.offers(item: mediaItem, trailerTitle: trailerTitle, playbackQueue: playbackQueue) {
+            let list = PlayerEpisodeListViewModel(offline: downloadedItem, among: downloadStore.allItems())
+            episodeList = list.hasOtherEpisodes ? list : nil
         }
         // The same `logoImagePath` to file-URL resolution
         // `DownloadedAssetDetailView` uses; `nil` when this download has no logo.
@@ -1128,6 +1138,18 @@ final class PlayerViewModel {
             self?.nextEpisode = next
             self?.loadNextItemVersions(for: next)
         }
+    }
+
+    /// Fire-and-forget, like `loadNextUpItem(for:images:)`: a failed fetch
+    /// shows in the list, which offers Retry.
+    private func loadEpisodeList(for item: MediaItem, images: ImageURLBuilder) {
+        guard PlayerEpisodeListViewModel.offers(item: item, trailerTitle: trailerTitle, playbackQueue: playbackQueue),
+              let seriesID = item.dto.seriesId else { return }
+        let list = PlayerEpisodeListViewModel(
+            client: client, userID: userID, seriesID: seriesID, currentEpisodeID: item.id, images: images
+        )
+        episodeList = list
+        Task { await list.load() }
     }
 
     /// Fills `nextItemVersions` for `nextItemVersionChoice`. A season's

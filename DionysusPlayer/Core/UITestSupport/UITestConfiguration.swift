@@ -189,6 +189,11 @@ enum UITestScenario: String {
     /// its Apple TV page fails to load and offers Retry.
     case failingLibrary
 
+    /// `.standard`, but listing a whole show's episodes (`/Shows/{id}/Episodes`
+    /// with no season) answers 500, so the player's episode list (#33) fails
+    /// and offers Retry. A season's listing, which the show page uses, works.
+    case failingPlayerEpisodes
+
     /// `.standard`, but Home's hero query (`/Users/{id}/Items` sorted at
     /// random) answers 500, which fails Home's whole first load, so its Apple
     /// TV page offers Retry. The libraries still load, so the sidebar works.

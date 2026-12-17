@@ -108,6 +108,74 @@ final class PlayerPanelJourneyTests: TVUITestCase {
         XCTAssertTrue(app.descendants(matching: .any)[A11yID.Player.styledSubtitle].waitForExistence(timeout: 10))
     }
 
+    // MARK: Episodes (#33)
+
+    /// The tab opens on the episode playing, its season tabs follow focus,
+    /// and Select on another episode plays it in the same player.
+    func test_episodes_opensOnTheCurrentEpisode_seasonsFollowFocus_andSelectPlaysInPlace() {
+        let app = openEpisodeOne(scenario: "standard", extraArguments: keepTransportUp)
+        press(.down)
+        XCTAssertTrue(waitForPlayerFocus(app, "tab.info"))
+        // Info, Chapters, Audio, Subtitles, Episodes.
+        press(.right, times: 4)
+        XCTAssertTrue(waitForPlayerFocus(app, "tab.episodes"))
+        press(.down)
+        // Two season tabs (rows 0 and 1), then Season 1's episodes: S1:E1 is row 2.
+        XCTAssertTrue(waitForPlayerFocus(app, "content.episodes.2"), "Focus starts on the episode playing")
+        XCTAssertTrue(app.descendants(matching: .any)[A11yID.TV.Player.panelRow("episodes", 2)].isSelected)
+
+        press(.up)
+        XCTAssertTrue(waitForPlayerFocus(app, "content.episodes.0"), "Up reaches the season on show")
+        press(.right)
+        XCTAssertTrue(waitForPlayerFocus(app, "content.episodes.1"))
+        let firstTile = app.descendants(matching: .any)[A11yID.TV.Player.panelRow("episodes", 2)]
+        XCTAssertTrue(poll(timeout: 3) { firstTile.label.contains("season 2") }, "Season 2's episodes show: \(firstTile.label)")
+
+        let title = app.descendants(matching: .any)[A11yID.TV.Player.titleBlock]
+        let before = title.label
+        press(.down)
+        XCTAssertTrue(waitForPlayerFocus(app, "content.episodes.2"))
+        press(.right)
+        XCTAssertTrue(waitForPlayerFocus(app, "content.episodes.3"))
+        press(.select)
+        XCTAssertTrue(poll(timeout: 3) { !app.descendants(matching: .any)[A11yID.TV.Player.panel].exists }, "A pick closes the panel")
+        XCTAssertTrue(poll(timeout: 10) { title.exists && title.label != before }, "S2:E2 plays: \(title.label)")
+        XCTAssertTrue(app.descendants(matching: .any)[A11yID.TV.Player.focus].exists, "…in the same player")
+    }
+
+    /// Season 2 browsed, then the tab left without a pick: coming back, Down
+    /// lands on the playing episode again, in its own season.
+    func test_episodes_reopensOnThePlayingEpisodesSeason() {
+        let app = openEpisodeOne(scenario: "standard", extraArguments: keepTransportUp)
+        press(.down)
+        XCTAssertTrue(waitForPlayerFocus(app, "tab.info"))
+        press(.right, times: 4)
+        XCTAssertTrue(waitForPlayerFocus(app, "tab.episodes"))
+        press(.down)
+        XCTAssertTrue(waitForPlayerFocus(app, "content.episodes.2"))
+        press(.up)
+        press(.right)
+        XCTAssertTrue(waitForPlayerFocus(app, "content.episodes.1"), "Season 2's tab")
+        press(.up)
+        XCTAssertTrue(waitForPlayerFocus(app, "tab.episodes"))
+        press(.left)
+        XCTAssertTrue(waitForPlayerFocus(app, "tab.subtitles"))
+        press(.right)
+        XCTAssertTrue(waitForPlayerFocus(app, "tab.episodes"))
+        press(.down)
+        XCTAssertTrue(waitForPlayerFocus(app, "content.episodes.2"))
+        let tile = app.descendants(matching: .any)[A11yID.TV.Player.panelRow("episodes", 2)]
+        XCTAssertTrue(poll(timeout: 3) { tile.isSelected }, "S1:E1, playing, has focus again")
+    }
+
+    func test_movie_hasNoEpisodesTab() {
+        let app = openPlayer(extraArguments: keepTransportUp)
+        press(.down)
+        XCTAssertTrue(waitForPlayerFocus(app, "tab.info"))
+        XCTAssertTrue(app.descendants(matching: .any)[A11yID.TV.Player.panelTab("night")].exists)
+        XCTAssertFalse(app.descendants(matching: .any)[A11yID.TV.Player.panelTab("episodes")].exists)
+    }
+
     func test_menu_closesThePanel_thenHidesTheTransport_thenClosesThePlayer() {
         let app = openPlayer(extraArguments: keepTransportUp)
         press(.down)
