@@ -62,14 +62,28 @@ state() {
     "$work/orientation.json")
 }
 
-if ! pgrep -x DeviceHub > /dev/null; then open -a "$hub"; fi
-pid=""
-for _ in $(seq 1 60); do
-  pid=$(pgrep -x DeviceHub | head -1 || true)
-  [ -n "$pid" ] && break
-  sleep 1
-done
-[ -n "$pid" ] || { echo "::error::Device Hub didn't start." >&2; exit 1; }
+start_hub() {
+  if ! pgrep -x DeviceHub > /dev/null; then open -a "$hub"; fi
+  pid=""
+  for _ in $(seq 1 60); do
+    pid=$(pgrep -x DeviceHub | head -1 || true)
+    [ -n "$pid" ] && break
+    sleep 1
+  done
+  [ -n "$pid" ] || { echo "::error::Device Hub didn't start." >&2; exit 1; }
+}
+
+# pkill, not an AppleScript quit: that needs Automation access, which the
+# runner's bash may not have, and the simulator is rebooted next anyway.
+quit_hub() {
+  pkill -x DeviceHub || true
+  for _ in $(seq 1 30); do
+    pgrep -x DeviceHub > /dev/null || return 0
+    sleep 1
+  done
+}
+
+start_hub
 
 # Waits for Device Hub's window to show the Duo's pose buttons: it can take
 # a while to show a newly booted simulator, first the window (the helper
@@ -129,28 +143,48 @@ set_pose() {
   [ "$active" = "$want_active" ] && [ "$held" = "$want_held" ]
 }
 
-# The simulator can stop following Device Hub: Device Hub draws the pose
-# pressed while the phone keeps the display it had, or none at all (seen on
-# a runner before anything was pressed, and once locally). Pressing again
-# doesn't move it; rebooting the simulator does, and also gets Device Hub
-# to draw a device whose buttons never showed.
-if ! { await_buttons && set_pose; }; then
-  echo "The pose didn't take; rebooting $name and trying again."
+reboot_simulator() {
   xcrun devicectl device info displays -d "$udid" || true
-  xcrun simctl shutdown "$udid"
+  # Already down after Device Hub quits, which shuts its simulator down.
+  xcrun simctl shutdown "$udid" 2> /dev/null || true
   xcrun simctl boot "$udid"
   xcrun simctl bootstatus "$udid" -b > /dev/null
   # A newly booted Duo shows no display for a while, and ignores a pose
   # pressed until it does.
   wait_until 120 '[ "$active" != none ]'
-  if ! await_buttons; then
-    echo "::error::Device Hub's pose buttons for $name weren't found, even after a reboot." >&2
-    exit 1
-  fi
-  if ! set_pose; then
-    echo "::error::The iPhone Duo didn't take the $pose pose: $active display active, held $held (wanted $want_active, $want_held)." >&2
-    xcrun devicectl device info displays -d "$udid" >&2 || true
-    exit 1
+}
+
+# The simulator can stop following Device Hub: Device Hub draws the pose
+# pressed while the phone keeps the display it had, or none at all (seen on
+# a runner before anything was pressed, and once locally). Pressing again
+# doesn't move it; rebooting the simulator usually does, and also gets
+# Device Hub to draw a device whose buttons never showed. When that doesn't
+# either (nightly of 2026-12-16: book pressed, the outer display kept, before
+# and after a reboot), Device Hub is quit and relaunched for a last try, on
+# CI only.
+if ! { await_buttons && set_pose; }; then
+  echo "The pose didn't take; rebooting $name and trying again."
+  reboot_simulator
+  if ! { await_buttons && set_pose; }; then
+    # CI only: a fresh Device Hub connects to every paired network device,
+    # which on a Mac wakes its Apple TVs (and their TVs, over CEC).
+    if [ "${GITHUB_ACTIONS:-}" != true ]; then
+      echo "::error::The iPhone Duo didn't take the $pose pose: $active display active, held $held (wanted $want_active, $want_held). Off CI, Device Hub isn't restarted for a last try." >&2
+      exit 1
+    fi
+    echo "The pose didn't take after the reboot; restarting Device Hub, rebooting $name and trying a last time."
+    quit_hub
+    start_hub
+    reboot_simulator
+    if ! await_buttons; then
+      echo "::error::Device Hub's pose buttons for $name weren't found, even after restarting it." >&2
+      exit 1
+    fi
+    if ! set_pose; then
+      echo "::error::The iPhone Duo didn't take the $pose pose: $active display active, held $held (wanted $want_active, $want_held)." >&2
+      xcrun devicectl device info displays -d "$udid" >&2 || true
+      exit 1
+    fi
   fi
 fi
 echo "The iPhone Duo is $pose."

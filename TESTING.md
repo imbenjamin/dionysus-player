@@ -659,7 +659,7 @@ false` and an async `setUp`, `tearDown` or test has its runner terminated at
 its first failure, so the plan's `retryOnFailure` never runs (Apple's known
 issue 108565878, [forum thread 809989](https://developer.apple.com/forums/thread/809989));
 until 2026-10-09 every iOS UI failure in CI was final. A retried failure shows
-as "Iteration 2 of 3" in the log.
+as "Iteration 2 of 5" in a nightly's log (five attempts; see "Flaky tests").
 
 ## Deep links for debugging and tests
 
@@ -767,7 +767,9 @@ runtime and Xcode won't download one (`-downloadPlatform` answers "not
 available", exit 70), but `macos-15` carries 18.6: `ui-tests.yml`'s
 `floor-runtime` job copies that runtime image (about 8.5 GB) into the Actions
 cache, once, and the floor jobs install it with `xcodebuild -importPlatform`
-before building. Xcode 27.1 runs an iOS 18.6 Simulator. The models are the
+before building. They restore it up to twice: a download of the image can
+stall and give up ("The operation cannot be completed in timeout", 2026-12-16),
+which reads as a miss, so only the second try's miss stops the job. Xcode 27.1 runs an iOS 18.6 Simulator. The models are the
 same on both versions (the 16, since the 17 can't run iOS 18), so a failure on
 one OS isn't a screen-size difference. Locally the Mac has the iOS 18.6
 runtime with the same iPhone 16 and iPad (A16). Each environment runs with
@@ -809,7 +811,11 @@ locally, set it on `xcodebuild`), for a journey whose layout clears only a
 partly folded fold. The Simulator can stop following
 Device Hub (the pose drawn, the phone on its old display) until it reboots,
 so a pose that doesn't take, or whose buttons Device Hub never draws, gets
-one reboot and a second try. Locally the
+one reboot and a second try, then, on CI only, a last try with Device Hub
+quit and relaunched and the Simulator rebooted again (nightly of 2026-12-16:
+book pressed, the outer display kept, before and after a reboot). Not on a
+Mac: a fresh Device Hub connects to every paired network device, which wakes
+an Apple TV and, over CEC, its TV. Locally the
 script needs Accessibility access for the terminal, the Duo selected in
 Device Hub, and the Mac awake (`caffeinate -d`): a locked screen hides Device
 Hub's window.
@@ -932,12 +938,14 @@ fails when a pair differs in anything but the order and the configuration's id
   xcodebuild's raw stdout and stderr in `.build/test-attempt-<n>.log`
   (xcbeautify drops the `Test Case` lines and the stderr summary) and hands a
   failed run's log to `Scripts/ci/xcodebuild_failure.py`. It is an
-  infrastructure failure when it holds one of six signatures (`Early
+  infrastructure failure when it holds one of seven signatures (`Early
   unexpected exit, operation never finished bootstrapping`, `Failed to get
   background assertion`, `Timed out while launching application`, `Test
   runner never began executing tests`, `The test runner crashed while
   preparing to run tests`, `The test runner failed to initialize for UI
-  testing` (seen 2026-11-03, iPad iOS 18.6)) and no sign that a test ran and
+  testing` (seen 2026-11-03, iPad iOS 18.6), `Failed to establish
+  communication with the test runner` (the Simulator shut down under the
+  runner before it connected: tvOS 26.5 nightly, 2026-12-16)) and no sign that a test ran and
   failed: no `Test Case '…' failed` line and no "Failing tests:" list. Then the step prints
   `::warning::Infrastructure failure (<signature>); …`, shuts the Simulator
   down, boots it, sets the Duo's pose again (the action's `duo-pose` input)
@@ -1117,16 +1125,25 @@ fails every attempt is broken, not flaky.
 
 - **Retries.** The plans' `retryOnFailure` runs a failing test again: twice in
   all (`maximumTestRepetitions: 2`) on the iOS and tvOS smoke plans and
-  `UITests-Full`, up to five attempts on the full tvOS plan
-  (`retry-tests-on-failure` in `tv-ui-tests.yml`). The only other retry is the
-  "Test" step's single rerun of the whole plan for an infrastructure
+  `UITests-Full`. A caller that passes `retry-tests-on-failure` (the nightly,
+  `release.yml`, the full tvOS plan on `stable` PRs) gives each failing test
+  up to five attempts instead (`test-iterations: "5"` in `ui-tests.yml` and
+  `tv-ui-tests.yml`; iOS had xcodebuild's default three until 2026-12-16). The
+  "Test" step adds a single rerun of the whole plan for an infrastructure
   signature (`xcodebuild_failure.py`), when no test ran, in every caller of the
-  action, the required unit job and `release.yml` included. A retry never hides a
+  action, the required unit job and `release.yml` included, and of only the
+  tests a Simulator shutdown or a hang lost. Last, **a nightly that fails
+  reruns its failed and cancelled jobs once by itself**
+  (`nightly-rerun.yml`, on `workflow_run`; 2026-12-16): most red nightlies
+  were jobs no runner picked up. Only the first attempt, and only a run that
+  ended `failure` (a nightly `cancelled` by a newer one is left alone). It
+  works only from `develop`'s copy, which can also be dispatched with a run id. A retry never hides a
   flake: the job summary's "Flaky" list and a `::warning title=Flaky test::`
   annotation name it.
 - **First response.** Read the job's summary, then `gh run view <id>
   --log-failed` for an infrastructure signature before suspecting the change.
-  Rerun with `gh run rerun <id> --failed`, never the whole run.
+  Rerun with `gh run rerun <id> --failed`, never the whole run (a nightly
+  has already done that once by itself: look at its latest attempt).
 - **Reproduce** with `-test-iterations 50 -run-tests-until-failure` on one
   test (`-only-testing:`) before changing it.
 - **Quarantine** keeps a flake from blocking the PR gate only. The smoke plans
