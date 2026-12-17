@@ -68,6 +68,39 @@ version, as its page gives "1.0", which is likely a typo for 4.0.
 4. Take its artwork from Blender's own release, never from a catalogue.
 5. Add a row to the table above.
 
+## Dev-only audio libraries (#107)
+
+Added 2026-12-16 to develop audio support against: three libraries the
+reviewer can't see. **`reviewer`'s policy lists Movies and Shows in
+`EnabledFolders` (`EnableAllFolders` off)**, so a library added later stays
+hidden from it too. That matters while the shipped app suppresses only
+Music libraries: a Books library, or a Shows-type Podcasts library of
+audio-only episodes, would otherwise reach App Review. Sign in as
+`review-admin` on `http://127.0.0.1:8097` to use them. Before App Review
+ever sees them, each needs the evidence a film has (a PDF per licence).
+
+| Library | Holds | Licence | Source |
+|---|---|---|---|
+| Music (`music`) | Lezet, *Accumulation* (FLAC); Orquesta de Perros, *Roles y Oficios* (ALAC, from FLAC); Yukiga Futte Uresii, *Unounoou* (Opus, from FLAC; 19–30 minute tracks); Josh Woodward, *The Shade from Our Trees* (MP3 320) and *The Simple Life (Part 2)* (Ogg Vorbis, vocal tracks only) | CC BY 3.0; Woodward CC BY 4.0 | archive.org items `bof066`, `OrquestaDePerros-RolesYOficios`, `Unounoou`, `JoshWoodward-TheShadeFromOurTrees`, `The_Simple_Life_Part_2_1667-16369` |
+| Audiobooks (`books`) | Carroll, *Alice's Adventures in Wonderland* (one `.m4b`, 12 named chapters); Wilde, *The Happy Prince and Other Tales* (five MP3s, which Jellyfin lists as five audiobooks) | LibriVox public-domain dedication | `alice_in_wonderland_librivox`, `hpot_librivox` |
+| Podcasts (`tvshows`) | *Open Minds … from Creative Commons*: S1 E1–3 and E11 (2021), S2 E14, E17, E21 (2022), audio-only `.mp4`; E1 and E21 have chapters | CC BY 4.0; theme music CC BY 3.0 | the show's RSS feed |
+
+- **Lyrics:** "Here Lies" and "Ships" have synced `.lrc` files, "Half Life"
+  a plain `.txt`. They're whisper.cpp transcriptions of the recordings, so
+  they may have errors; each file says so.
+- **Chapters:** Alice's come from the LibriVox file, renamed to the book's
+  chapter titles; the two episodes' were set by hand at each question.
+- **Formats:** episodes are `.mp4` because Jellyfin takes only video
+  extensions as episodes; the MP3 audio is copied into it, not re-encoded.
+  Nothing is 24-bit or above 48 kHz.
+- **Settings:** as the films' (no metadata fetchers, NFO reader on), plus
+  the local "Image Extractor" for tracks and audiobooks (embedded art) and
+  loudness scanning for Music, so tracks have a normalization gain. Artists
+  have no portraits: those come only from TheAudioDB, which stays off.
+- **Rebuilding:** the downloads, the build script, the lyrics and chapter
+  files, and checksums are in `source/` (`source/audio/`,
+  `AUDIO-SOURCE-SHA256SUMS`, `AUDIO-LIBRARY-SHA256SUMS`).
+
 ## The server
 
 A Jellyfin 12.4 container, `jellyfin-review`, defined in
@@ -76,7 +109,8 @@ repo, beside the other stacks), running under OrbStack:
 
 - It listens on `127.0.0.1:8097` only, so nothing on the LAN reaches it;
   the tunnel is its only way in.
-- It sees `Movies/` and `Shows/` read-only, and no other host path:
+- It sees `Movies/` and `Shows/` read-only (and the dev-only `Music/`,
+  `Books/` and `Podcasts/`, above), and no other host path:
   `source/` and the personal library stay out of reach.
 - Its configuration and cache are in named volumes
   (`jellyfin-review_config`, `jellyfin-review_cache`), separate from the
@@ -113,7 +147,8 @@ Set through the API on 2026-11-10; rebuild them by hand from this list.
   of `X-Forwarded-For`, which Cloudflare appends, so a visitor can't pass as
   local. If OrbStack ever gives the network a different gateway, update
   this setting.
-- **Libraries:** Movies (`/media/Movies`) and Shows (`/media/Shows`). For
+- **Libraries:** Movies (`/media/Movies`) and Shows (`/media/Shows`), plus
+  the dev-only audio libraries above. For
   every item type: no metadata fetchers, no image fetchers and no metadata
   savers, with the NFO reader on. Real-time monitoring and automatic refresh
   are off. Chapter image extraction is on, during scans too (2026-11-10), so
