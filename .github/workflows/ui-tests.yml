@@ -226,7 +226,7 @@ jobs:
         run: |
           # The image a runtime was installed from: a cryptex runtime's
           # downloaded bundle (`parentImagePath`) or a plain disk image
-          # (`path`). Either is what `xcodebuild -importPlatform` takes.
+          # (`path`). The floor jobs add the signed image inside a bundle.
           entry=$(xcrun simctl runtime list -j \
             | jq -c '[.[] | select(.version == "18.6" and .platformIdentifier == "com.apple.platform.iphonesimulator")] | first // empty')
           if [ -z "$entry" ]; then
@@ -368,13 +368,18 @@ jobs:
         if: matrix.os.cached-runtime
         shell: bash
         run: |
-          # `-importPlatform` takes a downloaded runtime bundle; a plain disk
-          # image goes through `simctl runtime add`. The image is deleted once
-          # imported: the runner's disk holds the build too.
-          if ! xcodebuild -importPlatform ios-runtime/iOS-18.6.dmg; then
-            echo "::notice::-importPlatform refused the image; trying simctl runtime add."
-            xcrun simctl runtime add ios-runtime/iOS-18.6.dmg
-          fi
+          # The cached file is the MobileAsset bundle macos-15 downloaded, and
+          # only the cryptex image inside it (`Restore/*.dmg`) is signed by
+          # Apple. Since the xcode-27 image of 2026-12-16 (CoreSimulator 1215,
+          # with Xcode 27.3 RC) both `-importPlatform` and `simctl runtime add`
+          # refuse the unsigned bundle ("has no code signature
+          # (missingSignature)"), so the inner image is added from the mounted
+          # bundle. The bundle is deleted once added: the runner's disk holds
+          # the build too.
+          mnt=$(mktemp -d)
+          hdiutil attach -readonly -nobrowse -mountpoint "$mnt" ios-runtime/iOS-18.6.dmg
+          xcrun simctl runtime add "$mnt"/Restore/*.dmg
+          hdiutil detach "$mnt"
           rm -rf ios-runtime
           for _ in $(seq 1 60); do
             if xcrun simctl list runtimes available -j \
