@@ -99,4 +99,23 @@ final class TVPlayerCommandRunnerTests: XCTestCase {
         XCTAssertEqual(nightMode.settings.brightnessPercent, 0, "Clamped at 0")
         XCTAssertFalse(nightMode.settings.isOn)
     }
+
+    func test_playEpisode_reachesTheHostsClosure() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        let viewModel = PlayerViewModel(
+            client: JellyfinAPIClient(baseURL: URL(string: "https://jellyfin.example.com")!, accessToken: "tok", session: MockURLProtocol.makeSession()),
+            userID: "user-1", itemID: "item-1", engine: FakePlaybackEngine(),
+            trackPreferenceStore: TrackPreferenceStore(defaults: defaults),
+            nextUpPreferenceStore: NextUpPreferenceStore(defaults: defaults),
+            streamPreferenceStore: StreamPreferenceStore(defaults: defaults),
+            nightMode: .isolated()
+        )
+        var played: [String] = []
+        var runner = TVPlayerCommandRunner(viewModel: viewModel, close: {}, playNext: {})
+        runner.playEpisode = { played.append($0) }
+
+        runner.run([.playEpisode(id: "ep-7")])
+
+        XCTAssertEqual(played, ["ep-7"])
+    }
 }

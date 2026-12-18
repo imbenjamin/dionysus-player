@@ -840,6 +840,9 @@
     "Couldn't Load %@" : {
 
     },
+    "Couldn't Load Episodes" : {
+
+    },
     "Couldn't Load Home" : {
 
     },
@@ -1130,6 +1133,9 @@
     "Double tap to choose a chapter" : {
 
     },
+    "Double tap to choose another episode" : {
+
+    },
     "Double tap to toggle between remaining time and total duration" : {
 
     },
@@ -1172,13 +1178,13 @@
     "Downloading… %@" : {
 
     },
+    "Direct play has no bitrate cap, so the bitrate is ignored." : {
+
+    },
     "Downloading… %lld%%" : {
 
     },
     "Downloads" : {
-
-    },
-    "Direct play has no bitrate cap, so the bitrate is ignored." : {
 
     },
     "Downloads aren't on Apple TV." : {
@@ -1892,6 +1898,9 @@
       }
     },
     "Resume from %@" : {
+
+    },
+    "Retry" : {
 
     },
     "Retry Download" : {

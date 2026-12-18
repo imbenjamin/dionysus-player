@@ -1701,6 +1701,43 @@ final class PlayerViewModelTests: XCTestCase {
         }
     }
 
+    // MARK: Episode list (#33)
+
+    func test_episodeList_presentForEpisode_loadsTheShow() async throws {
+        let (viewModel, _) = makeViewModel(itemID: "ep-1")
+        stubStartWithNextEpisode()
+
+        await viewModel.start()
+        let list = try XCTUnwrap(viewModel.episodeList)
+        try await waitUntil { list.state == .loaded }
+
+        XCTAssertEqual(list.currentEpisodeID, "ep-1")
+        XCTAssertEqual(list.episodes.map(\.id), ["ep-1", "ep-2"])
+    }
+
+    func test_episodeList_absentForMovieAndTrailer() async {
+        let (movie, _) = makeViewModel()
+        stubStart(itemDto: BaseItemDto(id: "item-1", name: "Dune", type: .movie), mediaSources: [MediaSourceInfo(id: "src-1", container: "mp4")])
+        await movie.start()
+        XCTAssertNil(movie.episodeList)
+
+        let (trailer, _) = makeViewModel(itemID: "ep-1", trailerTitle: "Trailer - Show")
+        stubStartWithNextEpisode()
+        await trailer.start()
+        XCTAssertNil(trailer.episodeList)
+    }
+
+    func test_episodeList_absentWithPlaybackQueue() async {
+        let queued = MediaItem(
+            dto: BaseItemDto(id: "ep-1", name: "Episode One", type: .episode, seriesId: "series-1"),
+            images: ImageURLBuilder(baseURL: baseURL)
+        )
+        let (viewModel, _) = makeViewModel(itemID: "ep-1", playbackQueue: [queued])
+        stubStartWithNextEpisode()
+        await viewModel.start()
+        XCTAssertNil(viewModel.episodeList)
+    }
+
     func test_start_episodeWithNextEpisode_resolvesNextEpisode() async {
         let (viewModel, _) = makeViewModel(itemID: "ep-1")
         stubStartWithNextEpisode()

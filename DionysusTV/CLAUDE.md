@@ -1084,10 +1084,14 @@ state, so XCUITest reads it from a test-only marker
   draws no copy of its own (checked with a forced SubRip track). Subtitle
   Appearance applies here too, from tvOS's Settings › Accessibility ›
   Subtitles and Captioning (`Core/Playback/CLAUDE.md`, "Subtitle Style").
-- **The swipe-down panel** (Info, Chapters, Audio, Subtitles, Night; Chapters
-  only when the title has them) opens with Down or an icon and lifts the scrubber
-  to mid-screen. Tabs follow focus. Restart and a chapter play and close it; a
-  track switch keeps it open. It closes on Menu, Up from the tabs, or 10s
+- **The swipe-down panel** (Info, Chapters, Audio, Subtitles, Episodes, Night;
+  Chapters only when the title has them, Episodes only for an episode played
+  on its own, `Core/Playback/CLAUDE.md`, "Episodes (#33)") opens with Down or
+  an icon and lifts the scrubber to mid-screen. Tabs follow focus. Restart, a
+  chapter and an episode play and close it (an episode in the same player);
+  a track switch keeps it open. Chapter and episode tiles are both 320×180
+  (Benjamin, 2026-12-17); Episodes puts season capsules above its rail when
+  there are two or more seasons, rows `0..<seasons` then the episodes. It closes on Menu, Up from the tabs, or 10s
   without a press; Menu closes it even while an audio switch reloads, when
   every other press is ignored. Info's art is a movie's poster, else an
   episode's thumb or still, else the nearest ancestor's Thumb

@@ -59,7 +59,8 @@ enum TVNightPanelRow: Equatable {
 }
 
 enum TVPanelTab: CaseIterable, Equatable {
-    case info, chapters, audio, subtitles, night
+    /// Episodes between Subtitles and Night (Benjamin, 2026-12-17).
+    case info, chapters, audio, subtitles, episodes, night
 
     var id: String {
         switch self {
@@ -67,11 +68,13 @@ enum TVPanelTab: CaseIterable, Equatable {
         case .chapters: "chapters"
         case .audio: "audio"
         case .subtitles: "subtitles"
+        case .episodes: "episodes"
         case .night: "night"
         }
     }
 
-    /// Audio, Subtitles and Night are vertical lists; Chapters is a rail.
+    /// Audio, Subtitles and Night are vertical lists; Chapters and Episodes
+    /// are rails.
     var isList: Bool { self == .audio || self == .subtitles || self == .night }
 }
 
@@ -143,6 +146,9 @@ enum TVPlayerCommand: Equatable {
     /// percent.
     case setNightMode(Bool), setNightAudio(Bool)
     case stepVolume(Int), setVolume(Int), stepBrightness(Int), setBrightness(Int)
+    /// The Episodes tab (#33): a season tab taking focus, a pick, and Retry
+    /// after a failed load.
+    case selectEpisodeSeason(Int), playEpisode(id: String), retryEpisodes
     case close
 }
 
@@ -205,6 +211,20 @@ struct TVPlayerContext: Equatable {
     }
 
     var night = Night()
+
+    /// The Episodes tab's facts (#33); `nil` when the session offers none.
+    struct EpisodeList: Equatable {
+        /// 0 for a single season, which shows no season tabs.
+        var seasonCount: Int
+        var selectedSeasonIndex: Int
+        /// The season on show's episodes.
+        var ids: [String]
+        /// The playing episode's index in `ids`; `nil` in another season.
+        var currentIndex: Int?
+        var failed: Bool
+    }
+
+    var episodes: EpisodeList?
 
     /// The icons with something to do, so none is a dead stop.
     var availableIcons: [TVPlayerIcon] {

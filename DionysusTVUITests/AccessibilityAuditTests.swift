@@ -391,6 +391,18 @@ final class AccessibilityAuditTests: TVUITestCase {
         try audit(app)
     }
 
+    /// The Episodes tab (#33): season tabs and the rail, the playing tile focused.
+    func test_playerEpisodesPanel() throws {
+        let app = openEpisodeOne(scenario: "standard", extraArguments: ["-UITestDisableControlAutoHide", "YES"])
+        press(.down)
+        XCTAssertTrue(waitForPlayerFocus(app, "tab.info"))
+        press(.right, times: 4)
+        XCTAssertTrue(waitForPlayerFocus(app, "tab.episodes"))
+        press(.down)
+        XCTAssertTrue(waitForPlayerFocus(app, "content.episodes.2"))
+        try audit(app)
+    }
+
     /// The Night tab, with Night Mode on so the moon by the time is audited
     /// too.
     func test_playerNightPanel() throws {

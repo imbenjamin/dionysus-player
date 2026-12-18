@@ -31,6 +31,15 @@ extension TVPlayerInputModel {
             panel.focus = focus
             state.panel = panel
             return commands
+        case (.up, .content(let index)) where panel.tab == .episodes:
+            panel.focus = episodesUp(from: index, context)
+        case (.down, .content(let index)) where panel.tab == .episodes:
+            panel.focus = episodesDown(from: index, context)
+        case (.arrow(let direction), .content(let index)) where panel.tab == .episodes:
+            let (focus, commands) = episodesArrow(direction, at: index, context)
+            panel.focus = focus
+            state.panel = panel
+            return commands
         case (.up, .content(let index)) where panel.tab == .night:
             panel.focus = nightUp(from: index)
         case (.down, .content(let index)) where panel.tab == .night:
@@ -68,7 +77,13 @@ extension TVPlayerInputModel {
 
     /// Chapters only when the title has them.
     static func availableTabs(_ context: TVPlayerContext) -> [TVPanelTab] {
-        TVPanelTab.allCases.filter { $0 != .chapters || !context.chapterStarts.isEmpty }
+        TVPanelTab.allCases.filter { tab in
+            switch tab {
+            case .chapters: !context.chapterStarts.isEmpty
+            case .episodes: context.episodes != nil
+            default: true
+            }
+        }
     }
 
     static func neighbour(of tab: TVPanelTab, _ direction: TVDirection, in tabs: [TVPanelTab]) -> TVPanelTab {
@@ -83,6 +98,7 @@ extension TVPlayerInputModel {
         case .chapters: context.chapterStarts.count
         case .audio: context.audioTrackIDs.count + offsetRowCount(context)
         case .subtitles: context.subtitleTrackIDs.count + 1
+        case .episodes: context.episodes.map { $0.seasonCount + ($0.failed ? 1 : $0.ids.count) } ?? 0
         case .night: TVNightPanelRow.all.count
         }
     }
@@ -176,6 +192,7 @@ extension TVPlayerInputModel {
         case .chapters: context.chapterStarts.lastIndex { $0 <= context.currentTime } ?? 0
         case .audio: context.selectedAudioIndex ?? 0
         case .subtitles: context.selectedSubtitleIndex.map { $0 + 1 } ?? 0
+        case .episodes: context.episodes.map { $0.seasonCount + ($0.currentIndex ?? 0) } ?? 0
         case .night: 0
         }
     }
@@ -211,6 +228,45 @@ extension TVPlayerInputModel {
         case .night:
             // Nothing here closes the panel, so a change can be seen.
             return (nightSelect(at: index, context), false)
+        case .episodes:
+            guard let list = context.episodes else { return ([], false) }
+            // A season tab: chosen by focus already, but under VoiceOver by
+            // this press (the accessible transport's `panelRow`).
+            if index < list.seasonCount { return ([.selectEpisodeSeason(index)], false) }
+            if list.failed { return ([.retryEpisodes], false) }
+            let episode = index - list.seasonCount
+            guard list.ids.indices.contains(episode), episode != list.currentIndex else { return ([], false) }
+            return ([.playEpisode(id: list.ids[episode])], true)
         }
+    }
+
+    // MARK: Episodes tab
+
+    // Season tabs are rows 0..<seasonCount, the season on show's episodes
+    // the rows after them, as the Audio tab numbers its offset column on
+    // from the tracks. The season tabs follow focus, as on the show page.
+
+    static func episodesUp(from index: Int, _ context: TVPlayerContext) -> TVPlayerInputState.Panel.Focus {
+        guard let list = context.episodes, index >= list.seasonCount, list.seasonCount > 0 else { return .tabs }
+        return .content(list.selectedSeasonIndex)
+    }
+
+    static func episodesDown(from index: Int, _ context: TVPlayerContext) -> TVPlayerInputState.Panel.Focus {
+        guard let list = context.episodes, index < list.seasonCount else { return .content(index) }
+        let count = list.failed ? 1 : list.ids.count
+        return count > 0 ? .content(list.seasonCount + (list.currentIndex ?? 0)) : .content(index)
+    }
+
+    static func episodesArrow(
+        _ direction: TVDirection, at index: Int, _ context: TVPlayerContext
+    ) -> (focus: TVPlayerInputState.Panel.Focus, commands: [TVPlayerCommand]) {
+        guard let list = context.episodes else { return (.content(index), []) }
+        if index < list.seasonCount {
+            let season = index + direction.step
+            guard (0..<list.seasonCount).contains(season) else { return (.content(index), []) }
+            return (.content(season), [.selectEpisodeSeason(season)])
+        }
+        let last = list.seasonCount + max((list.failed ? 1 : list.ids.count) - 1, 0)
+        return (.content(min(max(index + direction.step, list.seasonCount), last)), [])
     }
 }

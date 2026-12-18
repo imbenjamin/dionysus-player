@@ -422,6 +422,12 @@ enum A11yID {
         static let tracksButton = "player.tracksButton"
         static let chaptersButton = "player.chaptersButton"
         static let chapterPicker = "player.chapterPicker"
+        /// The Episodes button and its panel (#33, `EpisodeListOverlay`).
+        static let episodesButton = "player.episodes"
+        static let episodeList = "player.episodes.list"
+        static let episodesRetry = "player.episodes.retry"
+        static func episodeRow(_ id: String) -> String { "player.episodes.row.\(id)" }
+        static func episodeSeasonTab(_ index: Int) -> String { "player.episodes.season.\(index)" }
         static let rotationLockButton = "player.rotationLockButton"
         static let pictureInPictureButton = "player.pictureInPictureButton"
         static let statsButton = "player.statsButton"

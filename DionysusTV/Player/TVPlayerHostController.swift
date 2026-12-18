@@ -295,11 +295,16 @@ final class TVPlayerHostController: AVPlayerViewController, TVPlayerPresentation
     // MARK: - Remote
 
     private func run(_ commands: [TVPlayerCommand]) {
-        TVPlayerCommandRunner(
+        var runner = TVPlayerCommandRunner(
             viewModel: viewModel,
             close: { [weak self] in self?.close() },
             playNext: { [weak self] in self?.advanceToNextItem() }
-        ).run(commands)
+        )
+        runner.playEpisode = { [weak self] id in
+            guard let self, let episode = self.viewModel.episodeList?.episodes.first(where: { $0.id == id }) else { return }
+            self.playChosenEpisode(episode)
+        }
+        runner.run(commands)
     }
 
     /// Builds the player for another item and version (`nil`: the server's
@@ -348,6 +353,32 @@ final class TVPlayerHostController: AVPlayerViewController, TVPlayerPresentation
                 case .ask(let versions, let lastPlayedID):
                     self.askVersion(for: next, PendingVersionChoice(versions: versions, lastPlayedID: lastPlayedID))
                 }
+            }
+        }
+    }
+
+    /// The version of an episode picked from the Episodes tab (#33): a row
+    /// play's rule (`MediaVersionResolver.decision(for:isResume:)`), never
+    /// auto-advance's continuation. Set by `TVPlayerPresenter`.
+    var decideChosenVersion: ((MediaItem) async -> MediaVersionChoice)?
+
+    /// A pick from the Episodes tab plays in place, as Play Now does, once
+    /// its version is known; when that's to ask, the question over the
+    /// paused player. Internal for its unit test.
+    func playChosenEpisode(_ episode: MediaItem) {
+        guard !isChoosingNextVersion else { return }
+        isChoosingNextVersion = true
+        let deciding = session
+        Task { @MainActor [weak self] in
+            let choice = await self?.decideChosenVersion?(episode) ?? .play(mediaSourceID: nil)
+            // Menu closed the player meanwhile: nothing more to do.
+            guard let self, self.session === deciding, !deciding.hasEnded else { return }
+            self.isChoosingNextVersion = false
+            switch choice {
+            case .play(let mediaSourceID):
+                self.advance(to: episode, mediaSourceID: mediaSourceID)
+            case .ask(let versions, let lastPlayedID):
+                self.askVersion(for: episode, PendingVersionChoice(versions: versions, lastPlayedID: lastPlayedID))
             }
         }
     }
