@@ -767,8 +767,10 @@ the full plan only, to keep `develop` PRs quick. The `xcode-27` image carries no
 runtime and Xcode won't download one (`-downloadPlatform` answers "not
 available", exit 70), but `macos-15` carries 18.6: `ui-tests.yml`'s
 `floor-runtime` job copies that runtime image (about 8.5 GB) into the Actions
-cache, once, and the floor jobs install it with `xcodebuild -importPlatform`
-before building. They restore it up to twice: a download of the image can
+cache, once, and the floor jobs install it before building, with `simctl
+runtime add` on the Apple-signed cryptex image inside that bundle
+(`Restore/*.dmg`): since the image of 2026-12-16 (CoreSimulator 1215) the
+bundle itself is refused as unsigned ("missingSignature"). They restore it up to twice: a download of the image can
 stall and give up ("The operation cannot be completed in timeout", 2026-12-16),
 which reads as a miss, so only the second try's miss stops the job. Xcode 27.1 runs an iOS 18.6 Simulator. The models are the
 same on both versions (the 16, since the 17 can't run iOS 18), so a failure on
