@@ -301,7 +301,7 @@ final class DownloadsJourneyTests: UITestCase {
         }
         XCTAssertTrue(reopened, "the player opens again on S1:E3, offline")
         // A tap outside the list lands on its catcher and closes only the list.
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
+        player.tapOutsideEpisodeList()
         player.episodeList.awaitDisappearance("the list, tapped away")
         player.close()
         player.closeButton.awaitDisappearance("the player")

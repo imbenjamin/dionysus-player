@@ -458,7 +458,7 @@ final class PlayerJourneyTests: UITestCase {
         player.episodeSeasonTab(1).awaitExistence("Season 2's tab").tap()
         player.episodeRow(UITestFixtureIdentity.episodeID(season: 2, episode: 1)).awaitExistence("Season 2's episodes")
         // A tap outside the list lands on its catcher and closes it.
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap()
+        player.tapOutsideEpisodeList()
         player.episodeList.awaitDisappearance("the list, tapped away")
 
         if !player.episodesButton.isHittable { player.awaitControls() }
