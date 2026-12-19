@@ -1157,6 +1157,16 @@ struct PlayerScreen: Screen {
     var episodesRetry: XCUIElement { app.buttons[A11yID.Player.episodesRetry] }
     func episodeRow(_ id: String) -> XCUIElement { app.buttons[A11yID.Player.episodeRow(id)] }
     func episodeSeasonTab(_ index: Int) -> XCUIElement { app.buttons[A11yID.Player.episodeSeasonTab(index)] }
+
+    /// Taps 40pt below the episode list, on the button row it hangs over,
+    /// which its full-screen catcher covers in every pose. Never at a point
+    /// of `app`'s frame: on the Duo's inner display held wide XCUITest
+    /// reports it in the native portrait (`dismissVersionQuestion`), and a
+    /// fixed point can land on a book-pose fold or tabletop's picture, which
+    /// is outside the catcher (nightly, 2026-12-19: book, open, tabletop).
+    func tapOutsideEpisodeList() {
+        episodeList.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 1)).withOffset(CGVector(dx: 0, dy: 40)).tap()
+    }
 }
 
 // MARK: - Asset detail (download)
