@@ -73,6 +73,8 @@ final class FakePlaybackEngine: PlaybackEngine {
     /// Recorded alongside each `loadedURLs` entry, same index — the
     /// `audioOffset` `load(...)` was given.
     private(set) var loadedAudioOffsets: [TimeInterval] = []
+    /// Each load's `startPosition`: the resume point it mounts at, or nil for 0:00.
+    private(set) var loadedStartPositions: [TimeInterval?] = []
     private(set) var audioOffsetRequests: [TimeInterval] = []
     private(set) var playCallCount = 0
     private(set) var pauseCallCount = 0
@@ -138,9 +140,12 @@ final class FakePlaybackEngine: PlaybackEngine {
 
     func load(
         url: URL, externalSubtitles: [ExternalSubtitleSource], knownAtmosAudioTrackIndices: Set<Int>,
-        isRemoteHLS: Bool, audioOffset: TimeInterval, spatialAudio: SpatialAudioRendering, nightAudio: Bool
+        isRemoteHLS: Bool, audioOffset: TimeInterval, spatialAudio: SpatialAudioRendering, nightAudio: Bool,
+        startPosition: TimeInterval?
     ) async throws {
         if let loadError { throw loadError }
+        loadedStartPositions.append(startPosition)
+        onLoad?()
         loadedNightAudio = nightAudio
         loadedOutputVolumes.append(outputVolume)
         isRemoteHLSSession = isRemoteHLS
@@ -159,6 +164,9 @@ final class FakePlaybackEngine: PlaybackEngine {
     func play() { playCallCount += 1 }
     func pause() { pauseCallCount += 1 }
     func togglePlayPause() { togglePlayPauseCallCount += 1 }
+    /// Runs inside `load(...)`, so a test can act mid-load (e.g. cancel the
+    /// task that called it).
+    var onLoad: (() -> Void)?
     /// Runs inside `seek(to:)`, so a test can act mid-seek (e.g. cancel the
     /// task that called it).
     var onSeek: (() -> Void)?

@@ -120,9 +120,15 @@ protocol PlaybackEngine: AnyObject {
     ///
     /// `nightAudio` starts the session with Night Audio's compressor
     /// (`LoadOptions.audioShaping`), rather than rebuilding once it plays.
+    ///
+    /// `startPosition` mounts the session there (a resume), landing exactly
+    /// on every route; `nil` starts at 0:00. Loading at 0:00 and seeking
+    /// afterwards waited for playback to begin at the top first, about 3 s
+    /// on an Apple TV (#567).
     func load(
         url: URL, externalSubtitles: [ExternalSubtitleSource], knownAtmosAudioTrackIndices: Set<Int>,
-        isRemoteHLS: Bool, audioOffset: TimeInterval, spatialAudio: SpatialAudioRendering, nightAudio: Bool
+        isRemoteHLS: Bool, audioOffset: TimeInterval, spatialAudio: SpatialAudioRendering, nightAudio: Bool,
+        startPosition: TimeInterval?
     ) async throws
     /// What the session was loaded (or last rebuilt) with.
     var spatialAudio: SpatialAudioRendering { get }
@@ -234,7 +240,8 @@ extension PlaybackEngine {
     func load(url: URL, externalSubtitles: [ExternalSubtitleSource], knownAtmosAudioTrackIndices: Set<Int>, isRemoteHLS: Bool, audioOffset: TimeInterval) async throws {
         try await load(
             url: url, externalSubtitles: externalSubtitles, knownAtmosAudioTrackIndices: knownAtmosAudioTrackIndices,
-            isRemoteHLS: isRemoteHLS, audioOffset: audioOffset, spatialAudio: .off, nightAudio: false
+            isRemoteHLS: isRemoteHLS, audioOffset: audioOffset, spatialAudio: .off, nightAudio: false,
+            startPosition: nil
         )
     }
 

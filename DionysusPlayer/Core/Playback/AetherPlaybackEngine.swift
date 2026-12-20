@@ -714,7 +714,8 @@ final class AetherPlaybackEngine: PlaybackEngine {
 
     func load(
         url: URL, externalSubtitles: [ExternalSubtitleSource], knownAtmosAudioTrackIndices: Set<Int>,
-        isRemoteHLS: Bool, audioOffset: TimeInterval, spatialAudio: SpatialAudioRendering, nightAudio: Bool
+        isRemoteHLS: Bool, audioOffset: TimeInterval, spatialAudio: SpatialAudioRendering, nightAudio: Bool,
+        startPosition: TimeInterval?
     ) async throws {
         // A fresh source carries its own playhead; the previous session's
         // stand-in must not leak into it.
@@ -732,7 +733,7 @@ final class AetherPlaybackEngine: PlaybackEngine {
             nightAudio: nightAudio
         )
         do {
-            _ = try await engine.load(url: url, options: options)
+            _ = try await engine.load(url: url, startPosition: startPosition, options: options)
         } catch is CancellationError {
             // A superseded `load()`/`stop()`, not a playback failure. Left
             // untouched so `PlayerViewModel`'s catch can filter it.
@@ -979,8 +980,8 @@ final class AetherPlaybackEngine: PlaybackEngine {
     /// The rebuild keeps the selected audio track (the engine carries the
     /// session's pick through it) and replays the session's other options.
     /// `objectAudioRendering` is a field AetherEngine lets a correction change
-    /// (AE#460). Called right after load, before the resume seek, or on an
-    /// audio switch that needs another rendering.
+    /// (AE#460). Called right after load, at the position it mounted, or on
+    /// an audio switch that needs another rendering.
     func setSpatialAudio(_ rendering: SpatialAudioRendering) async throws {
         guard rendering != spatialAudio else { return }
         let engineRendering = Self.engineRendering(rendering)

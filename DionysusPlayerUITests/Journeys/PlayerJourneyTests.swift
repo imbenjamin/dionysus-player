@@ -171,10 +171,10 @@ final class PlayerJourneyTests: UITestCase {
         XCTAssertFalse(player.skipSegmentButton.exists, "The intro's duplicate doesn't bring the button back")
     }
 
-    /// A resume reads 0:00 until its seek lands, over an intro it never
-    /// plays: no Skip to press by mistake while it's under way (Benjamin,
-    /// 2026-10-30). The fake engine holds the seek 3 s; the part-watched
-    /// movie resumes at 20:00, past the intro's 1:00.
+    /// A resume reads 0:00 until it lands, over an intro it never plays: no
+    /// Skip to press by mistake while it's under way (Benjamin, 2026-10-30).
+    /// The fake engine holds the resuming load 3 s; the part-watched movie
+    /// resumes at 20:00, past the intro's 1:00.
     func testResumeOffersNoSkipWhileItsSeekIsUnderWay() {
         launch(scenario: "introBeforeResume")
         let home = HomeScreen(app: app)
@@ -196,8 +196,8 @@ final class PlayerJourneyTests: UITestCase {
             if player.skipSegmentButton.exists { sawSkip = true }
             RunLoop.current.run(until: Date().addingTimeInterval(0.2))
         }
-        XCTAssertGreaterThanOrEqual(position(), 1200, "The resume seek lands at 20:00")
-        XCTAssertFalse(sawSkip, "No Skip while the seek was under way")
+        XCTAssertGreaterThanOrEqual(position(), 1200, "The resume lands at 20:00")
+        XCTAssertFalse(sawSkip, "No Skip while the resume was under way")
         XCTAssertFalse(player.skipSegmentButton.exists, "Nor once it has, past the intro")
     }
 

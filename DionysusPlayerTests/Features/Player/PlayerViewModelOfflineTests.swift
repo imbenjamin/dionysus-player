@@ -101,7 +101,7 @@ final class PlayerViewModelOfflineTests: XCTestCase {
         XCTAssertEqual(subtitle?.isDefault, true)
     }
 
-    func test_startOffline_resumePositionSeeksUnlessStartFromBeginning() async {
+    func test_startOffline_resumePositionMountsTheLoadThere() async {
         let store = DownloadTestHelpers.makeInMemoryStore()
         let item = DownloadTestHelpers.makeItem(itemID: "item-1")
         item.resumePositionTicks = 900_000_000 // 90s
@@ -110,7 +110,8 @@ final class PlayerViewModelOfflineTests: XCTestCase {
 
         await viewModel.start()
 
-        XCTAssertEqual(engine.seekedTimes, [90])
+        XCTAssertEqual(engine.loadedStartPositions, [90])
+        XCTAssertTrue(engine.seekedTimes.isEmpty, "Mounted there, no follow-up seek (#567)")
     }
 
     func test_startOffline_startFromBeginning_ignoresResumePosition() async {
@@ -129,7 +130,7 @@ final class PlayerViewModelOfflineTests: XCTestCase {
 
         await viewModel.start()
 
-        XCTAssertTrue(engine.seekedTimes.isEmpty)
+        XCTAssertEqual(engine.loadedStartPositions, [nil])
     }
 
     func test_startOffline_seedsMediaSegmentsFromStoredSnapshot() async {

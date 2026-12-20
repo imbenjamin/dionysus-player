@@ -276,8 +276,9 @@ enum UITestScenario: String {
     /// 3 s before it lands: a long jump (a chapter) on a slow link.
     case slowSeek
     /// Every item has an intro from 0:00 to 1:00, and every seek is held 3 s
-    /// as in `slowSeek`, so a resume (the part-watched movie, at 20:00) sits
-    /// at 0:00 over an intro it never plays until its seek lands.
+    /// as in `slowSeek`; a resume (the part-watched movie, at 20:00) is held
+    /// 3 s in the load, so it sits at 0:00 over an intro it never plays until
+    /// it lands.
     case introBeforeResume
     /// `.standard`, but the fake engine loses its source 2 s into playback,
     /// reporting `.reconnecting` for 4 s before playing on: "Reconnecting…".

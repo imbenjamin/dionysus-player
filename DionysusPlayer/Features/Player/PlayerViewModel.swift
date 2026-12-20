@@ -518,12 +518,12 @@ final class PlayerViewModel {
     private var skippedSegmentIDs: Set<String> = []
 
     /// True from `start()` until a time update reaches `startTarget`, where
-    /// the load's resume seek (or 0:00) puts playback. Until then
-    /// `currentTime` holds the load's 0:00, not the position about to play.
+    /// the load mounts playback (the resume point, or 0:00). Until then
+    /// `currentTime` may still read 0:00, not the position about to play.
     private(set) var isAwaitingStart = true
 
     /// Where `isAwaitingStart` waits for, set just before `start()` plays;
-    /// `nil` while the load and resume seek are still under way. An explicit
+    /// `nil` while the load is still under way. An explicit
     /// seek before it's reached moves it (`seek(to:)`).
     private var startTarget: TimeInterval?
 
@@ -531,7 +531,7 @@ final class PlayerViewModel {
     /// on the keyframe or HLS segment at or before its target.
     static let startTargetTolerance: TimeInterval = 10
 
-    /// Called just before `start()` plays, with where the resume seek put
+    /// Called just before `start()` plays, with where the load mounted
     /// playback (0 from the top).
     private func awaitStart(at target: TimeInterval) {
         startTarget = target
@@ -859,18 +859,6 @@ final class PlayerViewModel {
             // under it (AetherEngine 7.82.0).
             let nightAudio = prepareNightModeForLoad()
 
-            isRemoteHLSSession = isRemoteHLS
-            try await engine.load(
-                url: url, externalSubtitles: externalSubtitles, knownAtmosAudioTrackIndices: atmosAudioTrackIndices,
-                isRemoteHLS: isRemoteHLS, audioOffset: audioOffset.loadSeconds,
-                spatialAudio: spatialAudio, nightAudio: nightAudio
-            )
-            let restoredAudioTrackID = pendingLinkOverrides?.choosesTracks == true
-                ? applyLinkTrackSelection() : applyStoredTrackSelection()
-            // Before the resume seek, so a rebuild doesn't follow it.
-            await correctSpatialAudio(
-                forEngineTrackID: restoredAudioTrackID ?? engine.audioTracks.first(where: \.isSelected)?.id
-            )
             let linkStart = resolveLinkStart(chapters: mediaItem.chapters, runTimeTicks: dto.runTimeTicks)
             // An explicit `resumeSeconds` wins over the server's last-known
             // position and ignores `startFromBeginning`: this recovers an
@@ -884,11 +872,24 @@ final class PlayerViewModel {
             } else if !startFromBeginning, let resumeSeconds = mediaItem.resumePositionSeconds, resumeSeconds > 0 {
                 startTime = resumeSeconds
             }
-            if startTime > 0 {
-                // Exact: a late landing would skip what the viewer hasn't seen.
-                await engine.seek(to: startTime, exact: true)
-            }
-            // Closed during the load or the resume seek: `stop()` has already
+
+            isRemoteHLSSession = isRemoteHLS
+            // Mounted at the start time, exactly: a late landing would skip
+            // what the viewer hasn't seen (#567).
+            try await engine.load(
+                url: url, externalSubtitles: externalSubtitles, knownAtmosAudioTrackIndices: atmosAudioTrackIndices,
+                isRemoteHLS: isRemoteHLS, audioOffset: audioOffset.loadSeconds,
+                spatialAudio: spatialAudio, nightAudio: nightAudio,
+                startPosition: startTime > 0 ? startTime : nil
+            )
+            let restoredAudioTrackID = pendingLinkOverrides?.choosesTracks == true
+                ? applyLinkTrackSelection() : applyStoredTrackSelection()
+            pendingLinkOverrides = nil
+            // A rebuild keeps the position the load mounted at.
+            await correctSpatialAudio(
+                forEngineTrackID: restoredAudioTrackID ?? engine.audioTracks.first(where: \.isSelected)?.id
+            )
+            // Closed during the load: `stop()` has already
             // run and skipped its report (nothing had started), so playing or
             // reporting a start now would leave a session open behind it.
             try Task.checkCancellation()
@@ -986,12 +987,6 @@ final class PlayerViewModel {
             isRemoteHLSSession = false
             // Downloads are always transcoded to HEVC/MP4: nothing to render.
             sessionSpatialAudio = nil
-            try await engine.load(
-                url: videoURL, externalSubtitles: externalSubtitles, knownAtmosAudioTrackIndices: [],
-                isRemoteHLS: false, audioOffset: audioOffset.loadSeconds, spatialAudio: .off,
-                nightAudio: prepareNightModeForLoad()
-            )
-            if pendingLinkOverrides?.choosesTracks == true { applyLinkTrackSelection() } else { applyStoredTrackSelection() }
             let linkStart = resolveLinkStart(
                 chapters: chapters, runTimeTicks: downloadedItem.runtimeTicks
             )
@@ -1003,9 +998,13 @@ final class PlayerViewModel {
             } else if !startFromBeginning, downloadedItem.resumePositionTicks > 0 {
                 startTime = Double(downloadedItem.resumePositionTicks) / 10_000_000
             }
-            if startTime > 0 {
-                await engine.seek(to: startTime, exact: true)
-            }
+            try await engine.load(
+                url: videoURL, externalSubtitles: externalSubtitles, knownAtmosAudioTrackIndices: [],
+                isRemoteHLS: false, audioOffset: audioOffset.loadSeconds, spatialAudio: .off,
+                nightAudio: prepareNightModeForLoad(), startPosition: startTime > 0 ? startTime : nil
+            )
+            if pendingLinkOverrides?.choosesTracks == true { applyLinkTrackSelection() } else { applyStoredTrackSelection() }
+            pendingLinkOverrides = nil
             awaitStart(at: startTime)
             engine.play()
             startOfflineProgressReporting(downloadedItem)
@@ -1914,10 +1913,10 @@ final class PlayerViewModel {
 
     /// The link's start, in seconds, once the title's chapters and runtime
     /// are known; nil when there is none or it doesn't fit (said in a
-    /// notice), leaving the resume position to apply. Ends the link's
-    /// overrides: they belong to the first load only.
+    /// notice), leaving the resume position to apply. Read before the load,
+    /// which mounts at it; the caller ends the link's overrides once the
+    /// tracks are applied after it, since they belong to the first load only.
     private func resolveLinkStart(chapters: [Chapter], runTimeTicks: Int64?) -> TimeInterval? {
-        defer { pendingLinkOverrides = nil }
         guard let start = pendingLinkOverrides?.start else { return nil }
         let duration = runTimeTicks.flatMap { $0 > 0 ? TimeInterval($0) / 10_000_000 : nil }
         let resolved = PlaybackLinkOverrides.startSeconds(for: start, chapters: chapters, duration: duration)
