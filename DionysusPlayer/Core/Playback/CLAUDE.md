@@ -24,8 +24,15 @@ the nearest keyframe (up to 10 s either way, at most half the seek's distance,
 never past the playhead), which brings the picture back in well under a second
 on an A15 Apple TV. Every other route is exact either way. **A jump to a place
 that means something passes `exact: true`** (`PlaybackEngine.seek(to:exact:)`):
-Skip Intro/Credits, a chapter, and a resume, where a late landing would skip
-what the viewer hasn't seen. A scrub, a 10 s skip and Restart stay plain.
+Skip Intro/Credits and a chapter, where a late landing would skip what the
+viewer hasn't seen. A scrub, a 10 s skip and Restart stay plain.
+
+**A resume isn't a seek: the load mounts there** (`load(...,
+startPosition:)`, #567), exactly on every route (the native route's mount
+seek has zero tolerance, the software route skips to the start PTS). Loading
+at 0:00 and seeking afterwards waited for the top to start playing first,
+about 3.4 s of a 4.5–5.3 s resume on an A15 Apple TV. A dionysus:// link's
+`t=` or chapter and the offline overlay's recovery go the same way.
 
 ## Picture in Picture
 
@@ -124,8 +131,8 @@ Jellyfin's `UserDataManager.UpdatePlayState` (10.11) writes a reported
 position straight to the resume point, so closing the player while it was
 still loading reported 0 and wiped it; omitting the position is worse, since
 the server then marks the item played. `start()` also checks for cancellation
-before playing, so a close during the resume seek can't play, or report a
-start, after the stop it raced. While offline, `stop()` skips the report
+before playing, so a close during the load can't play, or report a start,
+after the stop it raced. While offline, `stop()` skips the report
 altogether (`ConnectivityMonitor.shared.isOffline`): the request could only
 time out, and every close control looked dead for 20 seconds.
 
@@ -205,8 +212,8 @@ AirPlay as stereo. It needs the `TrueHDObjectAudio`/`DTSXObjectAudio` traits
   Atmos/DTS:X track when rendering would be on for it, as the engine's own
   pick does), loads with that format's layout, and once the remembered track
   is applied rebuilds once if the playing track needs another
-  (`setSpatialAudio`, `reloadAtCurrentPosition(applying:)`, before the resume
-  seek). An audio switch to a track needing another rendering rebuilds the
+  (`setSpatialAudio`, `reloadAtCurrentPosition(applying:)`, at the resume
+  point the load mounted). An audio switch to a track needing another rendering rebuilds the
   same way first; the switch itself then replays the loaded options.
 - **The rendering's rebuild goes before the audio switch, never after.** The
   reload keeps the playing track by itself (`LoadOptions` has no public track
@@ -389,7 +396,9 @@ taken on a Mac against a throttled origin, none on an Apple TV:
   1 s cut); a link that collapses right after starting can stall.
 - `boundsResumedHeadFetch`: a resume asks for 4 MB of head instead of 32,
   so the seek to the resume point reuses the connection. Pays behind a TLS
-  proxy; costs a request only when the open reads past 4 MB.
+  proxy; costs a request only when the open reads past 4 MB. It keys on the
+  load's `startPosition`, so it did nothing until a resume was mounted
+  rather than sought (#567).
 - Left off: `sourceTailPrefetchBytes` (an MKV's index past 64 KB costs one
   more request at open; 512 KB on every open measured 0.06 s).
 
