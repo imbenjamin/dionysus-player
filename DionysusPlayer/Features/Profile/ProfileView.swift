@@ -125,6 +125,7 @@ struct ProfileView: View {
     /// `chaptersInScrubberEnabledDefault` for what it does and doesn't gate.
     @AppStorage(chaptersInScrubberEnabledStorageKey) private var isChaptersInScrubberEnabled = chaptersInScrubberEnabledDefault
     @AppStorage(subtitleAppearanceStorageKey) private var subtitleAppearance = subtitleAppearanceDefault
+    @AppStorage(criticRatingIconStorageKey) private var criticRatingIcon = criticRatingIconDefault
     /// A copy of the stored global offset (`AudioOffsetStore`), which nothing
     /// observes.
     @State private var audioOffsetMilliseconds = AudioOffsetStore().globalOffsetMilliseconds
@@ -284,8 +285,14 @@ struct ProfileView: View {
                     Section { accountCard }
                         .id(LinkedProfileScroll.Section.top)
 
-                    Section("Appearance") { appearanceRows }
-                        .id(LinkedProfileScroll.Section.appearance)
+                    Section {
+                        appearanceRows
+                    } header: {
+                        Text("Appearance")
+                    } footer: {
+                        appearanceFooter
+                    }
+                    .id(LinkedProfileScroll.Section.appearance)
 
                     Section {
                         playbackRows
@@ -407,7 +414,13 @@ struct ProfileView: View {
             AccountDetailsContent(quickConnectLink: linkedQuickConnect)
                 .navigationTitle("Account")
         case .appearance:
-            List { Section { appearanceRows } }
+            List {
+                Section {
+                    appearanceRows
+                } footer: {
+                    appearanceFooter
+                }
+            }
                 .navigationTitle("Appearance")
         case .playback:
             List {
@@ -613,6 +626,23 @@ struct ProfileView: View {
                 }
             }
         }
+        // Each option shows its favourable icon; a menu item draws one image.
+        Picker("Critic Rating Icon", selection: $criticRatingIcon) {
+            ForEach(CriticRatingIconStyle.allCases) { style in
+                Label {
+                    Text(style.displayName)
+                } icon: {
+                    Image(criticSymbol: style == .tomato ? .tomatoFresh : .favourable)
+                }
+                .tag(style)
+            }
+        }
+        .accessibilityIdentifier(A11yID.Profile.criticRatingIcon)
+    }
+
+    private var appearanceFooter: some View {
+        Text("Critic Rating Icon sets how a title's critics score is drawn. Tomato suits Rotten Tomatoes scores, which Jellyfin fetches by default; Generic suits scores from other sources.")
+            .readableSettingsFooter()
     }
 
     @ViewBuilder

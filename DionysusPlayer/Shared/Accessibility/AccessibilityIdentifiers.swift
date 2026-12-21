@@ -573,6 +573,8 @@ enum A11yID {
         static let audioOffsetReset = "profile.audioOffset.reset"
         /// Playback → Subtitle Style's picker.
         static let subtitleAppearance = "profile.subtitleAppearance"
+        /// Appearance → Critic Rating Icon's picker (#79).
+        static let criticRatingIcon = "profile.criticRatingIcon"
         static let spatialAtmosToggle = "profile.spatialAudio.atmos.toggle"
         static let spatialAtmosLayout = "profile.spatialAudio.atmos.layout"
         static let spatialDTSXToggle = "profile.spatialAudio.dtsx.toggle"
@@ -711,6 +713,17 @@ enum A11yID {
     /// is localized copy.
     enum Toast {
         static let message = "toast.message"
+    }
+
+    /// The audience and critics scores on every detail page (#79), live and
+    /// downloaded, on both platforms. The critics score's identifier names
+    /// the icon drawn (`CriticRatingSymbol`'s raw value: `tomatoFresh`,
+    /// `tomatoRotten`, `favourable`, `unfavourable`), so a journey can tell
+    /// fresh from rotten without reading the localized label.
+    enum Rating {
+        static let audience = "rating.audience"
+        static let criticPrefix = "rating.critic."
+        static func critic(_ symbol: String) -> String { criticPrefix + symbol }
     }
 
     /// Loading / error / offline placeholders, which several screens share.
@@ -967,6 +980,7 @@ enum A11yID {
             static let approveQuickConnect = "tv.profile.approveQuickConnect"
             static let signOut = "tv.profile.signOut"
             static let autoCarousel = "tv.profile.autoCarousel"
+            static let criticRatingIcon = "tv.profile.criticRatingIcon"
             static let nextUpCountdown = "tv.profile.nextUpCountdown"
             static let chaptersInScrubber = "tv.profile.chaptersInScrubber"
             static let subtitleAppearance = "tv.profile.subtitleAppearance"

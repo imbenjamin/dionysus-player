@@ -64,11 +64,15 @@ struct TVDetailHeader: View {
                     if index > 0 { Text(verbatim: "·").foregroundStyle(.tertiary).accessibilityHidden(true) }
                     Text(verbatim: part.text).accessibilityLabel(Text(verbatim: part.spoken))
                 }
-                if let rating = item.communityRating {
+                if let audience = item.audienceScore {
                     Text(verbatim: "·").foregroundStyle(.tertiary).accessibilityHidden(true)
-                    Text(verbatim: "★ " + String(format: "%.1f", rating))
+                    AudienceScoreLabel(score: audience)
                         .foregroundStyle(Color.dionysusRoseGoldLight)
-                        .accessibilityLabel(String(localized: "Rated: \(String(format: "%.1f", rating)) stars"))
+                }
+                if let critic = item.criticScore {
+                    Text(verbatim: "·").foregroundStyle(.tertiary).accessibilityHidden(true)
+                    CriticScoreLabel(score: critic)
+                        .foregroundStyle(Color.dionysusRoseGoldLight)
                 }
             }
             .font(.callout.weight(.semibold))

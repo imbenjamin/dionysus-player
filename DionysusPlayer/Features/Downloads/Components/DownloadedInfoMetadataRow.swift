@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The offline counterpart to `InfoMetadataRow` — same two-line
-/// composition (year-or-date/rating/duration/community-rating, then a
+/// composition (year-or-date/rating/duration/audience and critics scores, then a
 /// dot-separated badges line), sourced from `DownloadedItem`/`.metadata`
 /// rather than a live `MediaItem`. Badges differ slightly from the live
 /// page's own `MediaItem.metadataBadges`: no audio-format/accessibility
@@ -24,7 +24,7 @@ struct DownloadedInfoMetadataRow: View {
     var body: some View {
         VStack(alignment: .center, spacing: 8) {
             // Dot-separated, like the badges line below; see `DotSeparatedRow`.
-            DotSeparatedRow {
+            FactsAndScoresRow {
                 if let date = item.metadataDateText {
                     Text(date).accessibilityLabel(String(localized: "Released: \(date)"))
                 }
@@ -44,19 +44,13 @@ struct DownloadedInfoMetadataRow: View {
                     Text(duration)
                         .accessibilityLabel(String(localized: "Duration: \(item.durationAccessibilityText ?? duration)"))
                 }
+            } scores: {
+                if let audience = AudienceScore(item.metadata.communityRating) {
+                    AudienceScoreLabel(score: audience)
+                }
 
-                if let communityRating = item.metadata.communityRating {
-                    HStack(spacing: 3) {
-                        Image(systemName: "star.fill")
-                        Text(String(format: "%.1f", communityRating))
-                    }
-                    // See `InfoMetadataRow`'s identical treatment — one
-                    // combined "Rated: 7.9 stars" instead of the star glyph
-                    // and number reading as two separate VoiceOver stops.
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(
-                        String(localized: "Rated: \(String(format: "%.1f", communityRating)) stars")
-                    )
+                if let critic = CriticScore(item.metadata.criticRating) {
+                    CriticScoreLabel(score: critic)
                 }
             }
             .font(.subheadline)
