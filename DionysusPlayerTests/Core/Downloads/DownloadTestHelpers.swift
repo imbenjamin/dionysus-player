@@ -16,7 +16,7 @@ enum DownloadTestHelpers {
     static func makeMetadata() -> DownloadedItemMetadata {
         DownloadedItemMetadata(
             overview: nil, taglines: [], genres: [], studios: [],
-            productionYear: nil, premiereDate: nil, communityRating: nil, officialRating: nil, people: []
+            productionYear: nil, premiereDate: nil, communityRating: nil, criticRating: nil, officialRating: nil, people: []
         )
     }
 

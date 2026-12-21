@@ -141,6 +141,9 @@ struct BaseItemDto: Codable, Identifiable, Equatable {
     var dateLastMediaAdded: Date?
 
     var communityRating: Double?
+    /// The critics' percentage, 0–100: the Rotten Tomatoes Tomatometer when
+    /// Jellyfin's bundled OMDb provider wrote it (#79). Sent without `Fields`.
+    var criticRating: Double?
     var officialRating: String?
     var genres: [String]?
     /// Name and id pairs, unlike `genres`' plain strings. Used by

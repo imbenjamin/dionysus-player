@@ -379,6 +379,7 @@ final class DownloadManager: NSObject {
             productionYear: item.dto.productionYear,
             premiereDate: item.dto.premiereDate,
             communityRating: item.dto.communityRating,
+            criticRating: item.dto.criticRating,
             officialRating: item.dto.officialRating,
             people: (item.dto.people ?? []).map { DownloadedPerson(name: $0.name, role: ($0.role?.isEmpty ?? true) ? $0.type : $0.role) }
         )

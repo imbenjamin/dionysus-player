@@ -99,6 +99,9 @@ struct DownloadedItemMetadata: Codable, Equatable {
     var productionYear: Int?
     var premiereDate: Date?
     var communityRating: Double?
+    /// Added with #79. Optional, so metadata saved before it still decodes:
+    /// a store that can't is opened empty (DOWNLOADS.md).
+    var criticRating: Double?
     var officialRating: String?
     var people: [DownloadedPerson]
 }
