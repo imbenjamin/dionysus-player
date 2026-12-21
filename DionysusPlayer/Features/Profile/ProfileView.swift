@@ -634,6 +634,7 @@ struct ProfileView: View {
                 } icon: {
                     Image(criticSymbol: style == .tomato ? .tomatoFresh : .favourable)
                 }
+                .accessibilityIdentifier(A11yID.Profile.criticRatingIconOption(style.rawValue))
                 .tag(style)
             }
         }

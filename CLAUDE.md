@@ -534,6 +534,29 @@ Design: `docs/superpowers/specs/2026-12-11-person-page-design.md`.
   https, from `ExternalUrls`); the Apple TV has no browser, so none there.
   Tapping the portrait (Select on the Apple TV) shows it full screen.
 
+### Critic ratings (#79)
+
+**A detail page shows the audience score (`CommunityRating`, ★ out of 10)
+and the critics score (`CriticRating`, a percentage)**, on the iOS live and
+downloaded pages and the Apple TV header (`RatingScores.swift`,
+`RatingLabels.swift`). `CriticRating` is the Rotten Tomatoes Tomatometer
+when Jellyfin's bundled OMDb provider wrote it, but the server never says
+where a score came from, so Profile → Appearance → Critic Rating Icon picks
+the icon: Tomato (default) or Generic (thumbs).
+
+- **Fresh at 60% and above, on the rounded percent** (`CriticScore
+  .favourableThreshold`), so 59.5 shows "60%" and fresh: the icon never
+  disagrees with the number beside it.
+- **Each score is hidden outside its scale**: Jellyfin's NFO parser writes
+  any named rating into `CommunityRating` unchecked, so an 85 there is a
+  percentage, not 85 out of 10.
+- **The tomato and the splat are the app's own symbols**
+  (`Assets.xcassets/tomato.*.symbolset`), drawn from scratch: never trace
+  Rotten Tomatoes' Fresh tomato or Rotten splat (trademarks), and there's
+  no "Certified Fresh". Mono: they take the row's colour, like the star.
+- **At large text sizes the scores take a line of their own**
+  (`FactsAndScoresRow`): an `HStack` doesn't wrap.
+
 ### Deleting a season
 
 **A season with no folder of its own can't be deleted as a unit, by anyone.**

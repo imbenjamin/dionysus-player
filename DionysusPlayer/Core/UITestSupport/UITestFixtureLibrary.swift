@@ -84,6 +84,15 @@ enum UITestFixtureLibrary {
             item.productionYear = spec.year
             item.premiereDate = date(year: spec.year, month: 6, day: 1)
             item.communityRating = 6.0 + Double(index % 4) * 0.7
+            // Critics scores (#79): movie 1 fresh, movie 2 rotten, the rest
+            // none. Movie 3's audience score is a percentage, which the
+            // detail page hides, as an NFO can leave it.
+            switch index {
+            case 0: item.criticRating = 94
+            case 1: item.criticRating = 42
+            case 2: item.communityRating = 85
+            default: break
+            }
             item.officialRating = index % 3 == 0 ? "PG-13" : "15"
             item.genres = [spec.genre]
             item.studios = [NameGuidPair(name: spec.studio, id: studioID(spec.studio))]

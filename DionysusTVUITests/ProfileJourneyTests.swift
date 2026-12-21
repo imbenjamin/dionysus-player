@@ -45,7 +45,7 @@ final class ProfileJourneyTests: TVUITestCase {
         let app = launchAtHome()
         openProfile(app)
         for id in [A11yID.TV.Profile.approveQuickConnect, A11yID.TV.Profile.signOut, A11yID.TV.Profile.changeServer,
-                   A11yID.TV.Profile.followsAppleTVUsers, A11yID.TV.Profile.autoCarousel, A11yID.TV.Profile.nextUpCountdown,
+                   A11yID.TV.Profile.followsAppleTVUsers, A11yID.TV.Profile.autoCarousel, A11yID.TV.Profile.criticRatingIcon, A11yID.TV.Profile.nextUpCountdown,
                    A11yID.TV.Profile.chaptersInScrubber, A11yID.TV.Profile.subtitleAppearance, A11yID.TV.Profile.audioOffset, A11yID.TV.Profile.nightMode,
                    A11yID.TV.Profile.advanced, A11yID.TV.Profile.license,
                    A11yID.TV.Profile.privacyPolicy] {
@@ -322,6 +322,27 @@ final class ProfileJourneyTests: TVUITestCase {
         XCTAssertTrue(dionysus.exists)
         press(.up)
         XCTAssertTrue(waitForFocus(dionysus), "Dionysus is listed first")
+        press(.select)
+        XCTAssertTrue(waitForFocus(row), "Choosing returns to the row")
+        XCTAssertNotEqual(row.value as? String, before)
+    }
+
+    /// Appearance → Critic Rating Icon (#79): Tomato, the default, then
+    /// Generic below it.
+    func test_criticRatingIcon_picksFromAList() {
+        let app = launchAtHome()
+        openProfile(app)
+        let row = app.buttons[A11yID.TV.Profile.criticRatingIcon]
+        pressDownThroughProfile(until: row)
+        let before = row.value as? String
+        press(.select)
+        let tomato = app.buttons[A11yID.TV.Profile.option("tomato")]
+        XCTAssertTrue(tomato.waitForExistence(timeout: 5))
+        XCTAssertTrue(waitForFocus(tomato), "Tomato, the default, takes focus")
+        XCTAssertTrue(tomato.isSelected)
+        let generic = app.buttons[A11yID.TV.Profile.option("generic")]
+        press(.down)
+        XCTAssertTrue(waitForFocus(generic), "Generic is listed second")
         press(.select)
         XCTAssertTrue(waitForFocus(row), "Choosing returns to the row")
         XCTAssertNotEqual(row.value as? String, before)

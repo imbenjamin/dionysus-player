@@ -575,6 +575,8 @@ enum A11yID {
         static let subtitleAppearance = "profile.subtitleAppearance"
         /// Appearance → Critic Rating Icon's picker (#79).
         static let criticRatingIcon = "profile.criticRatingIcon"
+        /// One of its menu's options, by `CriticRatingIconStyle`'s raw value.
+        static func criticRatingIconOption(_ style: String) -> String { "profile.criticRatingIcon.\(style)" }
         static let spatialAtmosToggle = "profile.spatialAudio.atmos.toggle"
         static let spatialAtmosLayout = "profile.spatialAudio.atmos.layout"
         static let spatialDTSXToggle = "profile.spatialAudio.dtsx.toggle"

@@ -613,6 +613,9 @@
     "Attempts to match Jellyfin users to this Apple TV's users. Turn off to keep user switching inside the app, and when users become out of sync." : {
 
     },
+    "Audience rating: %@ out of 10" : {
+
+    },
     "Audio" : {
 
     },
@@ -943,6 +946,18 @@
 
     },
     "Created \"%@\" and added this" : {
+
+    },
+    "Critic Rating Icon" : {
+
+    },
+    "Critic Rating Icon sets how a title's critics score is drawn. Tomato suits Rotten Tomatoes scores, which Jellyfin fetches by default; Generic suits scores from other sources." : {
+
+    },
+    "Critics score: %lld percent, favourable" : {
+
+    },
+    "Critics score: %lld percent, unfavourable" : {
 
     },
     "Current position: %@" : {
@@ -1315,6 +1330,9 @@
 
     },
     "Gathering stats…" : {
+
+    },
+    "Generic" : {
 
     },
     "Genre" : {
@@ -1794,9 +1812,6 @@
     "Random Item" : {
 
     },
-    "Rated: %@ stars" : {
-
-    },
     "Rating" : {
 
     },
@@ -1912,6 +1927,12 @@
     "Rewind 10 Seconds" : {
 
     },
+    "Rotten Tomatoes critics score: %lld percent, Fresh" : {
+
+    },
+    "Rotten Tomatoes critics score: %lld percent, Rotten" : {
+
+    },
     "Runtime" : {
 
     },
@@ -2004,6 +2025,9 @@
 
     },
     "Set to 100%" : {
+
+    },
+    "Sets how a title's critics score is drawn." : {
 
     },
     "Sets how long before the end of an episode to count down the next one, if end credits aren't detected." : {
@@ -2436,6 +2460,9 @@
 
     },
     "To watch this trailer, install the YouTube app from the App Store." : {
+
+    },
+    "Tomato" : {
 
     },
     "Total duration: %@" : {
