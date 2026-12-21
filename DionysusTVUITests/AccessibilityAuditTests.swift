@@ -335,7 +335,7 @@ final class AccessibilityAuditTests: TVUITestCase {
 
     func test_profileTextPage() throws {
         let app = openProfile()
-        pressDown(until: app.buttons[A11yID.TV.Profile.privacyPolicy], presses: 16)
+        pressDown(until: app.buttons[A11yID.TV.Profile.privacyPolicy], presses: 20)
         press(.select)
         XCTAssertTrue(app.descendants(matching: .any)[A11yID.TV.Profile.textPage].waitForExistence(timeout: 5))
         try audit(app)
