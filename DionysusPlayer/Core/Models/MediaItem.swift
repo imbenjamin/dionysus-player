@@ -64,7 +64,9 @@ struct MediaItem: Identifiable {
     var genres: [String] { dto.genres ?? [] }
     var studios: [String] { dto.studios?.map(\.name) ?? [] }
     var ageRating: String? { dto.officialRating }
-    var communityRating: Double? { dto.communityRating }
+    /// Each is nil outside its scale; see `RatingScores.swift`.
+    var audienceScore: AudienceScore? { AudienceScore(dto.communityRating) }
+    var criticScore: CriticScore? { CriticScore(dto.criticRating) }
     /// The start year of this item's decade (`2010` for a 2016 release), which
     /// `CollectionGridView`'s Decade filter groups on. A number rather than a
     /// formatted "2010s" string, leaving that formatting to the view.
