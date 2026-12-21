@@ -1,9 +1,10 @@
 import XCTest
 @testable import Dionysus
 
-/// `DownloadedItemMetadata` is stored with every download, so a field added
-/// to it must still read metadata saved before the field existed (#79): a
-/// store that can't is opened empty and hides every download (DOWNLOADS.md).
+/// `DownloadedItemMetadata`'s Codable shape (#79): metadata written before
+/// `criticRating` still decodes. The store's own upgrade, which SwiftData
+/// runs on a composite attribute rather than through `Codable`, is
+/// `DownloadStoreMigrationTests`'.
 final class DownloadedItemMetadataTests: XCTestCase {
     func test_downloadedMetadata_decodesWithoutCriticRating() throws {
         let saved = Data("""
