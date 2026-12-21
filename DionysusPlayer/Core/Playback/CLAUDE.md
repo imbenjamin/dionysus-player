@@ -31,8 +31,14 @@ viewer hasn't seen. A scrub, a 10 s skip and Restart stay plain.
 startPosition:)`, #567), exactly on every route (the native route's mount
 seek has zero tolerance, the software route skips to the start PTS). Loading
 at 0:00 and seeking afterwards waited for the top to start playing first,
-about 3.4 s of a 4.5–5.3 s resume on an A15 Apple TV. A dionysus:// link's
-`t=` or chapter and the offline overlay's recovery go the same way.
+about 3.4 s of a 4.5–5.3 s resume on an A15 Apple TV. Measured after the
+fix (Bedroom, 2026-12-21, Release build, load to playing): auto-advance
+into a part-watched 4K episode 1.9 s, and 3.5 s when the first segment
+after the resume point was a 14.6 MB high-bitrate one; a resume launched
+from the Home Screen 3.6 s, of which about 2.9 s is the TV switching to
+HDR at 23.976 Hz (auto-advance skips it, the mode already matches). A
+dionysus:// link's `t=` or chapter and the offline overlay's recovery go
+the same way.
 
 ## Picture in Picture
 
