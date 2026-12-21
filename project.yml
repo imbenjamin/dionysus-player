@@ -263,6 +263,7 @@ targets:
           - "Accessibility/**"
           - "Components/AsyncRemoteImage.swift"
           - "Components/Toast.swift"
+          - "Components/RatingLabels.swift"
           - "Components/LogoImageView.swift"
           - "Components/MediaPlaceholderBox.swift"
           - "Components/CertificateDetailsRows.swift"
@@ -474,6 +475,7 @@ targets:
           - "Features/Player/PlaybackStatsReportTests.swift"
           - "Shared/AppVersionInfoTests.swift"
           - "Shared/BrandColorsTests.swift"
+          - "Shared/RatingSymbolAssetTests.swift"
           - "Shared/Components/CertificateWarningPresentationAttemptsTests.swift"
         excludes:
           - "Core/Persistence/Download*.swift"
