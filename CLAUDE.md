@@ -707,7 +707,7 @@ says more than a glyph.
 
 ### Navigation (`Shared/Navigation/`)
 
-One `AppRoute` enum (`collection`, `assetDetail`, `downloadedAsset`,
+One `AppRoute` enum (`collection`, `assetDetail`, `person`, `downloadedAsset`,
 `downloadedShow`, `downloadedSeason`) is the `navigationDestination(for:)`
 type across `MainTabView`'s four tabs. Home, Search and Downloads each own a
 `NavigationStack`; Profile owns its own container, a `NavigationSplitView` on
@@ -821,8 +821,11 @@ and add or update its notices there too, under its own `# <name>` line
 
 `store-screenshots/` holds two copies of the screenshot sets; the workflow
 and its traps are in `Scripts/store-screenshots/CLAUDE.md` (and README.md's
-"Store screenshots"). Three rules apply anywhere:
+"Store screenshots"). Four rules apply anywhere:
 
+- **Use `Scripts/render-store-screenshots.sh`, never the `store-screenshots`
+  skill** (Benjamin, 2026-12-22): the skill empties its output folder, which
+  has the same name as ours, and knows none of these rules.
 - **`store-screenshots/apple-app-store/` is the only copy uploaded to App
   Store Connect**, captured against the App Review server. **Its hostname and
   domain never go in the repo**, only in App Store Connect and local notes.
