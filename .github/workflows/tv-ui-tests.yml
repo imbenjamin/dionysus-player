@@ -147,8 +147,9 @@ jobs:
     needs: [evidence, plan]
     # Explicit, since a skipped `evidence` would otherwise skip this job.
     if: ${{ !cancelled() && needs.plan.result == 'success' && needs.evidence.outputs.tested-by == '' }}
-    # See the top of this file for the image.
-    runs-on: xcode-27
+    # See the top of this file for the image. The Tart runner for the nightly
+    # while the TART_NIGHTLY repo variable is 'true' (TESTING.md, "The Tart runner").
+    runs-on: ${{ vars.TART_NIGHTLY == 'true' && github.workflow == 'Nightly UI tests' && 'tart-xcode-27' || 'xcode-27' }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
     continue-on-error: ${{ inputs.allow-failure }}
     strategy:

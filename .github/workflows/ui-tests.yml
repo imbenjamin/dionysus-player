@@ -197,9 +197,12 @@ jobs:
         id: os
         env:
           LATEST_ONLY: ${{ inputs.latest-only }}
+          # The nightly's macOS jobs run on the Tart runner while the
+          # TART_NIGHTLY repo variable is 'true' (TESTING.md, "The Tart runner").
+          RUNNER: ${{ vars.TART_NIGHTLY == 'true' && github.workflow == 'Nightly UI tests' && 'tart-xcode-27' || 'xcode-27' }}
         run: |
-          latest='{"version": "27.2", "runner": "xcode-27", "xcode": "27.1", "cached-runtime": false}'
-          floor='{"version": "18.6", "runner": "xcode-27", "xcode": "27.1", "cached-runtime": true}'
+          latest='{"version": "27.2", "runner": "'"$RUNNER"'", "xcode": "27.1", "cached-runtime": false}'
+          floor='{"version": "18.6", "runner": "'"$RUNNER"'", "xcode": "27.1", "cached-runtime": true}'
           if [ "$LATEST_ONLY" = true ]; then os="[$latest]"; else os="[$latest, $floor]"; fi
           echo "os=$(echo "$os" | jq -c .)" >> "$GITHUB_OUTPUT"
 
@@ -299,12 +302,25 @@ jobs:
         # For "Work out the test step's time limit".
         run: echo "JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
 
+      - name: See whether the iOS 18.6 runtime is installed
+        # The Tart runner's VM carries it (build-base.sh); GitHub's image
+        # doesn't, and the steps below bring it from the Actions cache.
+        id: floor
+        if: matrix.os.cached-runtime
+        shell: bash
+        run: |
+          if xcrun simctl list runtimes available -j \
+            | jq -e '.runtimes[] | select(.platform == "iOS" and .version == "18.6")' >/dev/null; then
+            echo "iOS 18.6 is installed"
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Check the iOS 18.6 runtime is there to restore
         # The job's `if` lets a cancelled runtime job through, so the 27.2
         # legs still run; the 18.6 legs would then fail on an empty cache key
         # ("Input required and not supplied: key"). Say why instead. The usual
         # cause is no macOS runner picking the job up (2026-12-02).
-        if: matrix.os.cached-runtime && needs.floor-runtime.result != 'success'
+        if: matrix.os.cached-runtime && needs.floor-runtime.result != 'success' && steps.floor.outputs.present != 'true'
         shell: bash
         env:
           RESULT: ${{ needs.floor-runtime.result }}
@@ -330,7 +346,7 @@ jobs:
         # about 17 GB, more than the image leaves free: the first run failed
         # with "Cannot copy the image because the disk is almost full". The
         # image's other Xcodes (27.0, 27.2, the 27.3 beta) are unused here.
-        if: matrix.os.cached-runtime
+        if: matrix.os.cached-runtime && steps.floor.outputs.present != 'true'
         shell: bash
         run: |
           df -h /
@@ -350,14 +366,14 @@ jobs:
       # try's miss stops the job.
       - name: Restore the iOS 18.6 runtime
         id: restore-runtime
-        if: matrix.os.cached-runtime
+        if: matrix.os.cached-runtime && steps.floor.outputs.present != 'true'
         uses: actions/cache/restore@v4
         with:
           path: ios-runtime
           key: ${{ needs.floor-runtime.outputs.key }}
 
       - name: Restore the iOS 18.6 runtime (second try)
-        if: matrix.os.cached-runtime && steps.restore-runtime.outputs.cache-hit != 'true'
+        if: matrix.os.cached-runtime && steps.restore-runtime.outputs.cache-hit != 'true' && steps.floor.outputs.present != 'true'
         uses: actions/cache/restore@v4
         with:
           path: ios-runtime
@@ -365,7 +381,7 @@ jobs:
           fail-on-cache-miss: true
 
       - name: Install the iOS 18.6 runtime
-        if: matrix.os.cached-runtime
+        if: matrix.os.cached-runtime && steps.floor.outputs.present != 'true'
         shell: bash
         run: |
           # The cached file is the MobileAsset bundle macos-15 downloaded, and
@@ -553,7 +569,8 @@ jobs:
     name: iPhone Duo ${{ matrix.pose }}, iOS 27.1, part ${{ matrix.shard.index }} of ${{ matrix.shard.count }}
     needs: [evidence, plan]
     if: ${{ !cancelled() && needs.plan.result == 'success' && inputs.duo-poses != '[]' && needs.evidence.outputs.tested-by == '' }}
-    runs-on: xcode-27
+    # The Tart runner for the nightly while TART_NIGHTLY is 'true', as `plan`.
+    runs-on: ${{ vars.TART_NIGHTLY == 'true' && github.workflow == 'Nightly UI tests' && 'tart-xcode-27' || 'xcode-27' }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
 
     strategy:

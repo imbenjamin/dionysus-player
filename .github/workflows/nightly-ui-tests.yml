@@ -29,8 +29,9 @@ permissions:
 
 concurrency:
   # A scheduled run and a manual one at the same time would just contend for
-  # the same runners; the later one wins.
-  group: nightly-ui-tests
+  # the same runners; the later one wins. Per branch, so a trial dispatched on
+  # another branch (a runner change, say) doesn't cancel develop's or the reverse.
+  group: nightly-ui-tests-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -84,7 +85,8 @@ jobs:
     # (`UnitTests-Random`, `TVUnitTests-Random`): xcodebuild has no
     # `-test-execution-ordering` flag. TESTING.md, "Where they run in CI".
     name: Unit flake hunt / ${{ matrix.label }}
-    runs-on: xcode-27
+    # The Tart runner while TART_NIGHTLY is 'true' (TESTING.md, "The Tart runner").
+    runs-on: ${{ vars.TART_NIGHTLY == 'true' && github.workflow == 'Nightly UI tests' && 'tart-xcode-27' || 'xcode-27' }}
     timeout-minutes: 45
     continue-on-error: true
     strategy:
