@@ -1,8 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- The Tart runner as a launchd agent (TESTING.md, "The Tart runner").
-     Install: replace REPO_DIR and HOME_DIR, copy to ~/Library/LaunchAgents/, then
-     launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/local.dionysus.tart-runner.plist
+     Installed by install.sh, which fills in RUNNER_SCRIPT and HOME_DIR.
      An agent, not a daemon: Tart needs the GUI session's unlocked login keychain. -->
 <plist version="1.0">
 <dict>
@@ -11,7 +10,7 @@
   <key>ProgramArguments</key>
   <array>
     <string>/bin/zsh</string>
-    <string>REPO_DIR/Scripts/ci-runner/run-runner.sh</string>
+    <string>RUNNER_SCRIPT</string>
   </array>
   <key>RunAtLoad</key>
   <true/>

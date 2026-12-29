@@ -1134,7 +1134,9 @@ PR's head repo, since its code would run on our hardware. The check names
 don't change, so the rulesets don't either.
 
 - **[Tart](https://tart.run) VMs, one at a time.** `Scripts/ci-runner/run-runner.sh`,
-  kept alive by launchd (`local.dionysus.tart-runner.plist`), polls for a
+  kept alive by launchd (`Scripts/ci-runner/install.sh` installs a copy, so
+  switching branches in the checkout doesn't change the runner; rerun it after
+  changing the script), polls for a
   queued job labelled `tart-xcode-27`, clones `dionysus-ci-base` (an APFS
   copy, near-free), registers it as a just-in-time runner for that one job,
   and deletes the VM afterwards. A VM whose job never arrives is dropped after
@@ -1145,13 +1147,23 @@ don't change, so the rulesets don't either.
   `actions/cache` packs as GitHub's runners do and finds their entries), the
   iOS and tvOS 27.2 runtimes and the Actions runner. Rebuild it when CI's
   Xcode or a pinned runtime changes.
+- **Jobs restore Swift packages from the Mac, not the Actions cache.** Every VM
+  sees `/Volumes/CacheSSD/tart-ci-cache` read-only, and `setup-ios-project`
+  unpacks its `SourcePackages.tar` (about a minute, against five or more to
+  download the Actions entry through the Mac's VPN) when its key matches the
+  checkout's (`Scripts/ci/spm-cache-key.sh`: every `Package.swift` under
+  `Packages/` and `project.yml`'s packages block); otherwise, and on GitHub's
+  runners, the Actions cache as before. **Only develop writes it**: every six
+  hours while idle the runner reads develop's key, and if it has changed (an
+  AetherEngine bump) a VM with the folder shared read-write resolves
+  develop's head and writes the new archive and key itself.
 - **Tart's files live on the external `CacheSSD`**: `~/.tart` links to
   `/Volumes/CacheSSD/tart`, and the package cache is
   `/Volumes/CacheSSD/tart-ci-cache`. Never put anything else under
-  `~/.tart/cache`: it is Tart's own image cache. `tart` needs macOS's
-  Removable Volumes permission to reach it from launchd; the runner's own log
-  is `~/Library/Logs/dionysus-tart-runner.log`, since a launchd job can't
-  write to the volume without a grant of its own.
+  `~/.tart/cache`: it is Tart's own image cache. Only `tart` holds macOS's
+  Removable Volumes permission, so the runner reaches CacheSSD only through
+  it (a launchd-started zsh is refused), and its own log is
+  `~/Library/Logs/dionysus-tart-runner.log`.
 - **The VM's MTU is 1340.** The runner Mac's VPN carries at most 1384-byte
   packets and drops the VM's larger ones without telling it: pings work and
   every HTTPS connection hangs. A slower checkout than usual is the VPN too.
