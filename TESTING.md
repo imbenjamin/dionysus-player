@@ -1145,10 +1145,13 @@ don't change, so the rulesets don't either.
   `actions/cache` packs as GitHub's runners do and finds their entries), the
   iOS and tvOS 27.2 runtimes and the Actions runner. Rebuild it when CI's
   Xcode or a pinned runtime changes.
-- **Everything lives on the external `CacheSSD`**: `~/.tart` links to
-  `/Volumes/CacheSSD/tart`, and the runner's log is
-  `/Volumes/CacheSSD/tart-ci-cache/runner.log`. Never put anything else under
-  `~/.tart/cache`: it is Tart's own image cache.
+- **Tart's files live on the external `CacheSSD`**: `~/.tart` links to
+  `/Volumes/CacheSSD/tart`, and the package cache is
+  `/Volumes/CacheSSD/tart-ci-cache`. Never put anything else under
+  `~/.tart/cache`: it is Tart's own image cache. `tart` needs macOS's
+  Removable Volumes permission to reach it from launchd; the runner's own log
+  is `~/Library/Logs/dionysus-tart-runner.log`, since a launchd job can't
+  write to the volume without a grant of its own.
 - **The VM's MTU is 1340.** The runner Mac's VPN carries at most 1384-byte
   packets and drops the VM's larger ones without telling it: pings work and
   every HTTPS connection hangs. A slower checkout than usual is the VPN too.

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- The Tart runner as a launchd agent (TESTING.md, "The Tart runner").
-     Install: replace REPO_DIR, copy to ~/Library/LaunchAgents/, then
+     Install: replace REPO_DIR and HOME_DIR, copy to ~/Library/LaunchAgents/, then
      launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/local.dionysus.tart-runner.plist
      An agent, not a daemon: Tart needs the GUI session's unlocked login keychain. -->
 <plist version="1.0">
@@ -19,9 +19,12 @@
   <true/>
   <key>ThrottleInterval</key>
   <integer>60</integer>
+  <!-- On the main drive: a launchd job can't write to a removable volume
+       without its own privacy grant. Only tart needs one (System Settings,
+       Privacy &amp; Security, Removable Volumes), for its VMs on CacheSSD. -->
   <key>StandardOutPath</key>
-  <string>/Volumes/CacheSSD/tart-ci-cache/runner.log</string>
+  <string>HOME_DIR/Library/Logs/dionysus-tart-runner.log</string>
   <key>StandardErrorPath</key>
-  <string>/Volumes/CacheSSD/tart-ci-cache/runner.log</string>
+  <string>HOME_DIR/Library/Logs/dionysus-tart-runner.log</string>
 </dict>
 </plist>
