@@ -85,8 +85,11 @@ jobs:
     # a step in `build`, for the same reason `ui-smoke` is one (see below).
     # Required by both branch rulesets.
     name: Release configuration compiles
-    # Xcode 27.1, setup-ios-project's default (see there for why).
-    runs-on: xcode-27
+    # Xcode 27.1, setup-ios-project's default (see there for why). On the Tart
+    # runner while the TART_RUNNER repo variable is 'true', but never for a
+    # fork's PR, whose code would then run on our Mac (TESTING.md, "The Tart
+    # runner"); GitHub's image otherwise.
+    runs-on: ${{ vars.TART_RUNNER == 'true' && github.event.pull_request.head.repo.full_name == github.repository && 'tart-xcode-27' || 'xcode-27' }}
     timeout-minutes: 30
 
     steps:
