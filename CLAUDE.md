@@ -21,7 +21,8 @@ v1.0.0. Read AetherEngine's floor from `Package.swift` at the tag, never from
 its release notes, which have disagreed with it.
 
 **Both apps build with Xcode 27.1 in every CI job** (GitHub's `xcode-27`
-image) **and with Xcode 27.2 (27B52) on the Mac.** Locally the iOS
+image, or a Tart VM built to match it on our own Mac for jobs moved there;
+`TESTING.md`, "The Tart runner") **and with Xcode 27.2 (27B52) on the Mac.** Locally the iOS
 Simulators run iOS 27.2 (the iPhone Duo has its own 27.2 runtime) and 18.6,
 the Apple TV ones tvOS 27.2 and 26.5; CI's are iOS 27.2, the Duo's 27.1,
 18.6, tvOS 27.2 and (nightly smoke, allowed to fail) tvOS 26.5. So a break

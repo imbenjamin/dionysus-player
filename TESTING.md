@@ -1121,6 +1121,47 @@ journey opens its screen.
 Pipe `xcodebuild` through `xcbeautify` only with `pipefail` set: without it
 the nightly reported success for weeks while the iPad audits failed (#258).
 
+## The Tart runner
+
+**Some jobs can run on a Mac of our own, each in a throwaway VM**, to get out
+of GitHub's queue: a GitHub Free account runs at most five macOS jobs at once,
+and the nightly and a release fan out to twenty or more, so jobs often wait
+longer than they run. Only `pr-checks.yml`'s Release compile uses it so far,
+and only while the `TART_RUNNER` repo variable is `true`
+(`gh variable set TART_RUNNER -b true`, or `false` to send it back to GitHub
+when the Mac is down). **A fork's PR never runs there**: `runs-on` checks the
+PR's head repo, since its code would run on our hardware. The check names
+don't change, so the rulesets don't either.
+
+- **[Tart](https://tart.run) VMs, one at a time.** `Scripts/ci-runner/run-runner.sh`,
+  kept alive by launchd (`local.dionysus.tart-runner.plist`), polls for a
+  queued job labelled `tart-xcode-27`, clones `dionysus-ci-base` (an APFS
+  copy, near-free), registers it as a just-in-time runner for that one job,
+  and deletes the VM afterwards. A VM whose job never arrives is dropped after
+  10 minutes. 8 CPUs and 8 GB of the Mac's 16 GB, so one job at a time.
+- **`dionysus-ci-base` is built by `Scripts/ci-runner/build-base.sh`** from
+  Cirrus Labs' `macos-golden-gate-xcode:27.1` image, adding what the jobs
+  expect of `xcode-27`: XcodeGen, xcbeautify, jq, zstd and GNU tar (so
+  `actions/cache` packs as GitHub's runners do and finds their entries), the
+  iOS and tvOS 27.2 runtimes and the Actions runner. Rebuild it when CI's
+  Xcode or a pinned runtime changes.
+- **Everything lives on the external `CacheSSD`**: `~/.tart` links to
+  `/Volumes/CacheSSD/tart`, and the runner's log is
+  `/Volumes/CacheSSD/tart-ci-cache/runner.log`. Never put anything else under
+  `~/.tart/cache`: it is Tart's own image cache.
+- **The VM's MTU is 1340.** The runner Mac's VPN carries at most 1384-byte
+  packets and drops the VM's larger ones without telling it: pings work and
+  every HTTPS connection hangs. A slower checkout than usual is the VPN too.
+- **Softnet keeps a VM off the LAN** once its binary is setuid root
+  (`sudo chown root:wheel` then `sudo chmod u+s` on `realpath $(which softnet)`;
+  `run-runner.sh --check` says whether it is). **No job runs without it**: a
+  `brew upgrade` installs a new binary without the bit, and the runner then
+  waits, logging why, until the bit is set again.
+
+Measured on 2026-12-29 (develop at `fefb31d`, VM against GitHub's run time,
+queue excluded): Release compile 10 min against about 18, iOS unit tests about
+9.5 against 16, tvOS build and tests 8 against 10.
+
 ## Flaky tests
 
 A test is **flaky** if it fails and then passes with no code change. One that
