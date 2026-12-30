@@ -222,8 +222,8 @@ caption always shows.
 ## Detail pages
 
 **On a detail page Down walks a row at a time** (Benjamin, 2026-10-02): the
-actions, Cast & Crew, More Like This, Details. Cast tiles take focus though
-Select does nothing (there's no person page). The action row's focus section
+actions, Cast & Crew, More Like This, Details. Select on a cast tile opens
+the person's page (`TVPersonPage`, #18) when Jellyfin gave the credit an id. The action row's focus section
 spans the page's width (`TVDetailActions`); hugging its buttons, Up from a
 cast member right of Favorite found nothing. Details is a summary; Select
 opens the full list over the page (`TVFullDetailsView`: iOS's Details rows and
@@ -1084,10 +1084,14 @@ state, so XCUITest reads it from a test-only marker
   draws no copy of its own (checked with a forced SubRip track). Subtitle
   Appearance applies here too, from tvOS's Settings › Accessibility ›
   Subtitles and Captioning (`Core/Playback/CLAUDE.md`, "Subtitle Style").
-- **The swipe-down panel** (Info, Chapters, Audio, Subtitles, Night; Chapters
-  only when the title has them) opens with Down or an icon and lifts the scrubber
-  to mid-screen. Tabs follow focus. Restart and a chapter play and close it; a
-  track switch keeps it open. It closes on Menu, Up from the tabs, or 10s
+- **The swipe-down panel** (Info, Chapters, Audio, Subtitles, Episodes, Night;
+  Chapters only when the title has them, Episodes only for an episode played
+  on its own, `Core/Playback/CLAUDE.md`, "Episodes (#33)") opens with Down or
+  an icon and lifts the scrubber to mid-screen. Tabs follow focus. Restart, a
+  chapter and an episode play and close it (an episode in the same player);
+  a track switch keeps it open. Chapter and episode tiles are both 320×180
+  (Benjamin, 2026-12-17); Episodes puts season capsules above its rail when
+  there are two or more seasons, rows `0..<seasons` then the episodes. It closes on Menu, Up from the tabs, or 10s
   without a press; Menu closes it even while an audio switch reloads, when
   every other press is ignored. Info's art is a movie's poster, else an
   episode's thumb or still, else the nearest ancestor's Thumb
@@ -1103,8 +1107,8 @@ state, so XCUITest reads it from a test-only marker
   on from the tracks; in the accessible transport the Offset row is one
   adjustable element. `Core/Playback/CLAUDE.md` has the rest.
   **The Night tab** (after Subtitles) has four rows: Night Mode, Night
-  Audio (its note, "Limits dynamic range. Turns off Atmos and passthrough
-  while on.", beside the name while it fits whole, else under it, never cut
+  Audio (its note, "Limits dynamic range. Turns off passthrough while
+  on.", beside the name while it fits whole, else under it, never cut
   short, and read as part of the row's label), then Volume Limit and
   Brightness, each `[0%] [−] value [+] [100%]` (Benjamin, 2026-11-16; what
   the settings do is `Core/Playback/CLAUDE.md`, "Night Mode"). Each control
@@ -1235,8 +1239,12 @@ was served, or EDR headroom above 1.00, which reads a flat 1.00 here. So it
 can read SDR on an HDR picture for the first half second, after a fallback to
 the media playlist, on the software route, and on a server transcode. **Trust
 the TV's own info banner**, not `displayColorFormat` or EDR headroom. The
-chip shows only while the engine reports HDR and says nothing rather than
-SDR. `DisplayContext` passes the real Match Content setting and asserts
+chip and Displayed Color read `dynamicRangeState` (AetherEngine 7.80.0,
+AE#1227), the mounted route's range, since `videoFormat` is the load's clamp
+and named Dolby Vision for a Profile 8.2 served as its SDR base or a fallback
+to the HDR10 base layer. The chip shows only a `.confirmed` HDR range and says
+nothing rather than SDR; Stats shows an `.unconfirmedSent` one as
+"(unconfirmed)". `DisplayContext` passes the real Match Content setting and asserts
 nothing about the panel's HDR state.
 
 Measured on the Bedroom Apple TV (HDR10-only Hisense, AetherEngine 7.27.2,

@@ -22,6 +22,10 @@ on:
 
 permissions:
   contents: read
+  # ui-tests.yml and tv-ui-tests.yml ask for it (their `evidence` job), and a
+  # called job can't have more than its caller grants. Unused here: the
+  # nightly never reuses a run.
+  actions: read
 
 concurrency:
   # A scheduled run and a manual one at the same time would just contend for

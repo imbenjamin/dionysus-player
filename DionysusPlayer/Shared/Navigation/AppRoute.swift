@@ -20,4 +20,7 @@ enum AppRoute: Hashable {
     /// ever pushed from `.downloadedShow` when it found more than one
     /// season present.
     case downloadedSeason(seriesID: String, seasonID: String)
+    /// A cast or crew member's page (#18). `preloaded` is the Cast & Crew
+    /// entry tapped, so the header draws while the person loads.
+    case person(personID: String, preloaded: CastMember? = nil)
 }

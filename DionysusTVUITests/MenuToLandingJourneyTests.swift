@@ -45,7 +45,7 @@ final class MenuToLandingJourneyTests: TVUITestCase {
         let switchUser = app.buttons[A11yID.TV.Profile.switchUser]
         XCTAssertTrue(waitForFocus(switchUser))
         let top = switchUser.frame.minY
-        pressDown(until: app.buttons[A11yID.TV.Profile.privacyPolicy], presses: 16)
+        pressDown(until: app.buttons[A11yID.TV.Profile.privacyPolicy], presses: 20)
         press(.menu)
         XCTAssertTrue(waitForFocus(switchUser), "Menu goes back to Switch User")
         XCTAssertTrue(poll(timeout: 5) { abs(switchUser.frame.minY - top) < 2 }, "…at the top")

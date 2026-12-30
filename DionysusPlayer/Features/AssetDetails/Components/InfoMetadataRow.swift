@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Year (range) — or, for an individual episode, its exact air date, e.g.
 /// "1 Aug 2026" (see `MediaItem.metadataDateText`) — age rating, duration,
-/// and rating on the first line; a dot-separated line of resolution/
+/// and the audience and critics scores (#79) on the first line; a dot-separated line of resolution/
 /// dynamic-range/audio-format/accessibility badges on the second — the
 /// common metadata shown on every detail page. Genres moved to the "About"
 /// tab (`DetailTabsView`), above the synopsis; badges took their old spot
@@ -21,7 +21,7 @@ struct InfoMetadataRow: View {
     var body: some View {
         VStack(alignment: .center, spacing: 8) {
             // Dot-separated, like the badges line below; see `DotSeparatedRow`.
-            DotSeparatedRow {
+            FactsAndScoresRow {
                 if let date = item.metadataDateText {
                     Text(date).accessibilityLabel(String(localized: "Released: \(date)"))
                 }
@@ -41,24 +41,13 @@ struct InfoMetadataRow: View {
                     Text(duration)
                         .accessibilityLabel(String(localized: "Duration: \(item.durationAccessibilityText ?? duration)"))
                 }
+            } scores: {
+                if let audience = item.audienceScore {
+                    AudienceScoreLabel(score: audience)
+                }
 
-                if let communityRating = item.communityRating {
-                    // `Label`'s default icon/title spacing reads as too wide
-                    // here — closer to the two being separate items than one
-                    // "★ 4.8" rating — so a plain HStack with an explicit,
-                    // tight spacing instead.
-                    HStack(spacing: 3) {
-                        Image(systemName: "star.fill")
-                        Text(String(format: "%.1f", communityRating))
-                    }
-                    // `.ignore` — without it, the star glyph and number read
-                    // as two separate VoiceOver stops ("star.fill, image"
-                    // then the bare number). One combined "Rated: 7.9 stars"
-                    // instead.
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(
-                        String(localized: "Rated: \(String(format: "%.1f", communityRating)) stars")
-                    )
+                if let critic = item.criticScore {
+                    CriticScoreLabel(score: critic)
                 }
             }
             .font(.subheadline)

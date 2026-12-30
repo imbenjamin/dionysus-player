@@ -34,7 +34,7 @@ final class NightModePanelTests: XCTestCase {
     }
 
     func test_nightAudioNote_isTheFixedCopyOrUnavailable() {
-        let note = "Limits dynamic range. Turns off Atmos and passthrough while on."
+        let note = "Limits dynamic range. Turns off passthrough while on."
         XCTAssertEqual(NightModePanel.nightAudioNote(.off), note)
         XCTAssertEqual(NightModePanel.nightAudioNote(.applied), note)
         XCTAssertEqual(NightModePanel.nightAudioNote(.unavailable), "Not available when transcoding")

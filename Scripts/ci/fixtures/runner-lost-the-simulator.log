@@ -1,0 +1,17 @@
+	/Users/runner/work/dionysus-player/dionysus-player/.build/TVUITestResults.xcresult
+
+Testing started
+
+2026-12-16 09:49:39.037 xcodebuild[19748:57082] CoreSimulatorService connection interrupted.  Resubscribing to notifications.
+2026-12-16 09:49:39.038 xcodebuild[19748:56921] Logging connection interrupted: <OS_xpc_error: <dictionary: 0x1fffdcb08> { count = 1, transaction: 0, voucher = 0x0, contents =
+	"XPCErrorDescription" => <string: 0x1fffdcc70> { string cache = 0x0, length = 22, contents = "Connection interrupted" }
+}>
+2026-12-16 09:49:39.039 xcodebuild[19748:57082] Service connection generation is now 1.
+2026-12-16 09:50:11.922 xcodebuild[19748:56878] [MT] IDETestOperationsObserverDebug: 35.068 elapsed -- Testing started completed.
+2026-12-16 09:50:11.922 xcodebuild[19748:56878] [MT] IDETestOperationsObserverDebug: 0.000 sec, +0.000 sec -- start
+2026-12-16 09:50:11.923 xcodebuild[19748:56878] [MT] IDETestOperationsObserverDebug: 35.068 sec, +35.068 sec -- end
+Testing failed:
+	DionysusTVUITests-Runner encountered an error (Failed to establish communication with the test runner. (Underlying Error: Error retrieving daemon unix domain socket from simulator, failed after 30 attempts.; getenv error: Error Domain=com.apple.CoreSimulator.SimError Code=405 "Unable to getenv(“TESTMANAGERD_SIM_SOCK”) while not booting or booted.  Current state: Shutdown" UserInfo={NSLocalizedDescription=Unable to getenv(“TESTMANAGERD_SIM_SOCK”) while not booting or booted.  Current state: Shutdown}))
+
+** TEST EXECUTE FAILED **
+

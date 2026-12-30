@@ -34,10 +34,10 @@ ACCOUNTS
 The app creates no accounts. People sign in with an account that their own server's administrator made, so there is nothing to register or delete in the app. Sign Out removes the account from the device.
 
 CONTENT
-The app ships with no content, no default server and no account. On first launch it asks for the address of the user's own Jellyfin server and their credentials for it, and every request goes to that one address over the Jellyfin REST API. It contacts no other media, metadata, catalogue or discovery service: titles, artwork and descriptions come only from the user's server, and it offers no way to find, buy, rent or acquire content. What a server holds is up to the person who runs it, as with any personal media player.
+The app ships with no content, no default server and no account. On first launch it asks for the address of the user's own Jellyfin server and their credentials for it, and everything it browses and plays comes from that one address over the Jellyfin REST API. It contacts no other media, metadata, catalogue or discovery service: titles, artwork and descriptions come only from the user's server, and it offers no way to find, buy, rent or acquire content. What a server holds is up to the person who runs it, as with any personal media player.
 
 DOWNLOADS
 A download is an offline copy of a file already on the user's own server, made by that server as a device-sized transcode over the same signed-in session used for streaming, so nobody can download anything they couldn't already play. Downloads stay in the app's private storage: there is no file sharing, Files access, share sheet or export, and they are removed with the app. They are an offline playback cache, not files to extract or redistribute.
 
 NETWORK SECURITY (ATS)
-NSAllowsArbitraryLoads is enabled because the app connects to whatever server address the user enters, commonly a device on their home network reachable only over plain HTTP, or over HTTPS with a self-signed certificate its owner made. Neither is under our control, so an exception-domain list isn't possible. The app talks to nothing but that server.
+NSAllowsArbitraryLoads is enabled because the app connects to whatever server address the user enters, commonly a device on their home network reachable only over plain HTTP, or over HTTPS with a self-signed certificate its owner made. Neither is under our control, so an exception-domain list isn't possible. An unverifiable HTTPS certificate is trusted only if the user chooses Trust This Certificate after seeing it.

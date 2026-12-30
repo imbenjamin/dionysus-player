@@ -24,7 +24,7 @@ struct NightModeSettingsView: View {
                 Toggle(isOn: Binding(get: { settings.nightAudio }, set: { controller.setNightAudio($0) })) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Night Audio")
-                        Text("Limits dynamic range. Turns off Atmos and passthrough while on.")
+                        Text("Limits dynamic range. Turns off passthrough while on.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }

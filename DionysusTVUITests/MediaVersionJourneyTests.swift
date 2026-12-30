@@ -199,6 +199,31 @@ final class MediaVersionJourneyTests: TVUITestCase {
         assertPlaying("Extended Edition", app)
     }
 
+    /// An episode picked from the player's Episodes tab (#33) is a row play:
+    /// S1:E2 has no resume point and two versions, so it asks over the
+    /// player, though S1:E1 played in 1080p and S1:E2 has a 1080p version
+    /// that an advance would have carried on with.
+    func test_episodePickedInPlayer_asksOverThePlayer() {
+        let episodeOne = UITestFixtureIdentity.episodeID(season: 1, episode: 1)
+        let episodeTwo = UITestFixtureIdentity.episodeID(season: 1, episode: 2)
+        let app = launchAtHomeWithVersions()
+        app.open(link("play/\(episodeOne)?source=\(episodeOne)-1080p"))
+        XCTAssertTrue(app.staticTexts[A11yID.TV.Player.elapsed].waitForExistence(timeout: 10))
+        press(.down)
+        XCTAssertTrue(waitForPlayerFocus(app, "tab.info"))
+        for _ in 0..<6 where playerFocus(app) != "tab.episodes" { press(.right) }
+        XCTAssertTrue(waitForPlayerFocus(app, "tab.episodes"))
+        press(.down)
+        // Two season tabs, then Season 1: S1:E1 is row 2, S1:E2 row 3.
+        XCTAssertTrue(waitForPlayerFocus(app, "content.episodes.2"))
+        press(.right)
+        XCTAssertTrue(waitForPlayerFocus(app, "content.episodes.3"))
+        press(.select)
+        XCTAssertTrue(waitForFocus(option(app, "\(episodeTwo)-4k"), timeout: 15), "The question over the player")
+        choose("\(episodeTwo)-1080p", app)
+        assertPlaying("1080p", app)
+    }
+
     // MARK: - Links (D3)
 
     /// The Top Shelf's Play follows the page's rule: an unwatched title asks,

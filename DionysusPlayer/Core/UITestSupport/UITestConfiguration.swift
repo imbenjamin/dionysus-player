@@ -189,6 +189,11 @@ enum UITestScenario: String {
     /// its Apple TV page fails to load and offers Retry.
     case failingLibrary
 
+    /// `.standard`, but listing a whole show's episodes (`/Shows/{id}/Episodes`
+    /// with no season) answers 500, so the player's episode list (#33) fails
+    /// and offers Retry. A season's listing, which the show page uses, works.
+    case failingPlayerEpisodes
+
     /// `.standard`, but Home's hero query (`/Users/{id}/Items` sorted at
     /// random) answers 500, which fails Home's whole first load, so its Apple
     /// TV page offers Retry. The libraries still load, so the sidebar works.
@@ -240,6 +245,11 @@ enum UITestScenario: String {
     /// keep loading while its spinner is on screen.
     case thinDynamicRails
 
+    /// `.standard`, but `/Genres`, `/Studios` and `/Persons` name nothing, so
+    /// the only dynamic rails are decades (#169), and only one clears the
+    /// five-title minimum: the fixture's five 2010s movies, "10s Movies".
+    case decadeRails
+
     /// Every item has an intro from 0:00 to 83:20, long enough that a
     /// resumed title starts inside it: Skip Intro shows at once. It is
     /// listed twice, a copy ending 20s sooner first, as a server with two
@@ -266,8 +276,9 @@ enum UITestScenario: String {
     /// 3 s before it lands: a long jump (a chapter) on a slow link.
     case slowSeek
     /// Every item has an intro from 0:00 to 1:00, and every seek is held 3 s
-    /// as in `slowSeek`, so a resume (the part-watched movie, at 20:00) sits
-    /// at 0:00 over an intro it never plays until its seek lands.
+    /// as in `slowSeek`; a resume (the part-watched movie, at 20:00) is held
+    /// 3 s in the load, so it sits at 0:00 over an intro it never plays until
+    /// it lands.
     case introBeforeResume
     /// `.standard`, but the fake engine loses its source 2 s into playback,
     /// reporting `.reconnecting` for 4 s before playing on: "Reconnecting…".

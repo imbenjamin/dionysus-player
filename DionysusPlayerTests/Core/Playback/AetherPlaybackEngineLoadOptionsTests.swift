@@ -59,12 +59,19 @@ final class AetherPlaybackEngineLoadOptionsTests: XCTestCase {
         }
     }
 
+    /// Interlaced sources shot as whole pictures keep their vertical detail
+    /// (AE#1230); the engine falls back to bwdif where decomb can't run.
+    func test_deinterlace_usesDecomb() {
+        let options = AetherPlaybackEngine.makeLoadOptions(isRemoteHLS: false, externalSubtitles: [], display: .unknown)
+        XCTAssertTrue(options.deinterlaceDecomb)
+    }
+
     /// A direct-play remux has one fixed bitrate, so the read-ahead is its
-    /// only cushion: five minutes by default (75 of the engine's ~4 s
+    /// only cushion: five minutes by default (300 of the engine's 1 s
     /// segments), not the engine's ~40 s (Benjamin, 2026-10-21).
     func test_forwardBuffer_defaultsToFiveMinutes() {
         let options = AetherPlaybackEngine.makeLoadOptions(isRemoteHLS: false, externalSubtitles: [], display: .unknown)
-        XCTAssertEqual(options.forwardBufferSegments, 75)
+        XCTAssertEqual(options.forwardBufferSegments, 300)
     }
 
     /// The Read-Ahead Buffer setting reaches the engine.
@@ -72,7 +79,17 @@ final class AetherPlaybackEngineLoadOptionsTests: XCTestCase {
         let options = AetherPlaybackEngine.makeLoadOptions(
             isRemoteHLS: false, externalSubtitles: [], display: .unknown, readAheadSeconds: 30
         )
-        XCTAssertEqual(options.forwardBufferSegments, 8)
+        XCTAssertEqual(options.forwardBufferSegments, 30)
+    }
+
+    /// AetherEngine 7.83.0's start and seek levers. The cut is the one the
+    /// read-ahead count assumes, so the two can't drift apart.
+    func test_vodStartLevers_areOn() {
+        let options = AetherPlaybackEngine.makeLoadOptions(isRemoteHLS: false, externalSubtitles: [], display: .unknown)
+        XCTAssertEqual(options.vodSegmentDuration, ReadAheadBufferStore.secondsPerSegment)
+        XCTAssertEqual(options.vodSegmentDuration, 1)
+        XCTAssertTrue(options.vodStartsPromptly)
+        XCTAssertTrue(options.boundsResumedHeadFetch)
     }
 
     // MARK: Spatial Audio

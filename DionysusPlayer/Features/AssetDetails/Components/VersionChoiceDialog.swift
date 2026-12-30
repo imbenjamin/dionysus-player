@@ -163,14 +163,16 @@ private struct VersionChoiceDialogModifier: ViewModifier {
             .onChange(of: isPresented) { _, presented in
                 if !presented { pending = nil }
             }
-            .confirmationDialog(
-                "Choose a Version", isPresented: $isPresented, titleVisibility: .visible, presenting: pending
-            ) { choice in
-                ForEach(choice.versions) { version in
-                    Button(title(of: version, in: choice)) { onChoose(version.id) }
-                        // The label may carry "(Last Played)" and is
-                        // localized; the id is neither.
-                        .accessibilityIdentifier(A11yID.Versions.option(version.id))
+            .labelTintedPopups { host in
+                host.confirmationDialog(
+                    "Choose a Version", isPresented: $isPresented, titleVisibility: .visible, presenting: pending
+                ) { choice in
+                    ForEach(choice.versions) { version in
+                        Button(title(of: version, in: choice)) { onChoose(version.id) }
+                            // The label may carry "(Last Played)" and is
+                            // localized; the id is neither.
+                            .accessibilityIdentifier(A11yID.Versions.option(version.id))
+                    }
                 }
             }
     }

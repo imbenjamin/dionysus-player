@@ -113,6 +113,10 @@ final class PlayerViewModel {
     /// Movie. Otherwise, for an episode, `JellyfinAPIClient.nextEpisode(...)`
     /// rather than `nextUp(...)`, which can't answer this reliably mid-playback.
     private(set) var nextEpisode: MediaItem?
+    /// The show's episodes, for the player's Episodes button (iOS) and tab
+    /// (Apple TV), #33. `nil` unless `PlayerEpisodeListViewModel.offers`
+    /// allows it; offline, also `nil` with no other episode downloaded.
+    private(set) var episodeList: PlayerEpisodeListViewModel?
     /// Set by the Up Next card's Cancel button. Once true,
     /// `nextUpSecondsRemaining` stays `nil` for the rest of this item's playback
     /// even if a backward scrub re-enters the countdown window — cancelling the
@@ -514,12 +518,12 @@ final class PlayerViewModel {
     private var skippedSegmentIDs: Set<String> = []
 
     /// True from `start()` until a time update reaches `startTarget`, where
-    /// the load's resume seek (or 0:00) puts playback. Until then
-    /// `currentTime` holds the load's 0:00, not the position about to play.
+    /// the load mounts playback (the resume point, or 0:00). Until then
+    /// `currentTime` may still read 0:00, not the position about to play.
     private(set) var isAwaitingStart = true
 
     /// Where `isAwaitingStart` waits for, set just before `start()` plays;
-    /// `nil` while the load and resume seek are still under way. An explicit
+    /// `nil` while the load is still under way. An explicit
     /// seek before it's reached moves it (`seek(to:)`).
     private var startTarget: TimeInterval?
 
@@ -527,7 +531,7 @@ final class PlayerViewModel {
     /// on the keyframe or HLS segment at or before its target.
     static let startTargetTolerance: TimeInterval = 10
 
-    /// Called just before `start()` plays, with where the resume seek put
+    /// Called just before `start()` plays, with where the load mounted
     /// playback (0 from the top).
     private func awaitStart(at target: TimeInterval) {
         startTarget = target
@@ -757,6 +761,7 @@ final class PlayerViewModel {
             engine.setNowPlayingInfo(title: text.title, subtitle: text.subtitle, artwork: nil)
             loadNowPlayingArtwork(for: mediaItem)
             loadNextUpItem(for: mediaItem, images: images)
+            loadEpisodeList(for: mediaItem, images: images)
             loadMediaSegments(for: mediaItem)
 
             // A `DeviceProfile` is built only in "Allow Transcoding" mode; `nil`
@@ -850,22 +855,10 @@ final class PlayerViewModel {
                     settings: settings
                 )
             } ?? .off
-            // Night Audio overrides the object render, which would be built
-            // only to be replaced; it's corrected in when Night Audio ends.
+            // Night Audio shapes the rendered bed, so Atmos keeps its heights
+            // under it (AetherEngine 7.82.0).
             let nightAudio = prepareNightModeForLoad()
 
-            isRemoteHLSSession = isRemoteHLS
-            try await engine.load(
-                url: url, externalSubtitles: externalSubtitles, knownAtmosAudioTrackIndices: atmosAudioTrackIndices,
-                isRemoteHLS: isRemoteHLS, audioOffset: audioOffset.loadSeconds,
-                spatialAudio: nightAudio ? .off : spatialAudio, nightAudio: nightAudio
-            )
-            let restoredAudioTrackID = pendingLinkOverrides?.choosesTracks == true
-                ? applyLinkTrackSelection() : applyStoredTrackSelection()
-            // Before the resume seek, so a rebuild doesn't follow it.
-            await correctSpatialAudio(
-                forEngineTrackID: restoredAudioTrackID ?? engine.audioTracks.first(where: \.isSelected)?.id
-            )
             let linkStart = resolveLinkStart(chapters: mediaItem.chapters, runTimeTicks: dto.runTimeTicks)
             // An explicit `resumeSeconds` wins over the server's last-known
             // position and ignores `startFromBeginning`: this recovers an
@@ -879,11 +872,24 @@ final class PlayerViewModel {
             } else if !startFromBeginning, let resumeSeconds = mediaItem.resumePositionSeconds, resumeSeconds > 0 {
                 startTime = resumeSeconds
             }
-            if startTime > 0 {
-                // Exact: a late landing would skip what the viewer hasn't seen.
-                await engine.seek(to: startTime, exact: true)
-            }
-            // Closed during the load or the resume seek: `stop()` has already
+
+            isRemoteHLSSession = isRemoteHLS
+            // Mounted at the start time, exactly: a late landing would skip
+            // what the viewer hasn't seen (#567).
+            try await engine.load(
+                url: url, externalSubtitles: externalSubtitles, knownAtmosAudioTrackIndices: atmosAudioTrackIndices,
+                isRemoteHLS: isRemoteHLS, audioOffset: audioOffset.loadSeconds,
+                spatialAudio: spatialAudio, nightAudio: nightAudio,
+                startPosition: startTime > 0 ? startTime : nil
+            )
+            let restoredAudioTrackID = pendingLinkOverrides?.choosesTracks == true
+                ? applyLinkTrackSelection() : applyStoredTrackSelection()
+            pendingLinkOverrides = nil
+            // A rebuild keeps the position the load mounted at.
+            await correctSpatialAudio(
+                forEngineTrackID: restoredAudioTrackID ?? engine.audioTracks.first(where: \.isSelected)?.id
+            )
+            // Closed during the load: `stop()` has already
             // run and skipped its report (nothing had started), so playing or
             // reporting a start now would leave a session open behind it.
             try Task.checkCancellation()
@@ -942,6 +948,11 @@ final class PlayerViewModel {
             nextEpisodeImageFileURL = (next.thumbImagePath ?? next.backdropImagePath ?? next.posterImagePath)
                 .map(DownloadFileStore.url(forRelativePath:))
         }
+        if let downloadStore,
+           PlayerEpisodeListViewModel.offers(item: mediaItem, trailerTitle: trailerTitle, playbackQueue: playbackQueue) {
+            let list = PlayerEpisodeListViewModel(offline: downloadedItem, among: downloadStore.allItems())
+            episodeList = list.hasOtherEpisodes ? list : nil
+        }
         // The same `logoImagePath` to file-URL resolution
         // `DownloadedAssetDetailView` uses; `nil` when this download has no logo.
         offlineLogoURL = downloadedItem.logoImagePath.map(DownloadFileStore.url(forRelativePath:))
@@ -976,12 +987,6 @@ final class PlayerViewModel {
             isRemoteHLSSession = false
             // Downloads are always transcoded to HEVC/MP4: nothing to render.
             sessionSpatialAudio = nil
-            try await engine.load(
-                url: videoURL, externalSubtitles: externalSubtitles, knownAtmosAudioTrackIndices: [],
-                isRemoteHLS: false, audioOffset: audioOffset.loadSeconds, spatialAudio: .off,
-                nightAudio: prepareNightModeForLoad()
-            )
-            if pendingLinkOverrides?.choosesTracks == true { applyLinkTrackSelection() } else { applyStoredTrackSelection() }
             let linkStart = resolveLinkStart(
                 chapters: chapters, runTimeTicks: downloadedItem.runtimeTicks
             )
@@ -993,9 +998,13 @@ final class PlayerViewModel {
             } else if !startFromBeginning, downloadedItem.resumePositionTicks > 0 {
                 startTime = Double(downloadedItem.resumePositionTicks) / 10_000_000
             }
-            if startTime > 0 {
-                await engine.seek(to: startTime, exact: true)
-            }
+            try await engine.load(
+                url: videoURL, externalSubtitles: externalSubtitles, knownAtmosAudioTrackIndices: [],
+                isRemoteHLS: false, audioOffset: audioOffset.loadSeconds, spatialAudio: .off,
+                nightAudio: prepareNightModeForLoad(), startPosition: startTime > 0 ? startTime : nil
+            )
+            if pendingLinkOverrides?.choosesTracks == true { applyLinkTrackSelection() } else { applyStoredTrackSelection() }
+            pendingLinkOverrides = nil
             awaitStart(at: startTime)
             engine.play()
             startOfflineProgressReporting(downloadedItem)
@@ -1128,6 +1137,18 @@ final class PlayerViewModel {
             self?.nextEpisode = next
             self?.loadNextItemVersions(for: next)
         }
+    }
+
+    /// Fire-and-forget, like `loadNextUpItem(for:images:)`: a failed fetch
+    /// shows in the list, which offers Retry.
+    private func loadEpisodeList(for item: MediaItem, images: ImageURLBuilder) {
+        guard PlayerEpisodeListViewModel.offers(item: item, trailerTitle: trailerTitle, playbackQueue: playbackQueue),
+              let seriesID = item.dto.seriesId else { return }
+        let list = PlayerEpisodeListViewModel(
+            client: client, userID: userID, seriesID: seriesID, currentEpisodeID: item.id, images: images
+        )
+        episodeList = list
+        Task { await list.load() }
     }
 
     /// Fills `nextItemVersions` for `nextItemVersionChoice`. A season's
@@ -1732,10 +1753,8 @@ final class PlayerViewModel {
     /// Rebuilds the session with the rendering the playing track needs, when
     /// the loaded one differs: a mispredicted track at start, or an audio
     /// switch between formats. A failure keeps playing as loaded.
-    /// Skipped while Night Audio is in force, which overrides the render:
-    /// `applyNightMode(_:)` corrects once it ends.
     private func correctSpatialAudio(forEngineTrackID id: Int?) async {
-        guard let settings = sessionSpatialAudio, !engineNightAudio else { return }
+        guard let settings = sessionSpatialAudio else { return }
         let needed = SpatialAudioRules.rendering(
             for: id.flatMap { Self.audioStream(forEngineTrackID: $0, in: mediaStreams) }, settings: settings
         )
@@ -1806,16 +1825,6 @@ final class PlayerViewModel {
         guard effect.nightAudio != engineNightAudio else { return }
         engineNightAudio = effect.nightAudio
         engine.setNightAudio(effect.nightAudio)
-        // Spatial Audio comes back after the shaping goes, so its rebuild
-        // reads the options with the shaping already off. Queued behind any
-        // audio switch, as `selectAudioTrack` queues its own.
-        guard !effect.nightAudio, sessionSpatialAudio != nil else { return }
-        let previous = spatialAudioCorrection
-        spatialAudioCorrection = Task { [weak self] in
-            await previous?.value
-            guard let self, !Task.isCancelled else { return }
-            await self.correctSpatialAudio(forEngineTrackID: self.engine.audioTracks.first(where: \.isSelected)?.id)
-        }
     }
 
     /// Steps `engine.outputVolume` to `target` over
@@ -1904,10 +1913,10 @@ final class PlayerViewModel {
 
     /// The link's start, in seconds, once the title's chapters and runtime
     /// are known; nil when there is none or it doesn't fit (said in a
-    /// notice), leaving the resume position to apply. Ends the link's
-    /// overrides: they belong to the first load only.
+    /// notice), leaving the resume position to apply. Read before the load,
+    /// which mounts at it; the caller ends the link's overrides once the
+    /// tracks are applied after it, since they belong to the first load only.
     private func resolveLinkStart(chapters: [Chapter], runTimeTicks: Int64?) -> TimeInterval? {
-        defer { pendingLinkOverrides = nil }
         guard let start = pendingLinkOverrides?.start else { return nil }
         let duration = runTimeTicks.flatMap { $0 > 0 ? TimeInterval($0) / 10_000_000 : nil }
         let resolved = PlaybackLinkOverrides.startSeconds(for: start, chapters: chapters, duration: duration)

@@ -239,9 +239,10 @@ final class DownloadsJourneyTests: UITestCase {
     /// Up Next card shows about 5 s into S1:E1 and counts down 10 s. Opens
     /// S1:E1's downloaded page from the show and plays it.
     private func playDownloadedEpisodeOneOffline(
+        scenario: String = "earlyCredits",
         download: () -> Void, file: StaticString = #filePath, line: UInt = #line
     ) -> (DownloadsScreen, PlayerScreen) {
-        launch(scenario: "earlyCredits")
+        launch(scenario: scenario)
         download()
         let downloads = relaunchOffline()
         downloads.showRow(seriesID: UITestFixtureIdentity.seriesID)
@@ -265,6 +266,47 @@ final class DownloadsJourneyTests: UITestCase {
         app.buttons[A11yID.Downloads.detailDeleteButton(episodeTwo)]
             .awaitExistence("S1:E2's page: the page followed playback")
         app.navigationBackButton.tap()
+    }
+
+    /// Offline, the player's episode list (#33) holds the downloaded
+    /// episodes only: Season 1 is downloaded and Season 2 isn't, so there
+    /// are no season tabs and no Season 2 rows. A pick plays offline, and
+    /// the page follows it.
+    func testADownloadsEpisodeListShowsOnlyDownloadedEpisodes() {
+        let episodeThree = UITestFixtureIdentity.episodeID(season: 1, episode: 3)
+        let (_, player) = playDownloadedEpisodeOneOffline(scenario: "standard") { downloadSeasons(["season-1"]) }
+        player.episodesButton.tap()
+        player.episodeList.awaitExistence("the episode list, offline")
+        for id in [episodeOne, episodeTwo, episodeThree] {
+            player.episodeRow(id).awaitExistence("\(id)'s row: it's downloaded")
+        }
+        XCTAssertFalse(
+            player.episodeRow(UITestFixtureIdentity.episodeID(season: 2, episode: 1)).exists,
+            "Season 2 isn't downloaded, so it isn't listed"
+        )
+        XCTAssertFalse(player.episodeSeasonTab(0).exists, "one season downloaded: no season tabs")
+
+        player.episodeRow(episodeThree).tap()
+        player.episodeList.awaitDisappearance("the list, once an episode is picked")
+        // The new session is told by its list: S1:E3 marked as playing.
+        let deadline = Date().addingTimeInterval(UITestCase.defaultTimeout)
+        var reopened = false
+        while !reopened, Date() < deadline {
+            if player.episodesButton.exists, player.episodesButton.isHittable {
+                if !player.episodeList.exists { player.episodesButton.tap() }
+                reopened = player.episodeRow(episodeThree).waitForExistence(timeout: 2)
+                    && player.episodeRow(episodeThree).isSelected
+            }
+            if !reopened { RunLoop.current.run(until: Date().addingTimeInterval(0.25)) }
+        }
+        XCTAssertTrue(reopened, "the player opens again on S1:E3, offline")
+        // A tap outside the list lands on its catcher and closes only the list.
+        player.tapOutsideEpisodeList()
+        player.episodeList.awaitDisappearance("the list, tapped away")
+        player.close()
+        player.closeButton.awaitDisappearance("the player")
+        app.buttons[A11yID.Downloads.detailDeleteButton(episodeThree)]
+            .awaitExistence("S1:E3's page: the pick played, and the page followed it")
     }
 
     func test_offlineNextUp_deleteAndPlayNext_playsTheNext_landsOnIt_andDeletesTheFinished() {
@@ -378,8 +420,8 @@ final class DownloadsJourneyTests: UITestCase {
     /// and a 1080p file, each with the fixture's two audio tracks.
     private let quietAscent = UITestFixtureIdentity.primaryMovieID
 
-    private func openQuietAscent() -> AssetDetailScreen {
-        launch(scenario: "multipleVersions")
+    private func openQuietAscent(extraArguments: [String] = []) -> AssetDetailScreen {
+        launch(scenario: "multipleVersions", extraArguments: extraArguments)
         let home = HomeScreen(app: app)
         home.awaitLoaded()
         home.openItem(quietAscent)
@@ -469,13 +511,93 @@ final class DownloadsJourneyTests: UITestCase {
         assertDownloadedVersion("1080p")
     }
 
+    // MARK: - The questions' colours (#537)
+
+    /// In dark mode the download questions' options are drawn in the label
+    /// colour, white, not the stack's brand tint: magenta labels sat on the
+    /// popover's glass, which glows magenta over the Play button, at about
+    /// 1.3:1. Read from the pixels, since a colour isn't in the accessibility
+    /// tree: a magenta label has no near-white pixel at all, a white one
+    /// thousands, whichever row the glow falls behind.
+    func test_downloadQuestions_drawTheirOptionsInTheLabelColour_inDarkMode() {
+        let detail = openQuietAscent(extraArguments: Self.darkTheme)
+        detail.downloadButton.tap()
+
+        let version = detail.versionOption("\(quietAscent)-1080p")
+        version.awaitExistence("the version question")
+        assertDrawnInTheLabelColour(version, "the version question's 1080p")
+        assertDrawnInTheLabelColour(detail.versionOption("\(quietAscent)-4k"), "the version question's 4K HDR10")
+        version.tap()
+
+        let audio = app.buttons["ENG EAC3"]
+        audio.awaitExistence("the audio-track prompt")
+        assertDrawnInTheLabelColour(audio, "the audio-track prompt's ENG EAC3")
+        assertDrawnInTheLabelColour(app.buttons["FRA AAC"], "the audio-track prompt's FRA AAC")
+    }
+
+    /// As the movie's questions, for the season's single version question.
+    func test_seasonDownloadQuestion_drawsItsOptionsInTheLabelColour_inDarkMode() {
+        let detail = openShowWithVersions(extraArguments: Self.darkTheme)
+        detail.seasonDownloadButton.awaitExistence("the season's download button").tap()
+
+        let option = detail.bulkVersionOption(0)
+        option.awaitExistence("the season's version question")
+        assertDrawnInTheLabelColour(option, "the season question's first version")
+        assertDrawnInTheLabelColour(detail.bulkVersionOption(1), "the season question's second version")
+    }
+
+    /// The app's own Dark theme (Profile → Appearance), set at launch.
+    /// `XCUIDevice.appearance` didn't reach the app on CI's Simulators (the
+    /// page and the popover were drawn light, 2026-12-11 nightly), and it
+    /// passed locally, so the test doesn't rely on it.
+    private static let darkTheme = ["-themePreference", "dark"]
+
+    /// White text on a dark option: enough near-white pixels for a label,
+    /// and too few for a light background. In light mode the option's own
+    /// background is near white, which the first check alone counted as a
+    /// white label (and so passed for 1080p on CI while the app was light).
+    private func assertDrawnInTheLabelColour(
+        _ option: XCUIElement, _ what: String, file: StaticString = #filePath, line: UInt = #line
+    ) {
+        let (white, total) = Self.nearWhitePixels(in: option.screenshot().image)
+        XCTAssertGreaterThan(
+            white, 100,
+            "\(what) should be drawn in white, the label colour, not the brand tint", file: file, line: line
+        )
+        XCTAssertLessThan(
+            white, total / 2,
+            "\(what) should sit on a dark background: is the app in dark mode?", file: file, line: line
+        )
+    }
+
+    /// Pixels whose every channel is at least 235 of 255, and all pixels.
+    private static func nearWhitePixels(in image: UIImage) -> (white: Int, total: Int) {
+        guard let cgImage = image.cgImage else { return (0, 0) }
+        let width = cgImage.width, height = cgImage.height
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(
+                data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8,
+                bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) else { return false }
+            context.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
+            return true
+        }
+        guard drawn else { return (0, 0) }
+        let white = stride(from: 0, to: pixels.count, by: 4).filter {
+            pixels[$0] >= 235 && pixels[$0 + 1] >= 235 && pixels[$0 + 2] >= 235
+        }.count
+        return (white, width * height)
+    }
+
     // MARK: - Season versions (#289)
 
     /// Under `multipleVersions`, the show's Season 1 episodes are each a 4K
     /// HDR10 and a 1080p file; Season 2 is mixed (S2:E1 the same pair, S2:E2
     /// Original and Extended Edition, S2:E3 one file).
-    private func openShowWithVersions() -> AssetDetailScreen {
-        launch(scenario: "multipleVersions")
+    private func openShowWithVersions(extraArguments: [String] = []) -> AssetDetailScreen {
+        launch(scenario: "multipleVersions", extraArguments: extraArguments)
         let home = HomeScreen(app: app)
         home.awaitLoaded()
         home.openItem(UITestFixtureIdentity.showsLibraryID)

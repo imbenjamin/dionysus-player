@@ -409,8 +409,8 @@ final class HomeViewModel {
         return merged
     }
 
-    /// Discovers every eligible dynamic rail — genres and studios for movies
-    /// and shows, plus actors and directors — in six concurrent calls,
+    /// Discovers every eligible dynamic rail — genres, studios and decades for
+    /// movies and shows, plus actors and directors — in eight concurrent calls,
     /// shuffles them into one combined candidate list, and loads the first
     /// batch. Each call is independently best-effort, so a failed director
     /// lookup doesn't wipe out genre rails that succeeded.
@@ -435,6 +435,8 @@ final class HomeViewModel {
         async let directors = client.persons(
             userID: userID, personTypes: ["Director"], limit: Self.personDiscoveryLimit
         )
+        async let movieYears = client.years(userID: userID, includeItemTypes: ["Movie"])
+        async let showYears = client.years(userID: userID, includeItemTypes: ["Series"])
 
         var candidates: [DynamicRailCandidate] = []
         var anyFetchFailed = false
@@ -455,6 +457,14 @@ final class HomeViewModel {
         } catch { anyFetchFailed = true }
         do {
             candidates += try await directors.items.map { DynamicRailCandidate.director(name: $0.name) }
+        } catch { anyFetchFailed = true }
+        do {
+            candidates += try await DynamicRailCandidate.decades(fromYears: movieYears.items)
+                .map { DynamicRailCandidate.decade(kind: .movie, startYear: $0) }
+        } catch { anyFetchFailed = true }
+        do {
+            candidates += try await DynamicRailCandidate.decades(fromYears: showYears.items)
+                .map { DynamicRailCandidate.decade(kind: .series, startYear: $0) }
         } catch { anyFetchFailed = true }
 
         candidates.removeAll { consumedDynamicRailCandidates.contains($0) }
@@ -596,7 +606,7 @@ final class HomeViewModel {
     /// Re-runs dynamic rail discovery on a `ConnectivityMonitor` transition
     /// back online, only if the last attempt failed — so a library with no
     /// dynamic rails to offer, or a successful attempt, isn't re-fetched. The
-    /// re-run repeats all six discovery calls (nothing here records which
+    /// re-run repeats all eight discovery calls (nothing here records which
     /// ones failed), which `loadDynamicRailCandidates()`'s
     /// `consumedDynamicRailCandidates` filtering makes safe.
     func retryDynamicRailCandidatesIfNeeded() async {
@@ -673,6 +683,11 @@ final class HomeViewModel {
                             return try? await client.items(
                                 userID: userID, includeItemTypes: ["Movie", "Series"], sortBy: sortBy,
                                 person: name, personTypes: ["Director"], limit: 16
+                            ).items
+                        case .decade(let kind, let startYear):
+                            return try? await client.items(
+                                userID: userID, includeItemTypes: [kind.rawValue], sortBy: sortBy,
+                                years: Array(startYear...startYear + 9), limit: 16
                             ).items
                         }
                     }

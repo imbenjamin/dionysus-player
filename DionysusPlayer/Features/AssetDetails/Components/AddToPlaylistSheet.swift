@@ -71,36 +71,38 @@ struct AddToPlaylistSheet: View {
         // Driven off `pendingPlaylist` rather than a separate `Bool`, so the
         // playlist a confirmation applies to can't drift from the row that raised
         // it.
-        .alert(
-            confirmationTitle,
-            isPresented: .init(
-                get: { pendingPlaylist != nil },
-                set: { if !$0 { pendingPlaylist = nil } }
-            ),
-            presenting: pendingPlaylist
-        ) { playlist in
-            // Titled with the count ("Add 6 Episodes"), not a bare "Add": on a
-            // dialog about a whole show, the count belongs on the button.
-            Button(viewModel.addActionTitle) {
-                Task {
-                    await perform(
-                        toast: viewModel.addedToastMessage(playlistName: playlist.name)
-                    ) { try await viewModel.add(to: playlist.id) }
+        .labelTintedPopups { host in
+            host.alert(
+                confirmationTitle,
+                isPresented: .init(
+                    get: { pendingPlaylist != nil },
+                    set: { if !$0 { pendingPlaylist = nil } }
+                ),
+                presenting: pendingPlaylist
+            ) { playlist in
+                // Titled with the count ("Add 6 Episodes"), not a bare "Add": on a
+                // dialog about a whole show, the count belongs on the button.
+                Button(viewModel.addActionTitle) {
+                    Task {
+                        await perform(
+                            toast: viewModel.addedToastMessage(playlistName: playlist.name)
+                        ) { try await viewModel.add(to: playlist.id) }
+                    }
                 }
+                .accessibilityIdentifier(A11yID.AddToPlaylist.addConfirmButton)
+                Button("Cancel", role: .cancel) {}
+                    .accessibilityIdentifier(A11yID.AddToPlaylist.addCancelButton)
+            } message: { playlist in
+                Text(viewModel.addConfirmationMessage(playlistName: playlist.name))
             }
-            .accessibilityIdentifier(A11yID.AddToPlaylist.addConfirmButton)
-            Button("Cancel", role: .cancel) {}
-                .accessibilityIdentifier(A11yID.AddToPlaylist.addCancelButton)
-        } message: { playlist in
-            Text(viewModel.addConfirmationMessage(playlistName: playlist.name))
-        }
-        .alert(
-            "Couldn't add to playlist",
-            isPresented: .init(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })
-        ) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(errorMessage ?? "")
+            .alert(
+                "Couldn't add to playlist",
+                isPresented: .init(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })
+            ) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(errorMessage ?? "")
+            }
         }
     }
 
@@ -272,18 +274,20 @@ private struct NewPlaylistForm: View {
         .onAppear { isNameFocused = true }
         // `.alert`, not `.confirmationDialog`, for the reason the parent's add
         // confirmation gives.
-        .alert(
-            String(localized: "Create \"\(trimmedName)\""),
-            isPresented: $isConfirming
-        ) {
-            Button("Create") {
-                Task { await onCreate(trimmedName, isPublic) }
+        .labelTintedPopups { host in
+            host.alert(
+                String(localized: "Create \"\(trimmedName)\""),
+                isPresented: $isConfirming
+            ) {
+                Button("Create") {
+                    Task { await onCreate(trimmedName, isPublic) }
+                }
+                .accessibilityIdentifier(A11yID.AddToPlaylist.createConfirmButton)
+                Button("Cancel", role: .cancel) {}
+                    .accessibilityIdentifier(A11yID.AddToPlaylist.createCancelButton)
+            } message: {
+                Text(viewModel.createConfirmationMessage(playlistName: trimmedName))
             }
-            .accessibilityIdentifier(A11yID.AddToPlaylist.createConfirmButton)
-            Button("Cancel", role: .cancel) {}
-                .accessibilityIdentifier(A11yID.AddToPlaylist.createCancelButton)
-        } message: {
-            Text(viewModel.createConfirmationMessage(playlistName: trimmedName))
         }
     }
 }

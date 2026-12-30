@@ -17,13 +17,14 @@ struct TVProfileView: View {
     @AppStorage(nextUpCountdownStorageKey) private var nextUpCountdown: NextUpCountdownPreference = .seconds30
     @AppStorage(chaptersInScrubberEnabledStorageKey) private var chaptersInScrubber = chaptersInScrubberEnabledDefault
     @AppStorage(subtitleAppearanceStorageKey) private var subtitleAppearance = subtitleAppearanceDefault
+    @AppStorage(criticRatingIconStorageKey) private var criticRatingIcon = criticRatingIconDefault
 
     /// Each sub-screen is a cover: Menu closes it, and the row beneath keeps
     /// focus. Not `.confirmationDialog`, whose buttons lose their
     /// accessibility identifiers on tvOS, nor a push, which would put the
     /// sidebar beside a page that belongs to Profile.
     private enum Cover: String, Identifiable {
-        case changeServer, signOut, quickConnect, nextUpCountdown, subtitleAppearance, audioOffset, nightMode, atmosLayout, dtsXLayout, spatialAudioHelp, advanced, license, privacyPolicy
+        case changeServer, signOut, quickConnect, nextUpCountdown, subtitleAppearance, criticRatingIcon, audioOffset, nightMode, atmosLayout, dtsXLayout, spatialAudioHelp, advanced, license, privacyPolicy
         var id: String { rawValue }
     }
 
@@ -165,6 +166,13 @@ struct TVProfileView: View {
                     id: \.rawValue,
                     label: \.displayName
                 )
+            case .criticRatingIcon:
+                TVSettingsPicker(
+                    title: "Critic Rating Icon",
+                    selection: $criticRatingIcon,
+                    id: \.rawValue,
+                    label: \.displayName
+                )
             case .audioOffset:
                 TVAudioOffsetPage(milliseconds: Binding(
                     get: { audioOffsetMilliseconds },
@@ -187,15 +195,15 @@ struct TVProfileView: View {
                     accessibilityLabel: \.accessibilityLabel
                 )
             case .spatialAudioHelp:
-                TVTextPageView(title: "About Spatial Audio", paragraphs: SpatialAudioHelp.paragraphs.map { AttributedString($0) })
+                TVTextPageView(title: Text("About Spatial Audio"), paragraphs: SpatialAudioHelp.paragraphs.map { AttributedString($0) })
             case .nightMode:
                 TVNightModePage()
             case .advanced:
                 TVAdvancedPlaybackView()
             case .license:
-                TVTextPageView(title: "License", paragraphs: TVTextPageView.licenseParagraphs(license: LicenseDocument.appLicense(), components: LicenseDocument.components()))
+                TVTextPageView(title: Text("License"), paragraphs: TVTextPageView.licenseParagraphs(license: LicenseDocument.appLicense(), components: LicenseDocument.components()))
             case .privacyPolicy:
-                TVTextPageView(title: "Privacy Policy", paragraphs: TVTextPageView.paragraphs(resource: "PRIVACY", extension: "md", markdown: true))
+                TVTextPageView(title: Text("Privacy Policy"), paragraphs: TVTextPageView.paragraphs(resource: "PRIVACY", extension: "md", markdown: true))
             }
         }
     }
@@ -307,6 +315,14 @@ struct TVProfileView: View {
 
                 section("appearance", "Appearance") {
                     row("Auto Carousel on Home", value: onOff(autoCarousel), id: A11yID.TV.Profile.autoCarousel) { autoCarousel.toggle() }
+                    row(
+                        "Critic Rating Icon", value: criticRatingIcon.displayName,
+                        hint: "Sets how a title's critics score is drawn.",
+                        opensPage: true, id: A11yID.TV.Profile.criticRatingIcon
+                    ) {
+                        cover = .criticRatingIcon
+                    }
+                    TVSettingsFooter(text: "Critic Rating Icon sets how a title's critics score is drawn. Tomato suits Rotten Tomatoes scores, which Jellyfin fetches by default; Generic suits scores from other sources.")
                 }
 
                 section("playback", "Playback") {

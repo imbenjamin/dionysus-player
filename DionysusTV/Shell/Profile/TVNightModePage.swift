@@ -62,14 +62,14 @@ struct TVNightModePage: View {
         .focused($focus, equals: A11yID.TV.Profile.nightToggle)
         TVSettingsRow(
             title: "Night Audio", value: onOff(settings.nightAudio),
-            hint: "Limits dynamic range. Turns off Atmos and passthrough while on.",
+            hint: "Limits dynamic range. Turns off passthrough while on.",
             identifier: A11yID.TV.Profile.nightAudio
         ) {
             controller.setNightAudio(!settings.nightAudio)
         }
         .focused($focus, equals: A11yID.TV.Profile.nightAudio)
         .opacity(settings.isOn || focus == A11yID.TV.Profile.nightAudio ? 1 : TVNightStepperRow.greyedOpacity)
-        TVSettingsFooter(text: "Limits dynamic range. Turns off Atmos and passthrough while on.")
+        TVSettingsFooter(text: "Limits dynamic range. Turns off passthrough while on.")
         TVNightLevelRow(
             level: .volume, title: "Volume Limit", percent: settings.volumePercent, greyed: !settings.isOn,
             current: { controller.settings.volumePercent }, set: { controller.setVolumePercent($0) }

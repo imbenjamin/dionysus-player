@@ -112,6 +112,11 @@ final class DeepLinkTests: XCTestCase {
         XCTAssertEqual(parse("dionysus://downloaded/m1")?.destination, .downloaded(id: "m1"))
     }
 
+    /// A person's page (#18).
+    func test_person() {
+        XCTAssertEqual(parse("dionysus://person/p1")?.destination, .person(id: "p1"))
+    }
+
     // MARK: - Playback
 
     func test_play_everyParameter() {
@@ -203,6 +208,8 @@ final class DeepLinkTests: XCTestCase {
             "dionysus://play/",
             "dionysus://library",
             "dionysus://downloaded",
+            "dionysus://person",              // missing id
+            "dionysus://person/a/b",
             "dionysus://home/extra",          // places take no id
             "dionysus://downloads/extra",
             "dionysus://quickconnect",        // only approve
@@ -226,6 +233,7 @@ final class DeepLinkTests: XCTestCase {
             .item(id: "s1", options: .init()),
             .item(id: "s1", options: .init(season: "sea1", section: .chapters)),
             .downloaded(id: "m1"),
+            .person(id: "p1"),
             .play(id: "m1", options: .init()),
             .play(id: "m1", options: .init(start: .time(90.5), mediaSourceID: "v", audioStreamIndex: 0, subtitle: .off, showsStats: true, prefersDownload: true, playlistID: "p")),
             .play(id: "m1", options: .init(start: .chapter(2), subtitle: .stream(4))),

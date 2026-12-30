@@ -294,7 +294,7 @@ final class TVPlayerNightPanelTests: XCTestCase, TVPlayerInputModelHarness {
 
     /// Night Audio's note (Benjamin, 2026-11-16), or why it can't apply.
     func test_nightAudioNote() {
-        let note = "Limits dynamic range. Turns off Atmos and passthrough while on."
+        let note = "Limits dynamic range. Turns off passthrough while on."
         XCTAssertEqual(TVPlayerPanelView.nightAudioNote(.off), note)
         XCTAssertEqual(TVPlayerPanelView.nightAudioNote(.applied), note)
         XCTAssertEqual(TVPlayerPanelView.nightAudioNote(.unavailable), "Not available when transcoding")

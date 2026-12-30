@@ -28,3 +28,28 @@ struct DotSeparatedRow<Content: View>: View {
         }
     }
 }
+
+/// A detail page's first metadata line with its scores (#79): one line when
+/// it fits, else the scores on a line of their own beneath. An `HStack`
+/// doesn't wrap, so at the accessibility text sizes the one line squeezed
+/// every item into a column of fragments.
+struct FactsAndScoresRow<Facts: View, Scores: View>: View {
+    @ViewBuilder var facts: Facts
+    @ViewBuilder var scores: Scores
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            DotSeparatedRow {
+                facts
+                scores
+            }
+            // Measured at its ideal width, so a line that only just fits
+            // isn't then squeezed into wrapping its last item.
+            .fixedSize(horizontal: true, vertical: false)
+            VStack(spacing: 8) {
+                DotSeparatedRow { facts }
+                DotSeparatedRow { scores }
+            }
+        }
+    }
+}

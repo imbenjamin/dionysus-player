@@ -17,6 +17,9 @@ struct MediaRailView: View {
     /// for the detail-page rails, which are rebuilt per push and have nothing
     /// to reset.
     var resetToken: Int = 0
+    /// A second line per item id, in place of each card's usual one: a person
+    /// page's roles (#18).
+    var subtitleOverrides: [String: String] = [:]
 
     /// Drives `posterWidth`/`landscapeWidth` below — `.regular` covers
     /// iPad in both orientations and iPhone Pro Max/Plus/Air models in
@@ -77,9 +80,9 @@ struct MediaRailView: View {
                     // must act on. See that property's doc comment.
                     ForEach(rail.items, id: \.railRowIdentity) { item in
                         if usesLandscapeTiles {
-                            LandscapeMediaCard(item: item, width: landscapeWidth)
+                            LandscapeMediaCard(item: item, width: landscapeWidth, subtitleOverride: subtitleOverrides[item.id])
                         } else {
-                            PosterCard(item: item, width: posterWidth)
+                            PosterCard(item: item, width: posterWidth, subtitleOverride: subtitleOverrides[item.id])
                         }
                     }
                 }

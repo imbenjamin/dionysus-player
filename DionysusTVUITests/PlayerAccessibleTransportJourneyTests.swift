@@ -88,6 +88,30 @@ final class PlayerAccessibleTransportJourneyTests: TVUITestCase {
         XCTAssertTrue(poll(timeout: 5) { !app.buttons[A11yID.TV.Player.showControls].exists }, "…then the player closes")
     }
 
+    /// An episode in the panel's Episodes tab (#33) is a button: Select
+    /// plays it in the same player.
+    func test_episodes_rowIsAButton_thatPlaysInPlace() {
+        let app = openEpisodeOne(scenario: "standard", extraArguments: accessible)
+        XCTAssertTrue(waitForFocus(control(app, "playPause")))
+        XCTAssertTrue(moveFocus(to: control(app, "info"), pressing: .right, limit: 6))
+        press(.select)
+        XCTAssertTrue(app.descendants(matching: .any)[A11yID.TV.Player.panel].waitForExistence(timeout: 5))
+        let episodesTab = app.buttons[A11yID.TV.Player.panelTab("episodes")]
+        press(.up)
+        XCTAssertTrue(moveFocus(to: episodesTab, pressing: .right, limit: 6))
+        press(.select)
+        // Season tabs are rows 0 and 1; S1:E2 is row 3.
+        let next = app.buttons[A11yID.TV.Player.panelRow("episodes", 3)]
+        XCTAssertTrue(next.waitForExistence(timeout: 5))
+        // The focus engine goes by geometry: Down from the tab lands on the
+        // tile beneath it, past the season tabs on the left.
+        press(.down)
+        XCTAssertTrue(moveFocus(to: next, pressing: .left, limit: 4))
+        press(.select)
+        XCTAssertTrue(poll(timeout: 5) { !app.descendants(matching: .any)[A11yID.TV.Player.panel].exists }, "A pick closes the panel")
+        XCTAssertTrue(app.buttons[A11yID.TV.Player.control("playPause")].waitForExistence(timeout: 10), "…and plays in the same player")
+    }
+
     /// Watching without the controls (Benjamin, 2026-10-08): Menu hides
     /// them, and Select, Up or Down brings them back with Play/Pause focused.
     func test_menuHidesTheControls_andSelectUpOrDownBringsThemBackOnPlayPause() {

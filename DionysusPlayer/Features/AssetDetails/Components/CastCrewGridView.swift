@@ -16,7 +16,21 @@ struct CastCrewGridView: View {
         } else {
             LazyVGrid(columns: columns, spacing: 16) {
                 ForEach(cast) { person in
-                    CastMemberCard(person: person)
+                    // A live title's credits open the person's page (#18); a
+                    // downloaded title's carry no person id and stay as they were.
+                    if let personID = person.personID {
+                        // In a `ZStack`, as `PosterCard`: a bare `NavigationLink`
+                        // in a lazy stack froze the page.
+                        ZStack {
+                            NavigationLink(value: AppRoute.person(personID: personID, preloaded: person)) {
+                                CastMemberCard(person: person)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityAddTraits(.isButton)
+                        }
+                    } else {
+                        CastMemberCard(person: person)
+                    }
                 }
             }
         }

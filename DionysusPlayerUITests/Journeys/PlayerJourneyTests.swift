@@ -171,10 +171,10 @@ final class PlayerJourneyTests: UITestCase {
         XCTAssertFalse(player.skipSegmentButton.exists, "The intro's duplicate doesn't bring the button back")
     }
 
-    /// A resume reads 0:00 until its seek lands, over an intro it never
-    /// plays: no Skip to press by mistake while it's under way (Benjamin,
-    /// 2026-10-30). The fake engine holds the seek 3 s; the part-watched
-    /// movie resumes at 20:00, past the intro's 1:00.
+    /// A resume reads 0:00 until it lands, over an intro it never plays: no
+    /// Skip to press by mistake while it's under way (Benjamin, 2026-10-30).
+    /// The fake engine holds the resuming load 3 s; the part-watched movie
+    /// resumes at 20:00, past the intro's 1:00.
     func testResumeOffersNoSkipWhileItsSeekIsUnderWay() {
         launch(scenario: "introBeforeResume")
         let home = HomeScreen(app: app)
@@ -196,8 +196,8 @@ final class PlayerJourneyTests: UITestCase {
             if player.skipSegmentButton.exists { sawSkip = true }
             RunLoop.current.run(until: Date().addingTimeInterval(0.2))
         }
-        XCTAssertGreaterThanOrEqual(position(), 1200, "The resume seek lands at 20:00")
-        XCTAssertFalse(sawSkip, "No Skip while the seek was under way")
+        XCTAssertGreaterThanOrEqual(position(), 1200, "The resume lands at 20:00")
+        XCTAssertFalse(sawSkip, "No Skip while the resume was under way")
         XCTAssertFalse(player.skipSegmentButton.exists, "Nor once it has, past the intro")
     }
 
@@ -403,6 +403,99 @@ final class PlayerJourneyTests: UITestCase {
 
     /// A movie has nothing queued after it, so reaching the end closes the
     /// player back to its detail page rather than holding on the last frame.
+    // MARK: Episodes (#33)
+
+    /// The list opens on the season playing with its episode marked, a
+    /// season tab swaps the rows, and a pick closes the player and opens it
+    /// again on that episode: the new session's list marks it as playing.
+    func testEpisodesPanelPlaysAnotherEpisode() {
+        launch()
+        let home = HomeScreen(app: app)
+        home.awaitLoaded()
+        home.openItem(UITestFixtureIdentity.episodeID(season: 1, episode: 1))
+        AssetDetailScreen(app: app).play()
+        let player = PlayerScreen(app: app)
+        player.awaitControls()
+
+        player.episodesButton.tap()
+        player.episodeList.awaitExistence("the episode list")
+        let playing = player.episodeRow(UITestFixtureIdentity.episodeID(season: 1, episode: 1))
+        playing.awaitExistence("S1:E1's row")
+        XCTAssertTrue(playing.isSelected, "the episode playing is marked")
+        XCTAssertTrue(player.episodeSeasonTab(0).isSelected, "the list opens on the season playing")
+
+        player.episodeSeasonTab(1).tap()
+        let pick = player.episodeRow(UITestFixtureIdentity.episodeID(season: 2, episode: 2))
+        pick.awaitExistence("S2:E2's row, once Season 2 is chosen")
+        XCTAssertFalse(
+            player.episodeRow(UITestFixtureIdentity.episodeID(season: 1, episode: 2)).exists,
+            "Season 2's episodes replace Season 1's"
+        )
+
+        pick.tap()
+        player.episodeList.awaitDisappearance("the list, once an episode is picked")
+        XCTAssertTrue(
+            poll(timeout: 15) {
+                guard player.episodesButton.exists, player.episodesButton.isHittable else { return false }
+                if !player.episodeList.exists { player.episodesButton.tap() }
+                return pick.waitForExistence(timeout: 2) && pick.isSelected
+            },
+            "the player opens again on S2:E2"
+        )
+    }
+
+    /// Season 2 chosen and the list closed without a pick: it opens on the
+    /// playing episode's season again, with S1:E1 marked.
+    func testEpisodesPanelReopensOnThePlayingEpisodesSeason() {
+        let episodeOne = UITestFixtureIdentity.episodeID(season: 1, episode: 1)
+        launch()
+        HomeScreen(app: app).awaitLoaded()
+        HomeScreen(app: app).openItem(episodeOne)
+        AssetDetailScreen(app: app).play()
+        let player = PlayerScreen(app: app)
+        player.awaitControls()
+        player.episodesButton.tap()
+        player.episodeSeasonTab(1).awaitExistence("Season 2's tab").tap()
+        player.episodeRow(UITestFixtureIdentity.episodeID(season: 2, episode: 1)).awaitExistence("Season 2's episodes")
+        // A tap outside the list lands on its catcher and closes it.
+        player.tapOutsideEpisodeList()
+        player.episodeList.awaitDisappearance("the list, tapped away")
+
+        if !player.episodesButton.isHittable { player.awaitControls() }
+        player.episodesButton.tap()
+        player.episodeRow(episodeOne).awaitExistence("S1:E1's row: back on the playing season")
+        XCTAssertTrue(player.episodeRow(episodeOne).isSelected)
+        XCTAssertTrue(player.episodeSeasonTab(0).isSelected)
+    }
+
+    /// The list failing to load says so and offers Retry, in landscape too,
+    /// where the panel is at its shortest.
+    func testEpisodesPanelFailingOffersRetryInLandscape() throws {
+        try skipWhereXCUIDeviceCannotRotate()
+        let device = XCUIDevice.shared
+        addTeardownBlock { @MainActor in device.orientation = .portrait }
+        launch(scenario: "failingPlayerEpisodes")
+        HomeScreen(app: app).awaitLoaded()
+        HomeScreen(app: app).openItem(UITestFixtureIdentity.episodeID(season: 1, episode: 1))
+        AssetDetailScreen(app: app).play()
+        let player = PlayerScreen(app: app)
+        player.awaitControls()
+        device.orientation = .landscapeLeft
+        XCTAssertTrue(poll(timeout: 5) { app.windows.firstMatch.frame.width > app.windows.firstMatch.frame.height }, "landscape")
+        if !player.episodesButton.isHittable { player.awaitControls() }
+        player.episodesButton.tap()
+        player.episodesRetry.awaitExistence("Retry")
+        // shortcut: element frames ignore `.clipped()`, so a Retry cut in half
+        // by the panel still passes; checked by screenshot when it changed.
+        XCTAssertTrue(player.episodesRetry.isHittable)
+    }
+
+    func testMovieHasNoEpisodesButton() {
+        let player = openPlayer()
+        XCTAssertTrue(player.chaptersButton.exists, "the row under the scrubber is up")
+        XCTAssertFalse(player.episodesButton.exists, "a movie offers no episode list")
+    }
+
     func testReachingTheEndWithNothingQueuedReturnsToDetail() {
         let player = openPlayer()
 

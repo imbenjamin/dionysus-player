@@ -263,6 +263,7 @@ targets:
           - "Accessibility/**"
           - "Components/AsyncRemoteImage.swift"
           - "Components/Toast.swift"
+          - "Components/RatingLabels.swift"
           - "Components/LogoImageView.swift"
           - "Components/MediaPlaceholderBox.swift"
           - "Components/CertificateDetailsRows.swift"
@@ -275,6 +276,8 @@ targets:
           - "**/*ViewModel.swift"
           - "AssetDetails/AssetActionTargets.swift"
           - "Home/DynamicRailCandidate.swift"
+          - "Person/PersonCredits.swift"
+          - "Person/PersonLifeLine.swift"
           - "Player/PlaybackSessionOutcome.swift"
           - "Player/PlaybackRequest.swift"
           - "Player/SubtitleOverlayView.swift"
@@ -319,7 +322,7 @@ targets:
       configs:
         # Release signs manually, as the iOS app target does (see its
         # comment): the distribution identity and the "Dionysus tvOS App
-        # Store" profile release.yml's tvos-release job installs.
+        # Store" profile release.yml's tvos-build job installs.
         Release:
           CODE_SIGN_STYLE: Manual
           CODE_SIGN_IDENTITY: Apple Distribution
@@ -463,6 +466,7 @@ targets:
           - "Features/ServerSetup/**"
           - "Features/Login/**"
           - "Features/Profile/**"
+          - "Features/Person/**"
           - "Features/Player/PlaybackRequestTests.swift"
           - "Features/Player/PlayerViewModelTests.swift"
           - "Features/Player/PlayerViewModelNightModeTests.swift"
@@ -471,6 +475,7 @@ targets:
           - "Features/Player/PlaybackStatsReportTests.swift"
           - "Shared/AppVersionInfoTests.swift"
           - "Shared/BrandColorsTests.swift"
+          - "Shared/RatingSymbolAssetTests.swift"
           - "Shared/Components/CertificateWarningPresentationAttemptsTests.swift"
         excludes:
           - "Core/Persistence/Download*.swift"

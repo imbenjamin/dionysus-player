@@ -1,6 +1,6 @@
 # The iOS App Store listing
 
-The `IOS` version's `en-US` page in App Store Connect (version 1.2.0), kept
+The `IOS` version's `en-US` page in App Store Connect (version 1.3.0), kept
 here for the record. The name ("Dionysus Player"), subtitle ("Your media,
 native everywhere"), age rating and App Privacy are shared with the Apple TV
 app. Screenshots: `store-screenshots/apple-app-store/appstore-iphone-69/`,

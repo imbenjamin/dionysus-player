@@ -422,6 +422,12 @@ enum A11yID {
         static let tracksButton = "player.tracksButton"
         static let chaptersButton = "player.chaptersButton"
         static let chapterPicker = "player.chapterPicker"
+        /// The Episodes button and its panel (#33, `EpisodeListOverlay`).
+        static let episodesButton = "player.episodes"
+        static let episodeList = "player.episodes.list"
+        static let episodesRetry = "player.episodes.retry"
+        static func episodeRow(_ id: String) -> String { "player.episodes.row.\(id)" }
+        static func episodeSeasonTab(_ index: Int) -> String { "player.episodes.season.\(index)" }
         static let rotationLockButton = "player.rotationLockButton"
         static let pictureInPictureButton = "player.pictureInPictureButton"
         static let statsButton = "player.statsButton"
@@ -567,6 +573,10 @@ enum A11yID {
         static let audioOffsetReset = "profile.audioOffset.reset"
         /// Playback → Subtitle Style's picker.
         static let subtitleAppearance = "profile.subtitleAppearance"
+        /// Appearance → Critic Rating Icon's picker (#79).
+        static let criticRatingIcon = "profile.criticRatingIcon"
+        /// One of its menu's options, by `CriticRatingIconStyle`'s raw value.
+        static func criticRatingIconOption(_ style: String) -> String { "profile.criticRatingIcon.\(style)" }
         static let spatialAtmosToggle = "profile.spatialAudio.atmos.toggle"
         static let spatialAtmosLayout = "profile.spatialAudio.atmos.layout"
         static let spatialDTSXToggle = "profile.spatialAudio.dtsx.toggle"
@@ -666,6 +676,26 @@ enum A11yID {
         static let doneButton = "quickConnectApproval.doneButton"
     }
 
+    /// The person page (#18).
+    enum Person {
+        static let portrait = "person.portrait"
+        /// The portrait full-screen, and its Close.
+        static let fullPortrait = "person.fullPortrait"
+        static let fullPortraitClose = "person.fullPortraitClose"
+        static let name = "person.name"
+        /// The bar's title, shown once the name has scrolled away.
+        static let barTitle = "person.barTitle"
+        /// A link out, by the server's name for it ("IMDb", "TMDB").
+        static func link(_ name: String) -> String { "person.link.\(name)" }
+        static let lifeLine = "person.lifeLine"
+        static let bio = "person.bio"
+        static let bioToggle = "person.bioToggle"
+        static let moviesRail = "person.moviesRail"
+        static let showsRail = "person.showsRail"
+        static let empty = "person.empty"
+        static let notFound = "person.notFound"
+    }
+
     enum Media {
         static func card(_ itemID: String) -> String { "media.card.\(itemID)" }
 
@@ -685,6 +715,17 @@ enum A11yID {
     /// is localized copy.
     enum Toast {
         static let message = "toast.message"
+    }
+
+    /// The audience and critics scores on every detail page (#79), live and
+    /// downloaded, on both platforms. The critics score's identifier names
+    /// the icon drawn (`CriticRatingSymbol`'s raw value: `tomatoFresh`,
+    /// `tomatoRotten`, `favourable`, `unfavourable`), so a journey can tell
+    /// fresh from rotten without reading the localized label.
+    enum Rating {
+        static let audience = "rating.audience"
+        static let criticPrefix = "rating.critic."
+        static func critic(_ symbol: String) -> String { criticPrefix + symbol }
     }
 
     /// Loading / error / offline placeholders, which several screens share.
@@ -809,6 +850,24 @@ enum A11yID {
             static func title(_ libraryID: String) -> String { "tv.library.title.\(libraryID)" }
             static func tile(_ itemID: String) -> String { "tv.library.tile.\(itemID)" }
         }
+        /// The person page (#18).
+        enum Person {
+            /// The text block: name, life line and bio, one focusable button.
+            static let header = "tv.person.header"
+            static let portrait = "tv.person.portrait"
+            static let fullPortrait = "tv.person.fullPortrait"
+            static let moviesHeading = "tv.person.movies.heading"
+            static let moviesGroup = "tv.person.movies.group"
+            static let moviesRow = "tv.person.movies.row"
+            static let showsHeading = "tv.person.shows.heading"
+            static let showsGroup = "tv.person.shows.group"
+            static let showsRow = "tv.person.shows.row"
+            static let empty = "tv.person.empty"
+            static let retry = "tv.person.retry"
+            static let back = "tv.person.back"
+            static func tile(_ itemID: String) -> String { "tv.person.tile.\(itemID)" }
+        }
+
         enum Detail {
             static let title = "tv.detail.title"
             static let play = "tv.detail.play"
@@ -923,6 +982,7 @@ enum A11yID {
             static let approveQuickConnect = "tv.profile.approveQuickConnect"
             static let signOut = "tv.profile.signOut"
             static let autoCarousel = "tv.profile.autoCarousel"
+            static let criticRatingIcon = "tv.profile.criticRatingIcon"
             static let nextUpCountdown = "tv.profile.nextUpCountdown"
             static let chaptersInScrubber = "tv.profile.chaptersInScrubber"
             static let subtitleAppearance = "tv.profile.subtitleAppearance"

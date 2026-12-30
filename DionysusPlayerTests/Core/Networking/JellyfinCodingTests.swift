@@ -23,6 +23,20 @@ final class JellyfinCodingTests: XCTestCase {
         XCTAssertEqual(fixture.itemName, "Alien")
     }
 
+    /// A person's birthplace (#18).
+    func test_decodesExternalUrls() throws {
+        let json = Data(#"{"Id":"p","Name":"A","Type":"Person","ExternalUrls":[{"Name":"IMDb","Url":"https://www.imdb.com/name/nm1"}]}"#.utf8)
+        let dto = try JellyfinJSON.decoder.decode(BaseItemDto.self, from: json)
+        XCTAssertEqual(dto.externalUrls, [ExternalUrl(name: "IMDb", url: "https://www.imdb.com/name/nm1")])
+    }
+
+    func test_decodesProductionLocationsAndPersonKind() throws {
+        let json = Data(#"{"Id":"p","Name":"A","Type":"Person","ProductionLocations":["Santiago, Chile"]}"#.utf8)
+        let dto = try JellyfinJSON.decoder.decode(BaseItemDto.self, from: json)
+        XCTAssertEqual(dto.productionLocations, ["Santiago, Chile"])
+        XCTAssertEqual(dto.type, .person)
+    }
+
     func test_encoder_convertsCamelCaseKeysToPascalCase() throws {
         let fixture = Fixture(itemName: "Alien", releaseDate: Date(timeIntervalSince1970: 0))
         let data = try JellyfinJSON.encoder.encode(fixture)

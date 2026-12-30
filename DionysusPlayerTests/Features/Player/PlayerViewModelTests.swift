@@ -866,8 +866,10 @@ final class PlayerViewModelTests: XCTestCase {
 
         await viewModel.start()
 
-        XCTAssertEqual(engine.seekedTimes, [30])
-        XCTAssertEqual(engine.exactSeekedTimes, [30], "A late landing would skip what the viewer hasn't seen")
+        // Mounted there, which the engine lands exactly, rather than loaded at
+        // 0:00 and sought, which waited for 0:00 to play first (#567).
+        XCTAssertEqual(engine.loadedStartPositions, [30])
+        XCTAssertTrue(engine.seekedTimes.isEmpty, "No follow-up seek")
         XCTAssertEqual(engine.playCallCount, 1)
     }
 
@@ -886,7 +888,7 @@ final class PlayerViewModelTests: XCTestCase {
 
         await viewModel.start(resumeSeconds: 42)
 
-        XCTAssertEqual(engine.seekedTimes, [42])
+        XCTAssertEqual(engine.loadedStartPositions, [42])
         XCTAssertEqual(engine.playCallCount, 1)
     }
 
@@ -1443,9 +1445,10 @@ final class PlayerViewModelTests: XCTestCase {
         XCTAssertEqual(engine.stopCallCount, 1)
     }
 
-    /// Menu landing during the resume seek cancels `start()`. It must not then
-    /// play, or report a start the stop it raced has already skipped.
-    func test_start_cancelledDuringResumeSeek_neitherPlaysNorReportsStart() async {
+    /// Menu landing during the load (which mounts the resume) cancels
+    /// `start()`. It must not then play, or report a start the stop it raced
+    /// has already skipped.
+    func test_start_cancelledDuringResumingLoad_neitherPlaysNorReportsStart() async {
         let engine = FakePlaybackEngine()
         let (viewModel, _) = makeViewModel(engine: engine)
         var startReported = false
@@ -1459,10 +1462,10 @@ final class PlayerViewModelTests: XCTestCase {
             return try stubbed!(request)
         }
         let task = Task { await viewModel.start() }
-        engine.onSeek = { task.cancel() }
+        engine.onLoad = { task.cancel() }
         await task.value
 
-        XCTAssertEqual(engine.seekedTimes, [30], "It should have reached the resume seek")
+        XCTAssertEqual(engine.loadedStartPositions, [30], "It should have reached the resuming load")
         XCTAssertEqual(engine.playCallCount, 0)
         XCTAssertFalse(startReported)
     }
@@ -1699,6 +1702,43 @@ final class PlayerViewModelTests: XCTestCase {
                 return MockURLProtocol.jsonResponse(for: request, status: 500, body: Data())
             }
         }
+    }
+
+    // MARK: Episode list (#33)
+
+    func test_episodeList_presentForEpisode_loadsTheShow() async throws {
+        let (viewModel, _) = makeViewModel(itemID: "ep-1")
+        stubStartWithNextEpisode()
+
+        await viewModel.start()
+        let list = try XCTUnwrap(viewModel.episodeList)
+        try await waitUntil { list.state == .loaded }
+
+        XCTAssertEqual(list.currentEpisodeID, "ep-1")
+        XCTAssertEqual(list.episodes.map(\.id), ["ep-1", "ep-2"])
+    }
+
+    func test_episodeList_absentForMovieAndTrailer() async {
+        let (movie, _) = makeViewModel()
+        stubStart(itemDto: BaseItemDto(id: "item-1", name: "Dune", type: .movie), mediaSources: [MediaSourceInfo(id: "src-1", container: "mp4")])
+        await movie.start()
+        XCTAssertNil(movie.episodeList)
+
+        let (trailer, _) = makeViewModel(itemID: "ep-1", trailerTitle: "Trailer - Show")
+        stubStartWithNextEpisode()
+        await trailer.start()
+        XCTAssertNil(trailer.episodeList)
+    }
+
+    func test_episodeList_absentWithPlaybackQueue() async {
+        let queued = MediaItem(
+            dto: BaseItemDto(id: "ep-1", name: "Episode One", type: .episode, seriesId: "series-1"),
+            images: ImageURLBuilder(baseURL: baseURL)
+        )
+        let (viewModel, _) = makeViewModel(itemID: "ep-1", playbackQueue: [queued])
+        stubStartWithNextEpisode()
+        await viewModel.start()
+        XCTAssertNil(viewModel.episodeList)
     }
 
     func test_start_episodeWithNextEpisode_resolvesNextEpisode() async {
@@ -2206,7 +2246,7 @@ final class PlayerViewModelTests: XCTestCase {
     /// .endTimeText`, which truncates) for the entire time in between whole
     /// seconds — landing a scrub the scrubber itself would show as "0:06"
     /// remaining (6.4s truly remaining) showed `7` here instead of `6`.
-    func test_nextUpSecondsRemaining_fractionalRemaining_truncatesRatherThanRoundsUp_matchingScrubberLabel() async {
+    func test_nextUpSecondsRemaining_fractionalRemaining_truncatesRatherThanRoundsUp_matchingScrubberLabel() async throws {
         let (viewModel, engine) = makeViewModel(itemID: "ep-1")
         stubStartWithNextEpisode(mediaSegments: [
             MediaSegmentDto(id: "seg-outro", itemId: "ep-1", type: .outro, startTicks: 60 * 10_000_000, endTicks: 125 * 10_000_000)
@@ -2214,7 +2254,8 @@ final class PlayerViewModelTests: XCTestCase {
 
         await viewModel.start()
         await waitUntilNextEpisodeResolved(viewModel)
-        try? await waitUntil { !viewModel.mediaSegments.isEmpty }
+        // Throws on a timeout: without the outro this would pass on the duration branch instead.
+        try await waitUntil { !viewModel.mediaSegments.isEmpty }
 
         viewModel.seek(to: 118.6) // 6.4s from the item's real end (125) — the scrubber itself would read "0:06"
         engine.onTimeUpdate?(118.6, 125)
@@ -2424,12 +2465,12 @@ final class PlayerViewModelTests: XCTestCase {
         let (viewModel, engine) = makeViewModel(linkOverrides: .init(start: .time(55)))
         stubStart(itemDto: linkedItemDto())
         await viewModel.start()
-        XCTAssertEqual(engine.exactSeekedTimes, [55])
+        XCTAssertEqual(engine.loadedStartPositions, [55])
 
         let (restart, restartEngine) = makeViewModel(linkOverrides: .init(start: .time(0)))
         stubStart(itemDto: linkedItemDto())
         await restart.start()
-        XCTAssertTrue(restartEngine.seekedTimes.isEmpty, "t=0 is Restart, not the resume position")
+        XCTAssertEqual(restartEngine.loadedStartPositions, [nil], "t=0 is Restart, not the resume position")
     }
 
     /// A chapter starts at its own start, 1-based as shown.
@@ -2437,7 +2478,7 @@ final class PlayerViewModelTests: XCTestCase {
         let (viewModel, engine) = makeViewModel(linkOverrides: .init(start: .chapter(3)))
         stubStart(itemDto: linkedItemDto())
         await viewModel.start()
-        XCTAssertEqual(engine.exactSeekedTimes, [70])
+        XCTAssertEqual(engine.loadedStartPositions, [70])
     }
 
     /// A start the title can't take is said, and Play's resume applies.
@@ -2446,14 +2487,14 @@ final class PlayerViewModelTests: XCTestCase {
         let (viewModel, engine) = makeViewModel(linkOverrides: .init(start: .chapter(9), notices: ["Couldn't read the audio track."]))
         stubStart(itemDto: linkedItemDto())
         await viewModel.start()
-        XCTAssertEqual(engine.exactSeekedTimes, [30])
+        XCTAssertEqual(engine.loadedStartPositions, [30])
         XCTAssertEqual(ToastCenter.shared.current?.message, "Couldn't read the audio track. This title has no chapter 9.")
 
         ToastCenter.shared.reset()
         let (past, pastEngine) = makeViewModel(linkOverrides: .init(start: .time(100)))
         stubStart(itemDto: linkedItemDto())
         await past.start()
-        XCTAssertEqual(pastEngine.exactSeekedTimes, [30])
+        XCTAssertEqual(pastEngine.loadedStartPositions, [30])
         XCTAssertEqual(ToastCenter.shared.current?.message, "The start time is past the end.")
     }
 

@@ -73,7 +73,7 @@ struct NightModePanel: View {
     nonisolated static func nightAudioNote(_ state: NightAudioState) -> String {
         state == .unavailable
             ? String(localized: "Not available when transcoding")
-            : String(localized: "Limits dynamic range. Turns off Atmos and passthrough while on.")
+            : String(localized: "Limits dynamic range. Turns off passthrough while on.")
     }
 
     /// "Schedule: 22:00–07:00", in the locale's 12- or 24-hour clock, or

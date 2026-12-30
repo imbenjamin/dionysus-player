@@ -19,6 +19,8 @@ struct CollectionQuery: Hashable {
     var initialSortOrder: CollectionSortOrder = .ascending
     var initialGenre: String? = nil
     var initialStudio: String? = nil
+    /// A decade's start year (`2010`), for a Home decade rail's See All (#169).
+    var initialDecade: Int? = nil
     /// Seed the Watched and Favorites facets, for a `dionysus://library`
     /// link's `filter=` (#406).
     var initialWatchStatus: CollectionWatchStatus? = nil

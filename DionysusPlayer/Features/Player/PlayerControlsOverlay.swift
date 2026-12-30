@@ -16,6 +16,9 @@ struct PlayerControlsOverlay: View {
     /// Whether the Night panel (`NightModePanel`) is showing, a `@Binding`
     /// for the same reason `isShowingTrackPicker` is.
     @Binding var isShowingNightPanel: Bool
+    /// Whether the episode list (`EpisodeListOverlay`, #33) is showing, a
+    /// `@Binding` for the same reason `isShowingTrackPicker` is.
+    @Binding var isShowingEpisodeList: Bool
     var onClose: () -> Void
     /// The three toggle buttons take state in and report taps out through a
     /// closure rather than binding: `PlayerView` owns each, and none has a
@@ -52,6 +55,11 @@ struct PlayerControlsOverlay: View {
     /// to catch only blank taps: buttons, the scrubber and the picker's backdrop
     /// all sit above it and claim their own.
     var onDismissControls: () -> Void
+    /// Whether the Episodes button shows (#33): the session has a list and
+    /// the presenter can play a pick (`PlayerView.offersEpisodeList`).
+    var showsEpisodesButton: Bool = false
+    /// A pick from the episode list; `PlayerView` closes and hands it over.
+    var onSelectEpisode: (MediaItem) -> Void = { _ in }
 
     /// Whether the trailing timestamp counts down to the end, the default, or
     /// shows total duration. Flipped by tapping it; local, since nothing outside
@@ -244,7 +252,7 @@ struct PlayerControlsOverlay: View {
                     // Defensive: either picker's backdrop is added by a later
                     // `.overlay` and so claims a tap first while open, but don't
                     // rely on z-order alone.
-                    guard !isShowingTrackPicker, !isShowingChapterPicker, !isShowingNightPanel else { return }
+                    guard !isShowingTrackPicker, !isShowingChapterPicker, !isShowingNightPanel, !isShowingEpisodeList else { return }
                     onDismissControls()
                 }
 
@@ -310,6 +318,28 @@ struct PlayerControlsOverlay: View {
                 )
                 .padding(.bottom, isLandscape ? 56 : 96)
                 // Under its button, which moves to the trailing page in book pose.
+                .padding(.leading, 20 + foldLayout.controlsLeadingInset)
+                .transition(.scale(scale: 0.92, anchor: .bottomLeading).combined(with: .opacity))
+            }
+        }
+        // The episode list's catcher and panel (#33), placed as the chapter
+        // picker's: its button shares that row. Only one panel is ever open.
+        .overlay {
+            if isShowingEpisodeList {
+                Color.black.opacity(0.001)
+                    .ignoresSafeArea()
+                    .onTapGesture {
+                        withAnimation(ChapterPickerOverlay.animation) { isShowingEpisodeList = false }
+                    }
+            }
+        }
+        .overlay(alignment: .bottomLeading) {
+            if isShowingEpisodeList, let list = viewModel.episodeList {
+                EpisodeListOverlay(list: list) { episode in
+                    withAnimation(ChapterPickerOverlay.animation) { isShowingEpisodeList = false }
+                    onSelectEpisode(episode)
+                }
+                .padding(.bottom, isLandscape ? 56 : 96)
                 .padding(.leading, 20 + foldLayout.controlsLeadingInset)
                 .transition(.scale(scale: 0.92, anchor: .bottomLeading).combined(with: .opacity))
             }
@@ -1546,10 +1576,13 @@ struct PlayerControlsOverlay: View {
             // (`MediaItem.chapters` already collapses Jellyfin's
             // single-dummy-chapter case to empty) and the format is nil for
             // SDR, so neither can be assumed present to hold the other's side.
-            if !viewModel.chapters.isEmpty || viewModel.videoFormatDescription != nil {
+            if !viewModel.chapters.isEmpty || viewModel.videoFormatDescription != nil || showsEpisodesButton {
                 HStack {
                     if !viewModel.chapters.isEmpty {
                         chapterButton
+                    }
+                    if showsEpisodesButton {
+                        episodesButton
                     }
                     Spacer()
                     if let format = viewModel.videoFormatDescription {
@@ -1587,6 +1620,34 @@ struct PlayerControlsOverlay: View {
         // `.light` matches a boundary passing under a finger, against the
         // heavier `.impact` used for a long-press committing to an action.
         .sensoryFeedback(.impact(weight: .light), trigger: chapterSnapHapticTrigger)
+    }
+
+    /// Opens `EpisodeListOverlay` (#33); styled as `chapterButton`, beside it.
+    private var episodesButton: some View {
+        Button {
+            onInteract()
+            withAnimation(ChapterPickerOverlay.animation) { isShowingEpisodeList = true }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "rectangle.stack")
+                    .font(.caption2)
+                    .accessibilityHidden(true)
+                Text("Episodes")
+                    .font(.caption)
+                    .lineLimit(1)
+                Image(systemName: "chevron.up")
+                    .font(.caption2)
+                    .accessibilityHidden(true)
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(Color.white.opacity(isIncreasedContrast ? 0.32 : 0.15), in: Capsule())
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .accessibilityHint(String(localized: "Double tap to choose another episode"))
+        .accessibilityIdentifier(A11yID.Player.episodesButton)
     }
 
     /// The current chapter's name as a button opening `ChapterPickerOverlay`.

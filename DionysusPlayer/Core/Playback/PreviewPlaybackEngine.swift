@@ -132,7 +132,8 @@ final class PreviewPlaybackEngine: PlaybackEngine {
 
     func load(
         url: URL, externalSubtitles: [ExternalSubtitleSource], knownAtmosAudioTrackIndices: Set<Int>,
-        isRemoteHLS: Bool, audioOffset: TimeInterval, spatialAudio: SpatialAudioRendering, nightAudio: Bool
+        isRemoteHLS: Bool, audioOffset: TimeInterval, spatialAudio: SpatialAudioRendering, nightAudio: Bool,
+        startPosition: TimeInterval?
     ) async throws {
         self.spatialAudio = spatialAudio
         loadedNightAudio = nightAudio
@@ -142,7 +143,16 @@ final class PreviewPlaybackEngine: PlaybackEngine {
             onStateChange?(.failed(simulatedFailure))
             return
         }
-        currentTime = 0
+        // `introBeforeResume`: a resume reads 0:00 for 3 s while the load
+        // mounts it, as a slow link's does, before it lands.
+        if UITestConfiguration.scenario == .introBeforeResume, let startPosition, startPosition > 0 {
+            currentTime = 0
+            onStateChange?(.loading)
+            onTimeUpdate?(0, duration)
+            // Throws on a close, which `start()` ignores, so it can't play after.
+            try await Task.sleep(for: .seconds(3))
+        }
+        currentTime = startPosition ?? 0
         isPlaying = true
         audioOffsetSeconds = audioOffset
         isAudioOffsetAvailable = UITestConfiguration.scenario != .audioOffsetUnavailable
@@ -202,7 +212,8 @@ final class PreviewPlaybackEngine: PlaybackEngine {
     func seek(to time: TimeInterval, exact: Bool) async {
         // The `slowSeek` scenario: `.seeking` for 3 s before the seek lands,
         // with the clock stopped, as a long jump on a slow link;
-        // `introBeforeResume` holds the resume seek the same way.
+        // `introBeforeResume` holds every seek the same way (its resume is
+        // held in `load`).
         if [.slowSeek, .introBeforeResume].contains(UITestConfiguration.scenario) {
             stopTicking()
             onStateChange?(.seeking)

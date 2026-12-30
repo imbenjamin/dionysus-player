@@ -207,42 +207,44 @@ struct DownloadButton: View {
             versionSources = []
             advancedOverride = nil
         }
-        .confirmationDialog(
-            "Choose an Audio Track", isPresented: $isShowingAudioPrompt, titleVisibility: .visible
-        ) {
-            if let pendingResolution {
-                ForEach(pendingResolution.audioTracks, id: \.index) { track in
-                    Button(audioTrackButtonLabel(for: track, pendingResolution: pendingResolution)) {
-                        resolveAudioTrack(track)
+        .labelTintedPopups { host in
+            host.confirmationDialog(
+                "Choose an Audio Track", isPresented: $isShowingAudioPrompt, titleVisibility: .visible
+            ) {
+                if let pendingResolution {
+                    ForEach(pendingResolution.audioTracks, id: \.index) { track in
+                        Button(audioTrackButtonLabel(for: track, pendingResolution: pendingResolution)) {
+                            resolveAudioTrack(track)
+                        }
                     }
                 }
-            }
-            // Explicit rather than relying on the implicit dismiss, which
-            // flips `isShowingAudioPrompt` false but calls no handler, leaving
-            // the overrides dangling — the bug `presentError` describes.
-            Button("Cancel", role: .cancel) {
-                pendingResolution = nil
-                advancedOverride = nil
-            }
-        }
-        .alert("Subtitle Track Unavailable Offline", isPresented: $isShowingSubtitleWarning) {
-            Button("Download Anyway") {
-                if let pendingResolution {
-                    Task { await enqueue(pendingResolution, audioTrack: pendingResolution.chosenAudioTrack) }
+                // Explicit rather than relying on the implicit dismiss, which
+                // flips `isShowingAudioPrompt` false but calls no handler, leaving
+                // the overrides dangling — the bug `presentError` describes.
+                Button("Cancel", role: .cancel) {
+                    pendingResolution = nil
+                    advancedOverride = nil
                 }
             }
-            // Same reset, same reason, as the audio-track dialog's Cancel.
-            Button("Cancel", role: .cancel) {
-                pendingResolution = nil
-                advancedOverride = nil
+            .alert("Subtitle Track Unavailable Offline", isPresented: $isShowingSubtitleWarning) {
+                Button("Download Anyway") {
+                    if let pendingResolution {
+                        Task { await enqueue(pendingResolution, audioTrack: pendingResolution.chosenAudioTrack) }
+                    }
+                }
+                // Same reset, same reason, as the audio-track dialog's Cancel.
+                Button("Cancel", role: .cancel) {
+                    pendingResolution = nil
+                    advancedOverride = nil
+                }
+            } message: {
+                Text("This title's default subtitle track can't be included in offline downloads. The download will have no subtitles unless you choose one manually later.")
             }
-        } message: {
-            Text("This title's default subtitle track can't be included in offline downloads. The download will have no subtitles unless you choose one manually later.")
-        }
-        .alert("Couldn't Start Download", isPresented: $isShowingError) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(errorMessage)
+            .alert("Couldn't Start Download", isPresented: $isShowingError) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(errorMessage)
+            }
         }
         .sheet(isPresented: $isShowingAdvancedOptions) {
             AdvancedDownloadOptionsView(

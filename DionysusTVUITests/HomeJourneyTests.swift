@@ -252,6 +252,19 @@ final class HomeJourneyTests: TVUITestCase {
         XCTAssertTrue(drama.exists, "The one rail with enough titles arrives")
     }
 
+    /// A decade rail (#169) arrives among the dynamic rails; `decadeRails`
+    /// leaves "10s Movies" as the only one.
+    func test_decadeRail_appears() {
+        let app = launchAtHome(scenario: "decadeRails")
+        let decade = app.descendants(matching: .any)[A11yID.TV.Main.rail("10s Movies")]
+        let deadline = Date().addingTimeInterval(40)
+        while !decade.exists, Date() < deadline {
+            press(.down)
+            RunLoop.current.run(until: Date().addingTimeInterval(1))
+        }
+        XCTAssertTrue(decade.exists, "The 2010s movies make a decade rail")
+    }
+
     func test_failedHome_showsRetry() {
         let app = launch(scenario: "failingHome", seedSession: true)
         let retry = app.buttons[A11yID.TV.Main.retry]

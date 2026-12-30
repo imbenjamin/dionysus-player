@@ -35,6 +35,10 @@ SIGNATURES = (
     "Test runner never began executing tests",
     "The test runner crashed while preparing to run tests",
     "The test runner failed to initialize for UI testing",
+    # The Simulator shut down under the runner before it connected (tvOS 26.5
+    # nightly, 2026-12-16: "Unable to getenv(TESTMANAGERD_SIM_SOCK) … Current
+    # state: Shutdown").
+    "Failed to establish communication with the test runner",
 )
 
 # XCTest's line for a failed test, "Test Case '-[Module.Class test]' failed

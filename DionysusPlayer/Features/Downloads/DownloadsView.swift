@@ -42,10 +42,12 @@ struct DownloadsView: View {
                 }
                 Button("Cancel", role: .cancel) {}
             }
-            .alert("Couldn't Retry Download", isPresented: isShowingRetryError) {
-                Button("OK", role: .cancel) {}
-            } message: {
-                Text(viewModel?.retryErrorMessage ?? "")
+            .labelTintedPopups { host in
+                host.alert("Couldn't Retry Download", isPresented: isShowingRetryError) {
+                    Button("OK", role: .cancel) {}
+                } message: {
+                    Text(viewModel?.retryErrorMessage ?? "")
+                }
             }
     }
 

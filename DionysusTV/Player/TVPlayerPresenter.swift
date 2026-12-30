@@ -63,6 +63,11 @@ enum TVPlayerPresenter {
             await MediaVersionResolver(client: client, userID: userID, preferences: MediaVersionPreferenceStore())
                 .continuation(forItemID: itemID, previousVersionLabel: previousVersionLabel)
         }
+        // A pick from the Episodes tab (#33) decides as a row's Play would.
+        host.decideChosenVersion = { item in
+            await MediaVersionResolver(client: client, userID: userID, preferences: MediaVersionPreferenceStore())
+                .decision(for: item, isResume: item.canResume)
+        }
         host.rememberVersion = { mediaSourceID, itemID in
             MediaVersionPreferenceStore().setPreferredMediaSourceID(mediaSourceID, forItem: itemID, userID: userID)
         }

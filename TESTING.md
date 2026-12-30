@@ -15,7 +15,7 @@ comment); "Where each thing is tested" at the end says where to look.
 | `DionysusTVTests` | `TVUnitTests` | The Apple TV app's own tests, plus the shared ones run on tvOS | Every PR |
 | `DionysusTVUITests` | `TVUITests-Smoke` | Seven Apple TV journeys: first launch to sign-in, Home, a detail page from Home and from a library, Search, the player | Every PR, tvOS 27.2; nightly on tvOS 26.5 as an allowed failure |
 | | `TVUITests` | Every Apple TV journey and audit | Nightly and PRs into `stable`, tvOS 27.2 |
-| `Scripts/ci/test_*.py` | none (`unittest`) | The CI's own scripts: the UI-test rerun and its failure classifier | Every PR, `CI scripts` job, on Linux |
+| `Scripts/ci/test_*.py` | none (`unittest`) | The CI's own scripts: the UI-test rerun and its failure classifier, and the release's App Store Connect check | Every PR, `CI scripts` job, on Linux |
 
 Unit tests run in-process with no real network and take seconds. UI tests
 (XCUITest) drive the real app in the Simulator against an in-process stub
@@ -111,7 +111,9 @@ that aren't guessable:
   `MockURLProtocol.generation`; `makeSession()` stamps its session's requests
   with `X-MockURLProtocol-Generation: <generation at creation>`
   (`httpAdditionalHeaders`), and a request naming an older generation, or none,
-  fails with `StaleRequest` without being recorded or reaching the handler. A
+  fails with `StaleRequest` without being recorded or reaching the handler.
+  It's checked again as the request is answered, since a held one can outlive
+  its test. A
   test that fails with `StaleRequest` was relying on a leak: make its request on
   a current session or wait for it. Tests that register the mock process-wide
   (below) can't stamp `URLSession.shared`'s requests, so they set
@@ -120,6 +122,12 @@ that aren't guessable:
   session made before a test's `setUp` (e.g. in a stored-property initializer)
   carries an older generation and is refused after the first `reset()`: make
   sessions in `setUp` or the test. `MockURLProtocolTests` pins this.
+  The statics sit behind one lock: such a request reads them on the loading
+  thread while `tearDown`'s `reset()` writes them on the main one, and unlocked
+  that crashed the test process (#539). The sign is a test listed as failing
+  with no assertion message, then xcodebuild's "Restarting after unexpected
+  exit" and a fresh "Selected tests" suite; Thread Sanitizer
+  (`-enableThreadSanitizer YES`, `-test-iterations`) reproduces such races.
 - **`URLSession`'s async `data(for:)` moves a request's body into
   `httpBodyStream`** before a custom `URLProtocol` sees it, so
   `request.httpBody` reads `nil`; `URLRequest.capturedHTTPBody` drains
@@ -398,6 +406,7 @@ JSON, so a DTO change is a compile error rather than silent rot.
 | `slowVideoDownload` | A download's stream held, so the tab can be opened mid-download |
 | `slowPlaybackInfo` | `/PlaybackInfo` held, so the Apple TV player can close while loading |
 | `failingDetail` / `failingHome` / `failingLibrary` | `movie-03`'s item, Home's hero query, or the Movies listing answers 500 |
+| `failingPlayerEpisodes` | A whole show's episode listing (no season) answers 500: the player's episode list (#33) offers Retry |
 | `slowBoxSet` / `emptyBoxSet` | The box set held, or empty |
 | `slowItems` | Every list of items held (Home and a library loading on Apple TV) |
 | `slowPublicUsers` | `/Users/Public` held, so Change Server can be checked while Who's Watching? loads (Apple TV) |
@@ -410,6 +419,7 @@ JSON, so a DTO change is a compile error rather than silent rot.
 | `manyUsers` | Six users, more than Who's Watching? fits in a row |
 | `librariesFailAtFirst` | `/Views` 500s for five seconds, then succeeds |
 | `thinDynamicRails` | Home's dynamic rails nearly all too thin, so it keeps loading |
+| `decadeRails` | Home's only dynamic rails are decades; just "10s Movies" has enough titles |
 | `skipIntro` / `earlyCredits` | An intro from 0:00 to 83:20, listed twice (a copy ending 20s sooner first, as from two segment providers); credits from 0:05 on every episode and playlist member (Next Up at once, where something follows) |
 | `audioOffsetUnavailable` | The fake engine reports the audio offset unavailable (a server transcode's case), so the player hides its offset controls |
 | `transcode` | `/PlaybackInfo` gives every source a `TranscodingUrl`, so the player loads the fake engine on the server-transcode route (`isRemoteHLS`) and Night Audio reports unavailable |
@@ -650,7 +660,7 @@ false` and an async `setUp`, `tearDown` or test has its runner terminated at
 its first failure, so the plan's `retryOnFailure` never runs (Apple's known
 issue 108565878, [forum thread 809989](https://developer.apple.com/forums/thread/809989));
 until 2026-10-09 every iOS UI failure in CI was final. A retried failure shows
-as "Iteration 2 of 3" in the log.
+as "Iteration 2 of 5" in a nightly's log (five attempts; see "Flaky tests").
 
 ## Deep links for debugging and tests
 
@@ -679,7 +689,7 @@ system's "Open in Dionysus?" prompt); `XCUIApplication.open` relaunches the
 app with it, which suits only a cold-launch journey ("Writing a journey",
 rule 8). On the Apple TV `app.open(url)` is what the journeys use. The stub
 server's ids are `UITestFixtureIdentity`'s (`primaryMovieID`, `seriesID`,
-`playlistID`, `moviesLibraryID`, `missingItemID` for a title that's gone…).
+`playlistID`, `moviesLibraryID`, `personWithBioID`, `missingItemID` for a title or person that's gone…).
 A journey whose subject isn't the path to a page may open the page by link.
 
 **Ids** are Jellyfin's: on a real server, the web client's address bar
@@ -695,6 +705,7 @@ engine's track id).
 | `library/<libraryID>` | The library's grid; `sort=title\|dateAdded\|releaseDate`, `order=asc\|desc`, `genre=`, `studio=`, `filter=favorites\|unwatched\|watched` |
 | `item/<id>` | The title's page, pushed on Home; `season=<id or number>` (a show), `section=cast\|chapters\|details\|similar` |
 | `downloaded/<itemID>` (iOS) | The download's page, offline too |
+| `person/<id>` | A cast or crew member's page (#18), pushed on Home. One that's gone says "This Person Can't Be Found" (the Apple TV offers Go Back) |
 | `play/<id>` | Plays what the page's Play would, over that page: a show or season its next episode, a playlist its Play target with the rest queued, a collection its first title alone |
 | `play/<id>?…` | `t=<seconds or [h:]m:ss>` (`t=0` restarts), `chapter=<n>` (1-based), `source=<mediaSourceID>`, `audio=<index>`, `subtitle=<index or off>`, `stats=1`, `playlist=<id>` (that member, the rest queued), `offline=1` (iOS: the download). A play link never asks which version: `source`, else the remembered pick, else the server's default |
 | `play/<id>?from=topshelf` | **The Apple TV's Top Shelf Play.** Asks which version as the page's Play would (#289): the question over the title's page when the title has no resume point, or nothing remembered is still listed. `source=` still wins. A shelf link without it (an older carousel) plays as a plain link, and so does any link with it on iOS, which has no Top Shelf |
@@ -720,7 +731,21 @@ Each UI-test job's "Build and test" step has its own timeout, ending 10 minutes 
 **iOS** goes through one reusable workflow, `.github/workflows/ui-tests.yml`,
 which owns the matrix. A PR into `develop` runs the smoke plan; a PR into
 `stable`, the nightly and a release run the full plan, and no smoke (the full
-plan holds every smoke journey):
+plan holds every smoke journey).
+
+**A PR into `stable` and a release reuse a passing run on the same tree.**
+With `reuse-passing-run` (on `ui-tests.yml` and `tv-ui-tests.yml`, set only
+by `pr-checks.yml`'s `ui-full`/`tv-ui-full` and by `release.yml`), an earlier
+successful `release.yml` or `nightly-ui-tests.yml` run whose commit has
+exactly this tree stands in for the suites: the test jobs are skipped and
+each required check passes, linking that run in its summary
+(`Scripts/ci/tested_run.py`, `.github/actions/find-tested-run`). Any change,
+or a failed lookup, runs the suites. Every caller grants `actions: read`,
+since GitHub checks a called job's permissions up front. The nightly never
+reuses. A nightly counts though it retries a failing iOS test and these gates
+don't: a test that passed on its retry is what `gh run rerun --failed` would
+accept anyway (Benjamin, 2026-12-11).
+
 
 | Device | iOS | Why | Smoke (`develop` PRs) | Full plan |
 | --- | --- | --- | --- | --- |
@@ -742,8 +767,12 @@ the full plan only, to keep `develop` PRs quick. The `xcode-27` image carries no
 runtime and Xcode won't download one (`-downloadPlatform` answers "not
 available", exit 70), but `macos-15` carries 18.6: `ui-tests.yml`'s
 `floor-runtime` job copies that runtime image (about 8.5 GB) into the Actions
-cache, once, and the floor jobs install it with `xcodebuild -importPlatform`
-before building. Xcode 27.1 runs an iOS 18.6 Simulator. The models are the
+cache, once, and the floor jobs install it before building, with `simctl
+runtime add` on the Apple-signed cryptex image inside that bundle
+(`Restore/*.dmg`): since the image of 2026-12-16 (CoreSimulator 1215) the
+bundle itself is refused as unsigned ("missingSignature"). They restore it up to twice: a download of the image can
+stall and give up ("The operation cannot be completed in timeout", 2026-12-16),
+which reads as a miss, so only the second try's miss stops the job. Xcode 27.1 runs an iOS 18.6 Simulator. The models are the
 same on both versions (the 16, since the 17 can't run iOS 18), so a failure on
 one OS isn't a screen-size difference. Locally the Mac has the iOS 18.6
 runtime with the same iPhone 16 and iPad (A16). Each environment runs with
@@ -785,7 +814,11 @@ locally, set it on `xcodebuild`), for a journey whose layout clears only a
 partly folded fold. The Simulator can stop following
 Device Hub (the pose drawn, the phone on its old display) until it reboots,
 so a pose that doesn't take, or whose buttons Device Hub never draws, gets
-one reboot and a second try. Locally the
+one reboot and a second try, then, on CI only, a last try with Device Hub
+quit and relaunched and the Simulator rebooted again (nightly of 2026-12-16:
+book pressed, the outer display kept, before and after a reboot). Not on a
+Mac: a fresh Device Hub connects to every paired network device, which wakes
+an Apple TV and, over CEC, its TV. Locally the
 script needs Accessibility access for the terminal, the Duo selected in
 Device Hub, and the Mac awake (`caffeinate -d`): a locked screen hides Device
 Hub's window.
@@ -804,7 +837,7 @@ it), and held wide a detail page's book spread replaces the hero
 an Apple TV 4K (3rd generation) with Xcode 27.1 on GitHub's `xcode-27` image,
 one job per tvOS version. `TVUITests-Smoke` runs on tvOS 27.2 on PRs into `develop`;
 `TVUITests` on 27.2 nightly, on PRs into `stable`, and in `release.yml` before
-`tvos-release` archives anything. The tvOS unit tests and `tvos-release` use
+`tvos-build` archives anything. The tvOS unit tests and `tvos-build` use
 the same Xcode and image, so what's tested is what ships: built with Xcode
 26.6, the app got tvOS 26's focus rendering on tvOS 27, light labels on a
 focused button's white platter. `pr-checks.yml`'s Release build compiles the
@@ -908,12 +941,14 @@ fails when a pair differs in anything but the order and the configuration's id
   xcodebuild's raw stdout and stderr in `.build/test-attempt-<n>.log`
   (xcbeautify drops the `Test Case` lines and the stderr summary) and hands a
   failed run's log to `Scripts/ci/xcodebuild_failure.py`. It is an
-  infrastructure failure when it holds one of six signatures (`Early
+  infrastructure failure when it holds one of seven signatures (`Early
   unexpected exit, operation never finished bootstrapping`, `Failed to get
   background assertion`, `Timed out while launching application`, `Test
   runner never began executing tests`, `The test runner crashed while
   preparing to run tests`, `The test runner failed to initialize for UI
-  testing` (seen 2026-11-03, iPad iOS 18.6)) and no sign that a test ran and
+  testing` (seen 2026-11-03, iPad iOS 18.6), `Failed to establish
+  communication with the test runner` (the Simulator shut down under the
+  runner before it connected: tvOS 26.5 nightly, 2026-12-16)) and no sign that a test ran and
   failed: no `Test Case '…' failed` line and no "Failing tests:" list. Then the step prints
   `::warning::Infrastructure failure (<signature>); …`, shuts the Simulator
   down, boots it, sets the Duo's pose again (the action's `duo-pose` input)
@@ -1093,16 +1128,25 @@ fails every attempt is broken, not flaky.
 
 - **Retries.** The plans' `retryOnFailure` runs a failing test again: twice in
   all (`maximumTestRepetitions: 2`) on the iOS and tvOS smoke plans and
-  `UITests-Full`, up to five attempts on the full tvOS plan
-  (`retry-tests-on-failure` in `tv-ui-tests.yml`). The only other retry is the
-  "Test" step's single rerun of the whole plan for an infrastructure
+  `UITests-Full`. A caller that passes `retry-tests-on-failure` (the nightly,
+  `release.yml`, the full tvOS plan on `stable` PRs) gives each failing test
+  up to five attempts instead (`test-iterations: "5"` in `ui-tests.yml` and
+  `tv-ui-tests.yml`; iOS had xcodebuild's default three until 2026-12-16). The
+  "Test" step adds a single rerun of the whole plan for an infrastructure
   signature (`xcodebuild_failure.py`), when no test ran, in every caller of the
-  action, the required unit job and `release.yml` included. A retry never hides a
+  action, the required unit job and `release.yml` included, and of only the
+  tests a Simulator shutdown or a hang lost. Last, **a nightly that fails
+  reruns its failed and cancelled jobs once by itself**
+  (`nightly-rerun.yml`, on `workflow_run`; 2026-12-16): most red nightlies
+  were jobs no runner picked up. Only the first attempt, and only a run that
+  ended `failure` (a nightly `cancelled` by a newer one is left alone). It
+  works only from `develop`'s copy, which can also be dispatched with a run id. A retry never hides a
   flake: the job summary's "Flaky" list and a `::warning title=Flaky test::`
   annotation name it.
 - **First response.** Read the job's summary, then `gh run view <id>
   --log-failed` for an infrastructure signature before suspecting the change.
-  Rerun with `gh run rerun <id> --failed`, never the whole run.
+  Rerun with `gh run rerun <id> --failed`, never the whole run (a nightly
+  has already done that once by itself: look at its latest attempt).
 - **Reproduce** with `-test-iterations 50 -run-tests-until-failure` on one
   test (`-only-testing:`) before changing it.
 - **Quarantine** keeps a flake from blocking the PR gate only. The smoke plans

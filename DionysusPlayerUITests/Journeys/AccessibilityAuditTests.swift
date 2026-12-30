@@ -221,6 +221,34 @@ final class AccessibilityAuditTests: UITestCase {
         try auditCurrentScreen()
     }
 
+    /// The person page (#18), reached from a cast card, and its portrait
+    /// full-screen.
+    func testPersonPageHasNoAccessibilityIssues() throws {
+        try openMarasPage()
+        try auditCurrentScreen()
+    }
+
+    func testPersonPortraitFullScreenHasNoAccessibilityIssues() throws {
+        try openMarasPage()
+        if AssetDetailScreen(app: app).isBookSpread {
+            throw XCTSkip("A book spread fills its leading page with the portrait, which isn't a button.")
+        }
+        app.buttons[A11yID.Person.portrait].tap()
+        app.buttons[A11yID.Person.fullPortraitClose].awaitExistence("the full-screen portrait's Close")
+        try auditCurrentScreen()
+    }
+
+    private func openMarasPage() throws {
+        launch()
+        let home = HomeScreen(app: app)
+        home.awaitLoaded()
+        home.openItem(UITestFixtureIdentity.primaryMovieID)
+        AssetDetailScreen(app: app).openTab("cast")
+        app.buttons[A11yID.AssetDetail.castMember("\(UITestFixtureIdentity.personWithBioID)-0")]
+            .awaitExistence("Mara Ellis's cast card").tap()
+        app.descendants(matching: .any)[A11yID.Person.moviesRail].awaitExistence("her Movies rail")
+    }
+
     func testMovieDetailsTabHasNoAccessibilityIssues() throws {
         launch()
         let home = HomeScreen(app: app)
@@ -457,6 +485,21 @@ final class AccessibilityAuditTests: UITestCase {
         let player = openPlayer()
         player.chaptersButton.tap()
         player.chapterOption(1).awaitExistence("the second chapter")
+
+        try auditCurrentScreen()
+    }
+
+    /// The episode list (#33), with its season tabs and the playing row.
+    func testEpisodeListHasNoAccessibilityIssues() throws {
+        launch()
+        let home = HomeScreen(app: app)
+        home.awaitLoaded()
+        home.openItem(UITestFixtureIdentity.episodeID(season: 1, episode: 1))
+        AssetDetailScreen(app: app).play()
+        let player = PlayerScreen(app: app)
+        player.awaitControls()
+        player.episodesButton.tap()
+        player.episodeRow(UITestFixtureIdentity.episodeID(season: 1, episode: 2)).awaitExistence("S1:E2's row")
 
         try auditCurrentScreen()
     }

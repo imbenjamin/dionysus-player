@@ -97,22 +97,24 @@ private struct TrailerCard: View {
         .buttonStyle(.plain)
         .disabled(isFetching)
         .accessibilityIdentifier(A11yID.AssetDetail.trailerButton(choice.owner.id))
-        .alert("Watch Trailer", isPresented: $confirmsYouTube) {
-            Button("Open YouTube") {
-                if case .youTube(let videoID, _) = choice {
-                    TrailerLauncher.open(TrailerChoice.youTubeWebURL(videoID: videoID))
+        .labelTintedPopups { host in
+            host.alert("Watch Trailer", isPresented: $confirmsYouTube) {
+                Button("Open YouTube") {
+                    if case .youTube(let videoID, _) = choice {
+                        TrailerLauncher.open(TrailerChoice.youTubeWebURL(videoID: videoID))
+                    }
                 }
+                .accessibilityIdentifier(A11yID.AssetDetail.trailerOpenYouTubeButton)
+                Button("Cancel", role: .cancel) {}
+                    .accessibilityIdentifier(A11yID.AssetDetail.trailerCancelButton)
+            } message: {
+                Text("This trailer opens in YouTube.")
             }
-            .accessibilityIdentifier(A11yID.AssetDetail.trailerOpenYouTubeButton)
-            Button("Cancel", role: .cancel) {}
-                .accessibilityIdentifier(A11yID.AssetDetail.trailerCancelButton)
-        } message: {
-            Text("This trailer opens in YouTube.")
-        }
-        .alert("Couldn't Play Trailer", isPresented: $fileFailed) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("The trailer couldn't be loaded from the server.")
+            .alert("Couldn't Play Trailer", isPresented: $fileFailed) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text("The trailer couldn't be loaded from the server.")
+            }
         }
     }
 

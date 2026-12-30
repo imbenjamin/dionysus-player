@@ -147,9 +147,12 @@ forward only through the `develop → stable` promotion PR
 directly. `develop` is the default branch and where all work happens.
 
 **Cutting a release is one annotated tag push.** `release.yml` stamps the
-version from the tag and, for both apps in parallel, builds, tests, archives,
-signs and uploads to App Store Connect (TestFlight); it publishes the GitHub
-Release once both have. Nothing needs stamping
+version from the tag and, for both apps in parallel, builds, tests, archives
+and signs; only once both have succeeded does it upload either to App Store
+Connect (TestFlight), and it publishes the GitHub Release once both uploads
+are in. So a failed release ships nothing and its number stays free: rerun
+failed jobs, or move the tag to the fix (`VERSIONING.md`, "When a release
+fails"). Nothing needs stamping
 beforehand; before adding a "stamp before tagging" step, read
 `VERSIONING.md`'s "Why there is no longer a release-prep PR". Three things
 the workflow doesn't show:
@@ -502,6 +505,58 @@ its terms. Design: `docs/superpowers/specs/2026-12-03-trailers-design.md`.
   season), Now Playing shows it, and it offers no next episode. It starts
   from the beginning and doesn't touch the title's own resume point.
 
+### Person pages (#18)
+
+**A Cast & Crew entry opens the person's page** (`PersonViewModel`, shared;
+`PersonDetailView` on iOS, `TVPersonPage` on the Apple TV;
+`dionysus://person/<id>`): portrait, name, a life line ("Born 2 April 1975
+(Age 51) · Santiago, Chile", or "1925 – 2020 (Age 94)" with the age at
+death), the bio, then Movies and Shows on this server that credit them.
+Design: `docs/superpowers/specs/2026-12-11-person-page-design.md`.
+
+- **Only a credit with a Jellyfin id links** (`CastMember.personID`). A
+  download's credits are stored without one, so a downloaded title's Cast &
+  Crew stays untappable (Benjamin, 2026-12-11): the page needs the server.
+- **Episode credits roll up to their show** (`PersonCredits`): `PersonIds`
+  doesn't match a show for its episodes' people (checked on 12.4: a guest
+  star's show came back only as an episode), so the page asks for episodes
+  too and shows each show once, "as Ellie · 9 episodes".
+- **Each tile's second line says what they did** ("2019 · as Jo March",
+  "Director, Writer"), from the title's own `People`.
+- **Dates are formatted, and ages counted, in UTC**: Jellyfin stores a
+  birthday as midnight UTC, and a local calendar west of Greenwich showed the
+  day before.
+- **A 1 January date shows its year alone, with no age** ("Born 1965",
+  "1925 – 5 May 2020"; Benjamin, 2026-12-12): TMDB's people bible enters a
+  year-only date as 1 January, so the day and the age would be guesses. A
+  real 1 January birthday loses its day.
+- **iOS links out to IMDb and TMDB** (`PersonLink`: only those two, only
+  https, from `ExternalUrls`); the Apple TV has no browser, so none there.
+  Tapping the portrait (Select on the Apple TV) shows it full screen.
+
+### Critic ratings (#79)
+
+**A detail page shows the audience score (`CommunityRating`, ★ out of 10)
+and the critics score (`CriticRating`, a percentage)**, on the iOS live and
+downloaded pages and the Apple TV header (`RatingScores.swift`,
+`RatingLabels.swift`). `CriticRating` is the Rotten Tomatoes Tomatometer
+when Jellyfin's bundled OMDb provider wrote it, but the server never says
+where a score came from, so Profile → Appearance → Critic Rating Icon picks
+the icon: Tomato (default) or Generic (thumbs).
+
+- **Fresh at 60% and above, on the rounded percent** (`CriticScore
+  .favourableThreshold`), so 59.5 shows "60%" and fresh: the icon never
+  disagrees with the number beside it.
+- **Each score is hidden outside its scale**: Jellyfin's NFO parser writes
+  any named rating into `CommunityRating` unchecked, so an 85 there is a
+  percentage, not 85 out of 10.
+- **The tomato and the splat are the app's own symbols**
+  (`Assets.xcassets/tomato.*.symbolset`), drawn from scratch: never trace
+  Rotten Tomatoes' Fresh tomato or Rotten splat (trademarks), and there's
+  no "Certified Fresh". Mono: they take the row's colour, like the star.
+- **At large text sizes the scores take a line of their own**
+  (`FactsAndScoresRow`): an `HStack` doesn't wrap.
+
 ### Deleting a season
 
 **A season with no folder of its own can't be deleted as a unit, by anyone.**
@@ -544,6 +599,18 @@ dismisses its own sheet in the same frame). **Use it for "that worked" on an act
 gone**, not as a notification channel: only a tap or its timer dismisses it,
 and a second post replaces the first. A haptic may go with it, never instead
 of it. Posting also makes a VoiceOver announcement.
+
+### Alerts and confirmation dialogs (#537)
+
+**An `.alert` or `.confirmationDialog` inside a tab attaches through
+`labelTintedPopups { host in host.alert(…) }`** (`TabBarTint.swift`). A
+popup's buttons take the tint where it is attached, never a button's own
+`.tint`, and each tab's stack is tinted `dionysusPrimary`: in dark mode that
+drew magenta labels on the popups' grey glass at about 1.8:1. The helper hosts
+them on a clear background tinted `.primary`, so the view keeps its own tint
+and a popover still points at it. Destructive-only dialogs are red by role and
+don't need it; onboarding isn't in a tab. `DownloadsJourneyTests` checks the
+download questions' colour from the pixels.
 
 ### Playlist editing, and what Jellyfin actually gates
 

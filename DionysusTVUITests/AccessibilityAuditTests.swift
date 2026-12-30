@@ -127,6 +127,30 @@ final class AccessibilityAuditTests: TVUITestCase {
         try audit(app)
     }
 
+    /// A person's page (#18), from Mara's cast tile, and her photo full screen.
+    func test_personPage() throws {
+        let app = openMarasPage()
+        try audit(app)
+    }
+
+    func test_personPortrait() throws {
+        let app = openMarasPage()
+        press(.left)
+        XCTAssertTrue(waitForFocus(app.buttons[A11yID.TV.Person.portrait]))
+        press(.select)
+        XCTAssertTrue(app.descendants(matching: .any)[A11yID.TV.Person.fullPortrait].waitForExistence(timeout: 5))
+        try audit(app)
+    }
+
+    private func openMarasPage() -> XCUIApplication {
+        let app = launchAtHome()
+        app.open(URL(string: "dionysus://item/\(UITestFixtureIdentity.movieID(1))?section=cast")!)
+        XCTAssertTrue(waitForFocus(app.buttons[A11yID.TV.Detail.cast("\(UITestFixtureIdentity.personWithBioID)-0")], timeout: 10))
+        press(.select)
+        XCTAssertTrue(waitForFocus(app.buttons[A11yID.TV.Person.header], timeout: 10))
+        return app
+    }
+
     /// Full Details, laid over a movie's page.
     func test_fullDetails() throws {
         let app = launchAtHomeTile()
@@ -311,7 +335,7 @@ final class AccessibilityAuditTests: TVUITestCase {
 
     func test_profileTextPage() throws {
         let app = openProfile()
-        pressDown(until: app.buttons[A11yID.TV.Profile.privacyPolicy], presses: 16)
+        pressDown(until: app.buttons[A11yID.TV.Profile.privacyPolicy], presses: 20)
         press(.select)
         XCTAssertTrue(app.descendants(matching: .any)[A11yID.TV.Profile.textPage].waitForExistence(timeout: 5))
         try audit(app)
@@ -364,6 +388,18 @@ final class AccessibilityAuditTests: TVUITestCase {
         XCTAssertTrue(waitForPlayerFocus(app, "content.audio.0"))
         press(.right)
         XCTAssertTrue(waitForPlayerFocus(app, "content.audio.3"))
+        try audit(app)
+    }
+
+    /// The Episodes tab (#33): season tabs and the rail, the playing tile focused.
+    func test_playerEpisodesPanel() throws {
+        let app = openEpisodeOne(scenario: "standard", extraArguments: ["-UITestDisableControlAutoHide", "YES"])
+        press(.down)
+        XCTAssertTrue(waitForPlayerFocus(app, "tab.info"))
+        press(.right, times: 4)
+        XCTAssertTrue(waitForPlayerFocus(app, "tab.episodes"))
+        press(.down)
+        XCTAssertTrue(waitForPlayerFocus(app, "content.episodes.2"))
         try audit(app)
     }
 

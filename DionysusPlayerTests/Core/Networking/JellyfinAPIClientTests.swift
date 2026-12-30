@@ -705,6 +705,19 @@ final class JellyfinAPIClientTests: XCTestCase {
         XCTAssertEqual(capturedQuery["PersonTypes"], "Actor")
     }
 
+    func test_items_sendsPersonIdsAndIds() async throws {
+        let client = makeClient()
+        var capturedQuery: [String: String] = [:]
+        MockURLProtocol.requestHandler = { request in
+            capturedQuery = request.queryDictionary
+            return try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDtoQueryResult(items: [], totalRecordCount: 0))
+        }
+
+        _ = try await client.items(userID: "u", personIDs: ["p1"], ids: ["s1", "s2"])
+        XCTAssertEqual(capturedQuery["PersonIds"], "p1")
+        XCTAssertEqual(capturedQuery["Ids"], "s1,s2")
+    }
+
     /// AUDIO SUPPRESSION: `excludeItemTypes`/`mediaTypes` back `JellyfinAPIClient
     /// .audioItemTypeExclusions`'s use in `HomeViewModel`/`CollectionGridViewModel`.
     func test_items_appliesExcludeItemTypesAndMediaTypesWhenProvided() async throws {
@@ -1233,6 +1246,19 @@ final class JellyfinAPIClientTests: XCTestCase {
             sourceWidth: nil, sourceHeight: nil, sourceBitrate: nil
         )
         XCTAssertNil(URLRequest(url: normalURL!).queryDictionary["MaxFramerate"])
+    }
+
+    /// #555: a 24fps film's rate reaches the request, so Jellyfin keeps
+    /// 1080p Normal at 1920 wide.
+    func test_downloadStreamURL_sendsSourceFrameRateAsMaxFramerate() async {
+        let client = makeClient()
+        let url = await client.downloadStreamURL(
+            itemID: "item-1", mediaSourceID: nil, audioStreamIndex: nil,
+            resolution: .hd1080p, preset: .normal, isSourceHDR: false,
+            sourceWidth: nil, sourceHeight: nil, sourceBitrate: nil,
+            sourceFrameRate: 23.976
+        )
+        XCTAssertEqual(URLRequest(url: url!).queryDictionary["MaxFramerate"], "24")
     }
 
     /// A source already inside the tier asks Jellyfin to copy the video
@@ -2238,6 +2264,35 @@ final class JellyfinAPIClientTests: XCTestCase {
         XCTAssertEqual(result.items.map(\.name), ["HBO"])
         XCTAssertEqual(capturedQuery["userId"], "user-1")
         XCTAssertEqual(capturedQuery["IncludeItemTypes"], "Series")
+    }
+
+    func test_years_requestsExpectedPathAndScopesByIncludeItemTypes() async throws {
+        let client = makeClient(accessToken: "tok")
+        var capturedQuery: [String: String] = [:]
+        let year = BaseItemDto(id: "year-1994", name: "1994", type: .unknown)
+        MockURLProtocol.requestHandler = { request in
+            capturedQuery = request.queryDictionary
+            XCTAssertEqual(request.url?.path, "/Years")
+            return try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDtoQueryResult(items: [year], totalRecordCount: 1))
+        }
+
+        let result = try await client.years(userID: "user-1", includeItemTypes: ["Movie"])
+        XCTAssertEqual(result.items.map(\.name), ["1994"])
+        XCTAssertEqual(capturedQuery["userId"], "user-1")
+        XCTAssertEqual(capturedQuery["IncludeItemTypes"], "Movie")
+        XCTAssertEqual(capturedQuery["Recursive"], "true")
+    }
+
+    func test_items_sendsYearsCommaDelimited() async throws {
+        let client = makeClient(accessToken: "tok")
+        var capturedQuery: [String: String] = [:]
+        MockURLProtocol.requestHandler = { request in
+            capturedQuery = request.queryDictionary
+            return try MockURLProtocol.encodedJSONResponse(for: request, value: BaseItemDtoQueryResult(items: [], totalRecordCount: 0))
+        }
+
+        _ = try await client.items(userID: "user-1", years: [1990, 1991])
+        XCTAssertEqual(capturedQuery["Years"], "1990,1991")
     }
 
     func test_persons_requestsExpectedPathAndScopesByPersonTypes() async throws {

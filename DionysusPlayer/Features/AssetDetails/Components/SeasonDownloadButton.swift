@@ -143,13 +143,20 @@ struct SeasonDownloadButton: View {
         // season's button. A run already queuing finishes (see `cancel()`).
         .onDisappear { coordinator?.cancel() }
         // Anchored to this button, so on iPad its popover points at the tap.
-        .confirmationDialog(
-            "Download Season in Which Version?", isPresented: $isAskingUniform, titleVisibility: .visible
-        ) {
-            ForEach(Array(uniformLabels.enumerated()), id: \.offset) { index, label in
-                // The server's own name for it, not localized.
-                Button(label) { chooseUniform(label) }
-                    .accessibilityIdentifier(A11yID.Versions.bulkOption(index))
+        .labelTintedPopups { host in
+            host.confirmationDialog(
+                "Download Season in Which Version?", isPresented: $isAskingUniform, titleVisibility: .visible
+            ) {
+                ForEach(Array(uniformLabels.enumerated()), id: \.offset) { index, label in
+                    // The server's own name for it, not localized.
+                    Button(label) { chooseUniform(label) }
+                        .accessibilityIdentifier(A11yID.Versions.bulkOption(index))
+                }
+            }
+            .alert("Couldn't Download Season", isPresented: $isShowingError) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(errorMessage)
             }
         }
         .sheet(isPresented: $isAskingPerEpisode) {
@@ -162,11 +169,6 @@ struct SeasonDownloadButton: View {
                     onCancel: { isAskingPerEpisode = false }
                 )
             }
-        }
-        .alert("Couldn't Download Season", isPresented: $isShowingError) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(errorMessage)
         }
     }
 

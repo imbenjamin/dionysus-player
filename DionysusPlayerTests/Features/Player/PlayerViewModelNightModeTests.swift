@@ -2,7 +2,7 @@ import XCTest
 @testable import Dionysus
 
 /// Night Mode in the player: what a load carries, what a change mid-session
-/// does to the engine, and the Spatial Audio order when Night Audio ends.
+/// does to the engine, and that it leaves Spatial Audio as loaded.
 @MainActor
 final class PlayerViewModelNightModeTests: XCTestCase {
     private let baseURL = URL(string: "https://jellyfin.example.com")!
@@ -128,17 +128,18 @@ final class PlayerViewModelNightModeTests: XCTestCase {
         XCTAssertNil(viewModel.stats.nightMode)
     }
 
-    /// Night Audio overrides the object render, so loading with Spatial Audio
-    /// would build a bed only to have it replaced.
-    func test_loadsWithSpatialOff_whileNightAudio() async {
+    /// Night Audio shapes the rendered bed (AetherEngine 7.82.0), so the
+    /// load keeps Spatial Audio and Atmos keeps its heights.
+    func test_loadsWithSpatialAudio_whileNightAudio() async {
         turnNightModeOn()
         let engine = FakePlaybackEngine()
         let viewModel = makeViewModel(engine: engine, spatialAudio: stubAtmos(engine: engine))
 
         await viewModel.start()
 
-        XCTAssertEqual(engine.loadedSpatialAudio, [.off])
-        XCTAssertEqual(engine.spatialAudioReloads, [], "No correction while Night Audio is in force")
+        XCTAssertEqual(engine.loadedSpatialAudio, [.layout(.l714)])
+        XCTAssertEqual(engine.loadedNightAudio, true)
+        XCTAssertEqual(engine.spatialAudioReloads, [])
     }
 
     /// The Apple TV's Next Up hands the engine to the next item's view
@@ -198,36 +199,20 @@ final class PlayerViewModelNightModeTests: XCTestCase {
         XCTAssertEqual(engine.nightAudioCalls, [])
     }
 
-    /// Turning shaping off and the Spatial Audio rebuild are both reloads at
-    /// the playhead; the shaping goes first so the render's rebuild is the
-    /// last word, and reads the shaping already off.
-    func test_nightAudioOff_beforeSpatialCorrection() async {
-        turnNightModeOn()
+    /// Night Audio on or off is the shaping's rebuild alone: the render
+    /// stays as loaded either way.
+    func test_nightAudioToggles_leaveSpatialAudioAlone() async {
         let engine = FakePlaybackEngine()
         let viewModel = makeViewModel(engine: engine, spatialAudio: stubAtmos(engine: engine))
         await viewModel.start()
 
+        nightMode.setOn(true)
         nightMode.setNightAudio(false)
         await viewModel.awaitSpatialAudioCorrection()
 
-        XCTAssertEqual(engine.audioEvents.suffix(2), [.setNightAudio(false), .setSpatialAudio(.layout(.l714))])
-    }
-
-    /// An audio switch while Night Audio is in force must not rebuild the
-    /// render it overrides; the one correction follows when Night Audio ends.
-    func test_audioSwitch_whileNightAudio_defersSpatialCorrection() async {
-        turnNightModeOn()
-        let engine = FakePlaybackEngine()
-        let viewModel = makeViewModel(engine: engine, spatialAudio: stubAtmos(engine: engine))
-        await viewModel.start()
-
-        viewModel.selectAudioTrack(id: 1)
-        await viewModel.awaitSpatialAudioCorrection()
-        XCTAssertEqual(engine.spatialAudioReloads, [], "No rebuild while Night Audio is in force")
-
-        nightMode.setNightAudio(false)
-        await viewModel.awaitSpatialAudioCorrection()
-        XCTAssertEqual(engine.spatialAudioReloads, [.layout(.l714)])
+        XCTAssertEqual(engine.loadedSpatialAudio, [.layout(.l714)])
+        XCTAssertEqual(engine.nightAudioCalls, [true, false])
+        XCTAssertEqual(engine.spatialAudioReloads, [])
     }
 
     /// AetherEngine folds repeats into the rebuild in flight, so each toggle

@@ -15,15 +15,23 @@ final class MockURLProtocol: URLProtocol {
     /// Inspects the outgoing request and returns the response/body to hand
     /// back, or throws to simulate a transport failure.
     ///
-    /// `nonisolated(unsafe)`: mutated only from test methods, which XCTest
-    /// runs serially within a single test case, and read only while that
-    /// case's session is loading — never touched concurrently in practice.
-    /// Same justification as the formatter statics in `JellyfinCoding.swift`.
-    nonisolated(unsafe) static var requestHandler: ((URLRequest) throws -> (HTTPURLResponse, Data))?
+    /// Every static here is behind `lock`: a request a test left in flight
+    /// reads them on the URL loading thread while the next `tearDown()` resets
+    /// them on the main thread, and that unsynchronized release crashed the
+    /// test process (#539, caught by Thread Sanitizer).
+    static var requestHandler: ((URLRequest) throws -> (HTTPURLResponse, Data))? {
+        get { lock.withLock { _requestHandler } }
+        set { lock.withLock { _requestHandler = newValue } }
+    }
+    nonisolated(unsafe) private static var _requestHandler: ((URLRequest) throws -> (HTTPURLResponse, Data))?
 
     /// The most recent request this protocol saw, for tests that want to
     /// assert on method/headers/query rather than just the decoded result.
-    nonisolated(unsafe) static var lastRequest: URLRequest?
+    static var lastRequest: URLRequest? {
+        get { lock.withLock { _lastRequest } }
+        set { lock.withLock { _lastRequest = newValue } }
+    }
+    nonisolated(unsafe) private static var _lastRequest: URLRequest?
 
     /// Thrown for a request that belongs to an earlier test (its session was
     /// made before the last `reset()`) or that carries no generation at all
@@ -35,37 +43,47 @@ final class MockURLProtocol: URLProtocol {
     /// Bumped by `reset()`. Each session from `makeSession()` stamps its
     /// requests with the generation it was made in, so a late request from a
     /// finished test can't reach the next test's handler.
-    nonisolated(unsafe) static var generation = 0
+    static var generation: Int {
+        get { lock.withLock { _generation } }
+        set { lock.withLock { _generation = newValue } }
+    }
+    nonisolated(unsafe) private static var _generation = 0
 
     /// For tests that register the mock process-wide (`URLSession.shared`
     /// requests can't be stamped). Set it in `setUp`; `reset()` clears it.
-    nonisolated(unsafe) static var acceptsUnmarkedRequests = false
+    static var acceptsUnmarkedRequests: Bool {
+        get { lock.withLock { _acceptsUnmarkedRequests } }
+        set { lock.withLock { _acceptsUnmarkedRequests = newValue } }
+    }
+    nonisolated(unsafe) private static var _acceptsUnmarkedRequests = false
 
     /// Requests this answers `true` for get no response until
     /// `releaseHeldRequests()`, so a test can make one request's answer
     /// arrive after another's. Blocking inside `requestHandler` instead stalls
     /// every request: the session loads them all on one thread.
-    nonisolated(unsafe) static var holdsRequest: ((URLRequest) -> Bool)?
+    static var holdsRequest: ((URLRequest) -> Bool)? {
+        get { lock.withLock { _holdsRequest } }
+        set { lock.withLock { _holdsRequest = newValue } }
+    }
+    nonisolated(unsafe) private static var _holdsRequest: ((URLRequest) -> Bool)?
 
-    private static let heldLock = NSLock()
+    private static let lock = NSLock()
     nonisolated(unsafe) private static var held: [(MockURLProtocol, Thread)] = []
 
     /// How many requests are held now, for a test that must wait until one
     /// is on its way before sending the next.
     static var heldCount: Int {
-        heldLock.lock()
-        defer { heldLock.unlock() }
-        return held.count
+        lock.withLock { held.count }
     }
 
     /// Answers every held request through `requestHandler`, each on the thread
     /// that started loading it, as `URLProtocol` requires. Safe to call from
     /// inside `requestHandler`: the answers run after it returns.
     static func releaseHeldRequests() {
-        heldLock.lock()
-        let released = held
-        held = []
-        heldLock.unlock()
+        let released = lock.withLock {
+            defer { held = [] }
+            return held
+        }
         for (loader, thread) in released {
             loader.perform(#selector(answer), on: thread, with: nil, waitUntilDone: false,
                            modes: [RunLoop.Mode.common.rawValue])
@@ -81,14 +99,14 @@ final class MockURLProtocol: URLProtocol {
 
     /// Call from `tearDown()` so a forgotten stub doesn't affect later tests.
     static func reset() {
-        generation += 1
-        requestHandler = nil
-        lastRequest = nil
-        acceptsUnmarkedRequests = false
-        holdsRequest = nil
-        heldLock.lock()
-        held = []
-        heldLock.unlock()
+        lock.withLock {
+            _generation += 1
+            _requestHandler = nil
+            _lastRequest = nil
+            _acceptsUnmarkedRequests = false
+            _holdsRequest = nil
+            held = []
+        }
     }
 
     override class func canInit(with request: URLRequest) -> Bool { true }
@@ -106,16 +124,23 @@ final class MockURLProtocol: URLProtocol {
         }
         MockURLProtocol.lastRequest = request
         if MockURLProtocol.holdsRequest?(request) == true {
-            MockURLProtocol.heldLock.lock()
-            MockURLProtocol.held.append((self, Thread.current))
-            MockURLProtocol.heldLock.unlock()
+            MockURLProtocol.lock.withLock { MockURLProtocol.held.append((self, Thread.current)) }
             return
         }
         answer()
     }
 
     @objc private func answer() {
-        guard let handler = MockURLProtocol.requestHandler else {
+        // Checked again, with the handler in the same locked read: a request
+        // held, or descheduled since `startLoading()`, can outlive its test.
+        let (handler, generation) = MockURLProtocol.lock.withLock {
+            (MockURLProtocol._requestHandler, MockURLProtocol._generation)
+        }
+        if let stamp = request.value(forHTTPHeaderField: MockURLProtocol.generationHeader), Int(stamp) != generation {
+            client?.urlProtocol(self, didFailWithError: StaleRequest())
+            return
+        }
+        guard let handler else {
             client?.urlProtocol(self, didFailWithError: UnhandledRequest())
             return
         }

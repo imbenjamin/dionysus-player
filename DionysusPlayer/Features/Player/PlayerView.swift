@@ -54,6 +54,11 @@ struct PlayerView: View {
     /// download once this player has closed and saved its progress. The
     /// countdown passes `false`: deleting is never automatic.
     var onRequestNextDownload: ((_ itemID: String, _ deletesFinished: Bool) -> Void)? = nil
+    /// An episode picked from the player's list (#33), handed to the page
+    /// once this player has stopped; the page plays it as a row's Play
+    /// would, asking for its version where that asks. `nil` hides the
+    /// Episodes button for a streamed session.
+    var onRequestEpisode: ((MediaItem) -> Void)? = nil
     /// A Playlist's ordered, audio-filtered members; empty for every ordinary
     /// presentation. `PlaylistDetailView` passes the same array to every
     /// presentation it makes, so playback advances by walking this one array
@@ -94,6 +99,7 @@ struct PlayerView: View {
     /// Whether `ChapterPickerOverlay` is showing, here for the same reason
     /// `isShowingTrackPicker` is.
     @State private var isShowingChapterPicker = false
+    @State private var isShowingEpisodeList = false
     /// Whether the Night panel is showing, here for the same reason
     /// `isShowingTrackPicker` is.
     @State private var isShowingNightPanel = false
@@ -255,6 +261,7 @@ struct PlayerView: View {
                     isShowingTrackPicker: $isShowingTrackPicker,
                     isShowingChapterPicker: $isShowingChapterPicker,
                     isShowingNightPanel: $isShowingNightPanel,
+                    isShowingEpisodeList: $isShowingEpisodeList,
                     onClose: { Task { await close() } },
                     isRotationLocked: isRotationLocked,
                     onToggleRotationLock: toggleRotationLock,
@@ -265,7 +272,10 @@ struct PlayerView: View {
                     isLandscapeWindow: isLandscapeWindow,
                     onEnterPictureInPicture: { viewModel.startPictureInPicture() },
                     onInteract: scheduleAutoHide,
-                    onDismissControls: dismissControls
+                    onDismissControls: dismissControls,
+                    showsEpisodesButton: offersEpisodeList,
+                    // A pick closes this session as Next Up does; the page plays it.
+                    onSelectEpisode: { episode in Task { await tearDown(chosenEpisode: episode) } }
                 )
                 .opacity(showControls ? 1 : 0)
                 // Disabled the instant `showControls` flips rather than when the
@@ -558,6 +568,9 @@ struct PlayerView: View {
         .onChange(of: isShowingNightPanel) { _, _ in
             scheduleAutoHide()
         }
+        .onChange(of: isShowingEpisodeList) { _, _ in
+            scheduleAutoHide()
+        }
         // The automatic half of the Up Next countdown: reaching 0 advances on its
         // own, and Play Now or Cancel preempt it.
         .onChange(of: viewModel?.nextUpSecondsRemaining) { _, secondsRemaining in
@@ -639,7 +652,7 @@ struct PlayerView: View {
         // never fires and every assertion races the 3s fade.
         guard !UITestHarness.keepsPlayerControlsVisible else { return }
         #endif
-        guard showControls, !isShowingTrackPicker, !isShowingChapterPicker, !isShowingNightPanel,
+        guard showControls, !isShowingTrackPicker, !isShowingChapterPicker, !isShowingNightPanel, !isShowingEpisodeList,
               !voiceOverEnabled, viewModel?.state == .playing else { return }
         autoHideTask = Task {
             try? await Task.sleep(for: Self.autoHideDelay)
@@ -698,6 +711,13 @@ struct PlayerView: View {
         await tearDown()
     }
 
+    /// The Episodes button (#33): the session has a list, and the page can
+    /// play a pick (a download's page through `onRequestNextDownload`).
+    private var offersEpisodeList: Bool {
+        guard viewModel?.episodeList != nil else { return false }
+        return downloadedItem != nil ? onRequestNextDownload != nil : onRequestEpisode != nil
+    }
+
     /// `NextUpOverlay`'s Play Now and Delete & Play Next buttons, and the
     /// countdown reaching zero. Only Delete & Play Next passes
     /// `deletingFinished` (#274).
@@ -718,7 +738,7 @@ struct PlayerView: View {
     /// end-of-stream. That stray tick could push `nextUpSecondsRemaining` to `0`
     /// mid-`close()`, firing the auto-advance `.onChange` and re-opening the next
     /// episode despite the user tapping close.
-    private func tearDown(nextItemID: String? = nil, deletingFinished: Bool = false) async {
+    private func tearDown(nextItemID: String? = nil, deletingFinished: Bool = false, chosenEpisode: MediaItem? = nil) async {
         guard !isTearingDown else { return }
         isTearingDown = true
         autoHideTask?.cancel()
@@ -744,7 +764,14 @@ struct PlayerView: View {
         // it's about to delete doesn't sync as "in progress" (#274).
         if deletingFinished { viewModel?.markFinishedByViewer() }
         await viewModel?.stop()
-        if let nextItemID {
+        if let chosenEpisode {
+            // A download's page plays the id; never deletes for a pick.
+            if downloadedItem != nil {
+                onRequestNextDownload?(chosenEpisode.id, false)
+            } else {
+                onRequestEpisode?(chosenEpisode)
+            }
+        } else if let nextItemID {
             if downloadedItem != nil {
                 // A download is one version; the page needs only the id.
                 onRequestNextDownload?(nextItemID, deletingFinished)

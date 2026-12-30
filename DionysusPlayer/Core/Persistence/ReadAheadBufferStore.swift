@@ -15,8 +15,14 @@ enum ReadAheadBufferStore {
     static let defaultSeconds = 300
     static let options = Array(stride(from: 30, through: 600, by: 30))
 
-    /// AetherEngine's loopback segments run about 4 s.
-    private static let secondsPerSegment = 4.0
+    /// How long AetherEngine cuts a direct-play segment
+    /// (`LoadOptions.vodSegmentDuration`, the engine's shortest): a start or
+    /// a seek outside the buffer waits for whole segments, so a shorter cut
+    /// starts sooner (AetherEngine 7.83.0). The engine won't cut shorter than
+    /// a file's keyframe interval, or than 4 s without a keyframe index, so
+    /// such a file buffers further ahead than the setting says, within the
+    /// engine's disk budget.
+    static let secondsPerSegment = 1.0
 
     /// The stored value on the nearest step inside the range, or the default.
     static func seconds(in defaults: UserDefaults = .standard) -> Int {

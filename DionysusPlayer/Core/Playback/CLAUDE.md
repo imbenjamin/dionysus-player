@@ -24,8 +24,21 @@ the nearest keyframe (up to 10 s either way, at most half the seek's distance,
 never past the playhead), which brings the picture back in well under a second
 on an A15 Apple TV. Every other route is exact either way. **A jump to a place
 that means something passes `exact: true`** (`PlaybackEngine.seek(to:exact:)`):
-Skip Intro/Credits, a chapter, and a resume, where a late landing would skip
-what the viewer hasn't seen. A scrub, a 10 s skip and Restart stay plain.
+Skip Intro/Credits and a chapter, where a late landing would skip what the
+viewer hasn't seen. A scrub, a 10 s skip and Restart stay plain.
+
+**A resume isn't a seek: the load mounts there** (`load(...,
+startPosition:)`, #567), exactly on every route (the native route's mount
+seek has zero tolerance, the software route skips to the start PTS). Loading
+at 0:00 and seeking afterwards waited for the top to start playing first,
+about 3.4 s of a 4.5–5.3 s resume on an A15 Apple TV. Measured after the
+fix (Bedroom, 2026-12-21, Release build, load to playing): auto-advance
+into a part-watched 4K episode 1.9 s, and 3.5 s when the first segment
+after the resume point was a 14.6 MB high-bitrate one; a resume launched
+from the Home Screen 3.6 s, of which about 2.9 s is the TV switching to
+HDR at 23.976 Hz (auto-advance skips it, the mode already matches). A
+dionysus:// link's `t=` or chapter and the offline overlay's recovery go
+the same way.
 
 ## Picture in Picture
 
@@ -92,6 +105,31 @@ stack at accessibility text sizes, where the thumbnail is also capped.
 at `accessibility1` (#494): at AX XXXL it was as tall as the space above the
 scrubber and covered the transport wherever it sat.
 
+## Episodes (#33)
+
+**An episode played on its own gets an episode list in the player**
+(`PlayerEpisodeListViewModel`, made by `PlayerViewModel` only when
+`offers(item:trailerTitle:playbackQueue:)` allows): never a movie, a trailer
+or a playlist session (a pick would leave the queue with nothing next;
+Benjamin, 2026-12-17), and only when the show has another episode to offer.
+Streaming, it is the whole show in one request, missing (`Virtual`) episodes
+skipped, as season tabs opening on the playing episode's season (every time:
+the season browsed resets as the list closes); a download
+lists the show's other downloads only, never the server's. iOS draws it as
+`EpisodeListOverlay`, under its own button in the chapter picker's row; the
+Apple TV as the panel's Episodes tab (`DionysusTV/CLAUDE.md`). The playing
+episode is marked "Playing" and picking it does nothing.
+
+**A pick is a row play, not an advance**: the version rule is a row's
+(`MediaVersionResolver`), so a title with two versions and no resume point
+asks, even where auto-advance would have carried the label over. **iOS hands
+off**: the player closes and saves progress as Close does, then the page
+starts the pick (`PlayerView.onRequestEpisode`, wired by `ShowDetailView`; a
+download through `onRequestNextDownload(id, false)`, which never deletes), so
+any version question shows on the page. **The Apple TV plays it in place**
+(`TVPlayerHostController.playChosenEpisode`), asking over the player as
+auto-advance does. A pick that answers 404 shows the usual error.
+
 ## Reporting a stop
 
 **A stop is reported only after a start** (`PlayerViewModel.stop()`).
@@ -99,8 +137,8 @@ Jellyfin's `UserDataManager.UpdatePlayState` (10.11) writes a reported
 position straight to the resume point, so closing the player while it was
 still loading reported 0 and wiped it; omitting the position is worse, since
 the server then marks the item played. `start()` also checks for cancellation
-before playing, so a close during the resume seek can't play, or report a
-start, after the stop it raced. While offline, `stop()` skips the report
+before playing, so a close during the load can't play, or report a start,
+after the stop it raced. While offline, `stop()` skips the report
 altogether (`ConnectivityMonitor.shared.isOffline`): the request could only
 time out, and every close control looked dead for 20 seconds.
 
@@ -180,8 +218,8 @@ AirPlay as stereo. It needs the `TrueHDObjectAudio`/`DTSXObjectAudio` traits
   Atmos/DTS:X track when rendering would be on for it, as the engine's own
   pick does), loads with that format's layout, and once the remembered track
   is applied rebuilds once if the playing track needs another
-  (`setSpatialAudio`, `reloadAtCurrentPosition(applying:)`, before the resume
-  seek). An audio switch to a track needing another rendering rebuilds the
+  (`setSpatialAudio`, `reloadAtCurrentPosition(applying:)`, at the resume
+  point the load mounted). An audio switch to a track needing another rendering rebuilds the
   same way first; the switch itself then replays the loaded options.
 - **The rendering's rebuild goes before the audio switch, never after.** The
   reload keeps the playing track by itself (`LoadOptions` has no public track
@@ -247,14 +285,16 @@ and on `significantTimeChangeNotification`.
 
 - **Night Audio is `AudioShaping(compressor: .night)`**, passed at load
   (`LoadOptions.audioShaping`) and changed with `setAudioShaping`. It decodes
-  the audio to PCM, so **Atmos, TrueHD and DTS passthrough and the Spatial
-  Audio object render are traded for it, and it takes priority over Spatial
-  Audio** (AetherEngine's rule). The panel's note says so.
-- **Rebuild order.** The view model loads with Spatial Audio off while Night
-  Audio is on (`correctSpatialAudio` skips while it is). When it ends, the
-  shaping goes first and the Spatial Audio rebuild is queued after it
-  (`applyNightMode`), so that rebuild reads options with the shaping already
-  off.
+  the audio to PCM, so **passthrough is traded for it** (Dolby Digital Plus
+  Atmos included, which the channel bridge plays as 5.1), and the panel's
+  note says so.
+- **It keeps the Spatial Audio render** (AetherEngine 7.82.0): with
+  `objectAudioRendering` on and no channel cap, the engine shapes the
+  rendered TrueHD Atmos or DTS:X bed itself, heights included (its
+  formats.md, "Atmos keeps its heights under shaping"). So a load passes
+  Spatial Audio as usual and toggling Night Audio is the shaping's rebuild
+  alone. Before 7.82.0 shaping replaced the render, and the view model
+  loaded with Spatial Audio off and rebuilt it when Night Audio ended.
 - **On a server transcode (`.remoteBypass`) it can't apply**: AVPlayer owns
   the audio, `audioShapingState` reads `.unavailable` and the row says "Not
   available when transcoding". The next stream that can, gets it.
@@ -314,8 +354,8 @@ and on `significantTimeChangeNotification`.
 **How far ahead a direct-play file is loaded is a setting** (Profile →
 Playback → Advanced, both apps; `ReadAheadBufferStore`): 30 s to 10 min in
 30 s steps, 5 min by default, read at each load and passed as
-`LoadOptions.forwardBufferSegments` (the engine's segments are ~4 s, so 5 min
-is 75). AetherEngine's own default, about 40 s, ran dry on a 4K remux over
+`LoadOptions.forwardBufferSegments` (counted in the 1 s segments the
+start levers below ask for, so 5 min is 300). AetherEngine's own default, about 40 s, ran dry on a 4K remux over
 powerline and Wi-Fi: a direct-play remux has one fixed
 bitrate, so the buffer is its only cushion, where a streaming service drops
 quality instead. Players for local libraries buffer in minutes (Infuse,
@@ -344,11 +384,47 @@ rebuild or a changed setting changes the options and starts cold. Native
 loopback only: the engine ignores it on a server transcode and the software
 route.
 
+**Direct play turns on AetherEngine's start and seek levers** (7.83.0, all
+off upstream; ignored on a server transcode). Numbers are the engine's own,
+taken on a Mac against a throttled origin, none on an Apple TV:
+
+- `vodSegmentDuration` 1 s (`ReadAheadBufferStore.secondsPerSegment`, which
+  the read-ahead count divides by, so the two can't drift): a start or a
+  seek outside the buffer waits for whole segments. A resume went from 4.8
+  to 3.5 s at 50 Mbit/s and 1.5 to 1.1 s at 300. The engine won't cut
+  shorter than a file's keyframe interval (or 4 s without a keyframe index),
+  so a file with sparse keyframes buffers further than the setting says,
+  within the disk budget. A session kept for Resume from a 4 s build isn't
+  reused, once.
+- `vodStartsPromptly`: playback starts, and goes on after a seek, once 1.5 s
+  is buffered and filling at 1.5x, rather than when AVPlayer trusts the
+  link. Pays on a remote server (a seek at 50 Mbit/s: 4.0 to 2.8 s with the
+  1 s cut); a link that collapses right after starting can stall.
+- `boundsResumedHeadFetch`: a resume asks for 4 MB of head instead of 32,
+  so the seek to the resume point reuses the connection. Pays behind a TLS
+  proxy; costs a request only when the open reads past 4 MB. It keys on the
+  load's `startPosition`, so it did nothing until a resume was mounted
+  rather than sought (#567).
+- Left off: `sourceTailPrefetchBytes` (an MKV's index past 64 KB costs one
+  more request at open; 512 KB on every open measured 0.06 s).
+
 **A server transcode gets 90 s to show its first frame**
 (`LoadOptions.nativeRemoteHLSReadinessBudgetSeconds`, AE#1123), twice the
 engine's default: a Jellyfin 4K HDR conversion during a library scan took
 45 s, and the engine then ended the session. Only a session where nothing
 happens at all waits that long.
+
+## Deinterlacing
+
+**Every load asks for decomb** (`LoadOptions.deinterlaceDecomb`,
+AetherEngine 7.80.0, AE#1230): 1080i and 480i shot as whole pictures (studio
+shows, progressive SD series) keep the vertical detail bwdif halves wherever
+something moves, and true interlace looks as before. It needs an A14 or later
+GPU (Apple TV 4K from the 3rd generation); elsewhere, and if the filter
+fails, the engine runs `bwdif_videotoolbox` as before. Upstream leaves it off
+by default until it has been compared with bwdif on a TV, so a device check
+on an interlaced title is owed; it costs about twice bwdif per 1080i frame
+(M1 Max), untimed on an Apple TV (`[Deinterlace] timing` in the log).
 
 ## After the app comes back from the background
 

@@ -49,6 +49,10 @@ struct TVDetailHeader: View {
     /// hands the page a lighter copy of the item without one.
     var isLoading = false
 
+    private var separator: some View {
+        Text(verbatim: "·").foregroundStyle(.tertiary).accessibilityHidden(true)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
             logo
@@ -59,16 +63,23 @@ struct TVDetailHeader: View {
                 // focused button, but skips a header, so the title was never
                 // read (measured, M5).
                 .accessibilityIdentifier(titleIdentifier)
+            let facts = TVDetailFormat.metadata(for: item)
             HStack(spacing: 16) {
-                ForEach(Array(TVDetailFormat.metadata(for: item).enumerated()), id: \.offset) { index, part in
-                    if index > 0 { Text(verbatim: "·").foregroundStyle(.tertiary).accessibilityHidden(true) }
+                ForEach(Array(facts.enumerated()), id: \.offset) { index, part in
+                    if index > 0 { separator }
                     Text(verbatim: part.text).accessibilityLabel(Text(verbatim: part.spoken))
                 }
-                if let rating = item.communityRating {
-                    Text(verbatim: "·").foregroundStyle(.tertiary).accessibilityHidden(true)
-                    Text(verbatim: "★ " + String(format: "%.1f", rating))
+                // A dot only after something, so a title with no facts
+                // doesn't open its line with one.
+                if let audience = item.audienceScore {
+                    if !facts.isEmpty { separator }
+                    AudienceScoreLabel(score: audience)
                         .foregroundStyle(Color.dionysusRoseGoldLight)
-                        .accessibilityLabel(String(localized: "Rated: \(String(format: "%.1f", rating)) stars"))
+                }
+                if let critic = item.criticScore {
+                    if !facts.isEmpty || item.audienceScore != nil { separator }
+                    CriticScoreLabel(score: critic)
+                        .foregroundStyle(Color.dionysusRoseGoldLight)
                 }
             }
             .font(.callout.weight(.semibold))

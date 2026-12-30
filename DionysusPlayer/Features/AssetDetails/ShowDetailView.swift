@@ -373,6 +373,10 @@ struct ShowDetailView: View {
                         versionChoice, request: PlaybackRequest(itemID: itemID, previousVersionLabel: previousVersionLabel)
                     )
                 },
+                // A pick from the player's episode list (#33) is a row's Play.
+                onRequestEpisode: { episode in
+                    pendingNextEpisode = .start(episode, request: PlaybackRequest(itemID: episode.id), anchor: .page)
+                },
                 linkOverrides: request.linkOverrides,
                 trailerTitle: request.trailerTitle
             )
