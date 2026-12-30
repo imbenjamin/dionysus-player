@@ -95,11 +95,12 @@ run_one() {
   }
 }
 
-# Keeps the package cache (SourcePackages.tar and its .key) in step with
-# develop: reads develop's key (Scripts/ci/spm-cache-key.sh) from a sparse
-# clone in /tmp, then a fresh VM with the cache shared read-write checks the
-# stored key and, if it differs, resolves develop's head and writes the new
-# archive and key itself. Only develop writes the cache, as only develop's
+# Keeps the copy of the repo (repo.git) up to date, and the package cache
+# (SourcePackages.tar and its .key) in step with develop: reads develop's key
+# (Scripts/ci/spm-cache-key.sh) from a sparse clone in /tmp, then a fresh VM
+# with the cache shared read-write fetches the repo copy, checks the stored
+# key and, if it differs, resolves develop's head and writes the new archive
+# and key itself. Only develop writes the cache, as only develop's
 # nightly writes the Actions one, so a PR can't plant packages for later jobs;
 # and no job reads it meanwhile, since this loop does one thing at a time.
 refresh_cache() {
@@ -120,6 +121,15 @@ refresh_cache() {
 set -eo pipefail
 repo=$1 sha=$2 want=$3 c="/Volumes/My Shared Files/cache"
 export PATH=/opt/homebrew/bin:$PATH
+# The copy of the repo jobs check out with (pr-checks.yml, "Check out from the
+# Tart runner's copy"): every branch, so a PR's base is in it, but not
+# GitHub's refs/pull/*, every PR's head ever, forks' included.
+if [ ! -d "$c/repo.git" ]; then
+  git clone -q --bare "https://github.com/$repo.git" "$c/repo.git"
+  git -C "$c/repo.git" config remote.origin.fetch '+refs/heads/*:refs/heads/*'
+fi
+git -C "$c/repo.git" fetch -q --prune origin
+echo "repo copy: $(git -C "$c/repo.git" rev-parse --short refs/heads/develop) on develop"
 have=$(cat "$c/SourcePackages.key" 2>/dev/null || true)
 [ "$have" = "$want" ] && { echo "cache: up to date ($want)"; exit 0; }
 echo "cache: develop ($sha) needs $want, have ${have:-none}: refreshing"

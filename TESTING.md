@@ -1159,6 +1159,15 @@ don't change, so the rulesets don't either.
   hours while idle the runner reads develop's key, and if it has changed (an
   AetherEngine bump) a VM with the folder shared read-write resolves
   develop's head and writes the new archive and key itself.
+- **Jobs check out with the Mac's copy of the repo.** The same folder holds
+  `repo.git`, every branch (not GitHub's `refs/pull/*`), and the three jobs'
+  first step fetches the commit with it as an alternate: about 0.2 MB instead
+  of 321 through the VPN (a checkout once took 20 minutes), measured at 1 s
+  against 62. `actions/checkout` deletes a `.git` it didn't make, so on the
+  runner the step checks out itself and `actions/checkout` is skipped; with no
+  copy, or if the step fails, `actions/checkout` runs as before. The runner's
+  idle refresh fetches it; a stale copy only means a bigger fetch. If it is
+  ever damaged, delete it: the next refresh clones it again.
 - **Tart's files live on the external `CacheSSD`**: `~/.tart` links to
   `/Volumes/CacheSSD/tart`, and the package cache is
   `/Volumes/CacheSSD/tart-ci-cache`. Never put anything else under
