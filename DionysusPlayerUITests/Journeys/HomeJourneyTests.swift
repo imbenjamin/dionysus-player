@@ -45,7 +45,7 @@ final class HomeJourneyTests: UITestCase {
             window.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.8))
                 .press(forDuration: 0.1, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.3)))
         }
-        seeAll.awaitExistence("the 10s Movies rail's header link")
+        seeAll.awaitExistence("the 2010s Movies rail's header link")
         seeAll.tap()
 
         let collection = CollectionScreen(app: app)
