@@ -1125,9 +1125,11 @@ the nightly reported success for weeks while the iPad audits failed (#258).
 
 **Some jobs can run on a Mac of our own, each in a throwaway VM**, to get out
 of GitHub's queue: a GitHub Free account runs at most five macOS jobs at once,
-and the nightly and a release fan out to twenty or more, so jobs often wait
-longer than they run. Only `pr-checks.yml`'s Release compile uses it so far,
-and only while the `TART_RUNNER` repo variable is `true`
+and a PR alone runs eight, so jobs often wait longer than they run.
+`pr-checks.yml`'s three short jobs use it (the Release compile, the iOS unit
+tests, the tvOS build and unit tests: about 28 minutes one after another,
+inside the 30 of the Duo smoke test, the longest left on GitHub, whose five
+UI jobs then fit its limit), and only while the `TART_RUNNER` repo variable is `true`
 (`gh variable set TART_RUNNER -b true`, or `false` to send it back to GitHub
 when the Mac is down). **A fork's PR never runs there**: `runs-on` checks the
 PR's head repo, since its code would run on our hardware. The check names
@@ -1176,6 +1178,12 @@ don't change, so the rulesets don't either.
 Measured on 2026-12-29 (develop at `fefb31d`, VM against GitHub's run time,
 queue excluded): Release compile 10 min against about 18, iOS unit tests about
 9.5 against 16, tvOS build and tests 8 against 10.
+
+**The nightly stays on GitHub.** A trial on 2026-12-29 ran it on the VM: every
+job passed, each faster than on GitHub (a Duo part 60 to 82 minutes against
+103, a tvOS part 28 to 41 against 42), Device Hub's poses included, but one
+at a time its 23 jobs take about 19 hours. Two VMs don't fit in the Mac's
+16 GB. The base still carries the nightly's iOS 18.6 and tvOS 26.5.
 
 ## Flaky tests
 
