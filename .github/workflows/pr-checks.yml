@@ -39,8 +39,9 @@ jobs:
     # longer reports, including the PR doing the rename. The name is
     # starter-template boilerplate and reads oddly; it stays anyway.
     name: Build and Test default scheme using any available iPhone simulator
-    # Xcode 27.1, setup-ios-project's default (see there for why).
-    runs-on: xcode-27
+    # Xcode 27.1, setup-ios-project's default (see there for why). On the
+    # Tart runner like `release-build` (see there).
+    runs-on: ${{ vars.TART_RUNNER == 'true' && github.event.pull_request.head.repo.full_name == github.repository && 'tart-xcode-27' || 'xcode-27' }}
     timeout-minutes: 45
 
     steps:
@@ -134,7 +135,8 @@ jobs:
     # tests". Renaming the job means updating both rulesets first.
     name: tvOS build and unit tests
     # The Xcode and image release.yml's tvos-build archives with (see there).
-    runs-on: xcode-27
+    # On the Tart runner like `release-build` (see there).
+    runs-on: ${{ vars.TART_RUNNER == 'true' && github.event.pull_request.head.repo.full_name == github.repository && 'tart-xcode-27' || 'xcode-27' }}
     timeout-minutes: 45
 
     steps:
