@@ -247,7 +247,7 @@ enum UITestScenario: String {
 
     /// `.standard`, but `/Genres`, `/Studios` and `/Persons` name nothing, so
     /// the only dynamic rails are decades (#169), and only one clears the
-    /// five-title minimum: the fixture's five 2010s movies, "10s Movies".
+    /// five-title minimum: the fixture's five 2010s movies, "2010s Movies".
     case decadeRails
 
     /// Every item has an intro from 0:00 to 83:20, long enough that a

@@ -568,7 +568,7 @@ final class HomeViewModelTests: XCTestCase {
 
         await viewModel.load()
 
-        XCTAssertEqual(viewModel.rails.map(\.title), ["90s Movies", "00s Shows"], "1994 and 1998 make one 90s rail, not two")
+        XCTAssertEqual(viewModel.rails.map(\.title), ["1990s Movies", "2000s Shows"], "1994 and 1998 make one 1990s rail, not two")
         XCTAssertEqual(viewModel.rails.first?.seeAllQuery?.initialDecade, 1990)
         XCTAssertEqual(decadeQueries.filter { $0["Years"] == nineties }.count, 1, "Random sort found five, so no SortName fallback")
         XCTAssertEqual(decadeQueries.first { $0["Years"] == nineties }?["SortBy"], "Random")
