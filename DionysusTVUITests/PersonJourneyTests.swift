@@ -9,13 +9,32 @@ final class PersonJourneyTests: TVUITestCase {
         app.descendants(matching: .any).matching(NSPredicate(format: "hasFocus == true AND identifier BEGINSWITH %@", prefix)).firstMatch
     }
 
+    /// The focused cast tile's position (its member id ends `-<index>`),
+    /// once it has held for longer than the link's half-second hold.
+    private func settledCastIndex(_ app: XCUIApplication) -> Int? {
+        var last = focused("tv.detail.cast.", app).identifier
+        var since = Date()
+        _ = poll(timeout: 5) {
+            let now = focused("tv.detail.cast.", app).identifier
+            if now != last { last = now; since = Date() }
+            return Date().timeIntervalSince(since) >= 0.8
+        }
+        return last.split(separator: "-").last.flatMap { Int($0) }
+    }
+
     /// On `item`'s Cast & Crew, focus on `memberID`'s tile, then Select.
     @discardableResult
     private func openPerson(_ memberID: String, of item: String, rights: Int = 0) -> (XCUIApplication, XCUIElement) {
         let app = launchAtHome()
         app.open(URL(string: "dionysus://item/\(item)?section=cast")!)
         XCTAssertTrue(focused("tv.detail.cast.", app).waitForExistence(timeout: 10), "The link focuses Cast & Crew")
-        press(.right, times: rights)
+        // The link puts focus back on the first tile until it has held half a
+        // second, so a Right inside that window is undone: step from wherever
+        // focus settles, one press at a time.
+        for _ in 0..<(rights * 3) {
+            guard let index = settledCastIndex(app), index < rights else { break }
+            press(.right)
+        }
         let tile = app.buttons[A11yID.TV.Detail.cast(memberID)]
         XCTAssertTrue(waitForFocus(tile), "\(memberID)'s cast tile")
         press(.select)

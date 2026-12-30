@@ -1265,13 +1265,10 @@ picture's transfer function once a second:
 - Not checked: the software route with HDR (no AV1 or VP9 HDR title).
 - Audio: DD+ Atmos is stream-copied with JOC intact; TrueHD is decoded and
   re-encoded to 5.1 E-AC-3, losing Atmos. End-to-end Atmos wasn't confirmed
-  (the TV said "Dolby Audio" for both). With Profile → Spatial Audio on
-  (2026-10-19), TrueHD Atmos and DTS:X instead play as APAC with their
-  heights, sent to the receiver as Dolby MAT. Confirmed on Living Room
-  (2026-10-20): Gravity (TrueHD Atmos) and Apollo 13 (DTS:X) both rendered
-  to APAC 7.1.4, and the receiver showed Dolby Atmos for each, DTS:X too.
-  Since AetherEngine 7.52.0 the bed goes out as lossless PCM instead
-  (`.render`, APAC only over AirPlay; `Core/Playback/CLAUDE.md`, "Spatial
-  Audio"). Checked on Living Room (2026-10-30): both render to PCM 7.1.4;
-  the receiver shows Dolby Atmos for Gravity and "Multi In" (multichannel
-  PCM) for Apollo 13, since the silent Atmos stream runs only for TrueHD.
+  (the TV said "Dolby Audio" for both). With Profile → Spatial Audio on,
+  TrueHD Atmos and DTS:X keep their heights as lossless PCM 7.1.4 (`.render`,
+  APAC only over AirPlay; `Core/Playback/CLAUDE.md`, "Spatial Audio"). On
+  Living Room (2026-10-30) the receiver showed Dolby Atmos for Gravity
+  (TrueHD Atmos) and "Multi In" (multichannel PCM) for Apollo 13 (DTS:X),
+  since the silent Atmos stream runs only for TrueHD. Rendered to APAC 7.1.4
+  (sent as Dolby MAT), both showed Dolby Atmos (2026-10-20).

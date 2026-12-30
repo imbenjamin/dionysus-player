@@ -39,12 +39,39 @@ jobs:
     # longer reports, including the PR doing the rename. The name is
     # starter-template boilerplate and reads oddly; it stays anyway.
     name: Build and Test default scheme using any available iPhone simulator
-    # Xcode 27.1, setup-ios-project's default (see there for why).
-    runs-on: xcode-27
+    # Xcode 27.1, setup-ios-project's default (see there for why). On the
+    # Tart runner like `release-build` (see there).
+    runs-on: ${{ vars.TART_RUNNER == 'true' && github.event.pull_request.head.repo.full_name == github.repository && 'tart-xcode-27' || 'xcode-27' }}
     timeout-minutes: 45
 
     steps:
-      - name: Checkout
+      - &local-checkout
+        name: Check out from the Tart runner's copy of the repo
+        # On the Tart runner the VM sees a copy of the repo on the Mac, kept up
+        # to date by the runner (TESTING.md, "The Tart runner"). Fetching with it
+        # as an alternate brings only what it lacks, about 0.2 MB against 321
+        # through the Mac's VPN, where a checkout once took 20 minutes. Done here
+        # rather than through actions/checkout, which deletes a `.git` it didn't
+        # make. Anywhere else, or if this fails, actions/checkout does it.
+        id: local-checkout
+        shell: bash
+        run: |
+          copy="/Volumes/My Shared Files/cache/repo.git"
+          [ -d "$copy/objects" ] || exit 0
+          if git init -q . \
+            && echo "$copy/objects" > .git/objects/info/alternates \
+            && git fetch -q --no-tags --depth=1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA" \
+            && git checkout -q --detach "$GITHUB_SHA"; then
+            echo "Checked out $GITHUB_SHA with the runner's copy"
+            echo "done=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Couldn't check out with the runner's copy; actions/checkout will instead."
+            rm -rf .git
+          fi
+
+      - &checkout
+        name: Checkout
+        if: steps.local-checkout.outputs.done != 'true'
         uses: actions/checkout@v7
 
       - name: Set up iOS project
@@ -85,13 +112,16 @@ jobs:
     # a step in `build`, for the same reason `ui-smoke` is one (see below).
     # Required by both branch rulesets.
     name: Release configuration compiles
-    # Xcode 27.1, setup-ios-project's default (see there for why).
-    runs-on: xcode-27
+    # Xcode 27.1, setup-ios-project's default (see there for why). On the Tart
+    # runner while the TART_RUNNER repo variable is 'true', but never for a
+    # fork's PR, whose code would then run on our Mac (TESTING.md, "The Tart
+    # runner"); GitHub's image otherwise.
+    runs-on: ${{ vars.TART_RUNNER == 'true' && github.event.pull_request.head.repo.full_name == github.repository && 'tart-xcode-27' || 'xcode-27' }}
     timeout-minutes: 30
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v7
+      - *local-checkout
+      - *checkout
 
       - name: Set up iOS project
         uses: ./.github/actions/setup-ios-project
@@ -131,12 +161,13 @@ jobs:
     # tests". Renaming the job means updating both rulesets first.
     name: tvOS build and unit tests
     # The Xcode and image release.yml's tvos-build archives with (see there).
-    runs-on: xcode-27
+    # On the Tart runner like `release-build` (see there).
+    runs-on: ${{ vars.TART_RUNNER == 'true' && github.event.pull_request.head.repo.full_name == github.repository && 'tart-xcode-27' || 'xcode-27' }}
     timeout-minutes: 45
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v7
+      - *local-checkout
+      - *checkout
 
       - name: Set up iOS project
         uses: ./.github/actions/setup-ios-project

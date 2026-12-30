@@ -1121,6 +1121,79 @@ journey opens its screen.
 Pipe `xcodebuild` through `xcbeautify` only with `pipefail` set: without it
 the nightly reported success for weeks while the iPad audits failed (#258).
 
+## The Tart runner
+
+**Some jobs can run on a Mac of our own, each in a throwaway VM**, to get out
+of GitHub's queue: a GitHub Free account runs at most five macOS jobs at once,
+and a PR alone runs eight, so jobs often wait longer than they run.
+`pr-checks.yml`'s three short jobs use it (the Release compile, the iOS unit
+tests, the tvOS build and unit tests: about 28 minutes one after another,
+inside the 30 of the Duo smoke test, the longest left on GitHub, whose five
+UI jobs then fit its limit), and only while the `TART_RUNNER` repo variable is `true`
+(`gh variable set TART_RUNNER -b true`, or `false` to send it back to GitHub
+when the Mac is down). **A fork's PR never runs there**: `runs-on` checks the
+PR's head repo, since its code would run on our hardware. The check names
+don't change, so the rulesets don't either.
+
+- **[Tart](https://tart.run) VMs, one at a time.** `Scripts/ci-runner/run-runner.sh`,
+  kept alive by launchd (`Scripts/ci-runner/install.sh` installs a copy, so
+  switching branches in the checkout doesn't change the runner; rerun it after
+  changing the script), polls for a
+  queued job labelled `tart-xcode-27`, clones `dionysus-ci-base` (an APFS
+  copy, near-free), registers it as a just-in-time runner for that one job,
+  and deletes the VM afterwards. A VM whose job never arrives is dropped after
+  10 minutes. 8 CPUs and 8 GB of the Mac's 16 GB, so one job at a time.
+- **`dionysus-ci-base` is built by `Scripts/ci-runner/build-base.sh`** from
+  Cirrus Labs' `macos-golden-gate-xcode:27.1` image, adding what the jobs
+  expect of `xcode-27`: XcodeGen, xcbeautify, jq, zstd and GNU tar (so
+  `actions/cache` packs as GitHub's runners do and finds their entries), the
+  iOS and tvOS 27.2 runtimes and the Actions runner. Rebuild it when CI's
+  Xcode or a pinned runtime changes.
+- **Jobs restore Swift packages from the Mac, not the Actions cache.** Every VM
+  sees `/Volumes/CacheSSD/tart-ci-cache` read-only, and `setup-ios-project`
+  unpacks its `SourcePackages.tar` (about a minute, against five or more to
+  download the Actions entry through the Mac's VPN) when its key matches the
+  checkout's (`Scripts/ci/spm-cache-key.sh`: every `Package.swift` under
+  `Packages/` and `project.yml`'s packages block); otherwise, and on GitHub's
+  runners, the Actions cache as before. **Only develop writes it**: every six
+  hours while idle the runner reads develop's key, and if it has changed (an
+  AetherEngine bump) a VM with the folder shared read-write resolves
+  develop's head and writes the new archive and key itself.
+- **Jobs check out with the Mac's copy of the repo.** The same folder holds
+  `repo.git`, every branch (not GitHub's `refs/pull/*`), and the three jobs'
+  first step fetches the commit with it as an alternate: about 0.2 MB instead
+  of 321 through the VPN (a checkout once took 20 minutes), measured at 1 s
+  against 62. `actions/checkout` deletes a `.git` it didn't make, so on the
+  runner the step checks out itself and `actions/checkout` is skipped; with no
+  copy, or if the step fails, `actions/checkout` runs as before. The runner's
+  idle refresh fetches it; a stale copy only means a bigger fetch. If it is
+  ever damaged, delete it: the next refresh clones it again.
+- **Tart's files live on the external `CacheSSD`**: `~/.tart` links to
+  `/Volumes/CacheSSD/tart`, and the package cache is
+  `/Volumes/CacheSSD/tart-ci-cache`. Never put anything else under
+  `~/.tart/cache`: it is Tart's own image cache. Only `tart` holds macOS's
+  Removable Volumes permission, so the runner reaches CacheSSD only through
+  it (a launchd-started zsh is refused), and its own log is
+  `~/Library/Logs/dionysus-tart-runner.log`.
+- **The VM's MTU is 1340.** The runner Mac's VPN carries at most 1384-byte
+  packets and drops the VM's larger ones without telling it: pings work and
+  every HTTPS connection hangs. A slower checkout than usual is the VPN too.
+- **Softnet keeps a VM off the LAN** once its binary is setuid root
+  (`sudo chown root:wheel` then `sudo chmod u+s` on `realpath $(which softnet)`;
+  `run-runner.sh --check` says whether it is). **No job runs without it**: a
+  `brew upgrade` installs a new binary without the bit, and the runner then
+  waits, logging why, until the bit is set again.
+
+Measured on 2026-12-29 (develop at `fefb31d`, VM against GitHub's run time,
+queue excluded): Release compile 10 min against about 18, iOS unit tests about
+9.5 against 16, tvOS build and tests 8 against 10.
+
+**The nightly stays on GitHub.** A trial on 2026-12-29 ran it on the VM: every
+job passed, each faster than on GitHub (a Duo part 60 to 82 minutes against
+103, a tvOS part 28 to 41 against 42), Device Hub's poses included, but one
+at a time its 23 jobs take about 19 hours. Two VMs don't fit in the Mac's
+16 GB. The base still carries the nightly's iOS 18.6 and tvOS 26.5.
+
 ## Flaky tests
 
 A test is **flaky** if it fails and then passes with no code change. One that

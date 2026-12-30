@@ -88,6 +88,28 @@ runs:
         echo "project.yml packages block hash: $hash"
         echo "hash=$hash" >> "$GITHUB_OUTPUT"
 
+    - name: Restore Swift packages from the Tart runner's cache
+      # On the Tart runner (TESTING.md, "The Tart runner") the VM sees the
+      # Mac's own package cache, read-only. Unpacking it takes about a minute,
+      # against five or more to download the Actions entry through that Mac's
+      # VPN. Only when its key (Scripts/ci/spm-cache-key.sh) matches this
+      # checkout's; otherwise, and on GitHub's runners, the cache steps below
+      # run as they always have.
+      id: local_spm
+      shell: bash
+      run: |
+        dir="/Volumes/My Shared Files/cache"
+        [ -f "$dir/SourcePackages.tar" ] && [ -f "$dir/SourcePackages.key" ] || exit 0
+        want=$(Scripts/ci/spm-cache-key.sh)
+        have=$(cat "$dir/SourcePackages.key")
+        if [ "$want" != "$have" ]; then
+          echo "The runner's package cache is for key $have, this checkout's is $want: using the Actions cache"
+          exit 0
+        fi
+        mkdir -p .build && tar -xf "$dir/SourcePackages.tar" -C .build
+        echo "Restored .build/SourcePackages from the runner's cache ($have)"
+        echo "hit=true" >> "$GITHUB_OUTPUT"
+
     # AetherEngine and its dependencies (a minute or more of cold clone and
     # resolve per job, and a network flake each time) live in
     # .build/SourcePackages, which every xcodebuild call here names with
@@ -110,14 +132,14 @@ runs:
     # (CLAUDE.md, "Pinning AetherEngine"). Package.resolved is gitignored, so
     # the pin is the whole of the invalidation.
     - name: Cache Swift packages (restore and save)
-      if: github.ref == 'refs/heads/develop' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.workflow == 'Nightly UI tests'
+      if: github.ref == 'refs/heads/develop' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.workflow == 'Nightly UI tests' && steps.local_spm.outputs.hit != 'true'
       uses: actions/cache@v4
       with:
         path: .build/SourcePackages
         key: spm-${{ runner.os }}-xcode-${{ inputs.xcode-version }}-${{ hashFiles('Packages/**/Package.swift') }}-${{ steps.spm_key.outputs.hash }}
 
     - name: Cache Swift packages (restore only)
-      if: ${{ !(github.ref == 'refs/heads/develop' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.workflow == 'Nightly UI tests') }}
+      if: ${{ !(github.ref == 'refs/heads/develop' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.workflow == 'Nightly UI tests') && steps.local_spm.outputs.hit != 'true' }}
       uses: actions/cache/restore@v4
       with:
         path: .build/SourcePackages
