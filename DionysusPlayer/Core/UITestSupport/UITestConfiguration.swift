@@ -233,6 +233,10 @@ enum UITestScenario: String {
     /// first two; the Apple TV's Trailer menu all three, broadest first.
     case showTrailers
 
+    /// `.standard`, but the box set holds the show as well as its movies, so
+    /// the show's page has an "Included In" rail.
+    case showInCollection
+
     /// `.standard`, but `/Views` answers 500 for five seconds after it is
     /// first asked, as a server still starting up does: whatever loads the
     /// libraries at launch fails, and a later retry succeeds.

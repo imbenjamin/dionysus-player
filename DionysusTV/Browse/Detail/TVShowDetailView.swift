@@ -123,13 +123,18 @@ struct TVShowDetailView: View {
     private var seasonEpisodes: [MediaItem] { seasonID.flatMap { episodes?.episodes[$0] } ?? [] }
     private var showsSeasonTabs: Bool { viewModel.seasons.count > 1 }
 
+    /// Included In's tiles, then More Like This's.
+    private var relatedFocusIDs: [String] {
+        viewModel.collections.map { TVIncludedInRail.focusID($0) } + viewModel.similar.map { "similar.\($0.id)" }
+    }
+
     private var focusIDs: [String] {
         TVDetailActions.focusIDs(playTarget: playTarget, isResolving: isResolving, hasMore: true, hasTrailer: !trailers.isEmpty)
             + (item.hasDescription ? [TVDetailFocus.overview] : [])
             + (showsSeasonTabs ? viewModel.seasons.map { "season.\($0.id)" } : [])
             + seasonEpisodes.map { "episode.\($0.id)" }
             + cast.map { "cast.\($0.id)" }
-            + viewModel.similar.map { "similar.\($0.id)" }
+            + relatedFocusIDs
             + (TVDetailsPanel.hasRows(for: detailsItem) ? [TVDetailsPanel.focusID] : [])
     }
 
@@ -164,7 +169,7 @@ struct TVShowDetailView: View {
     }
 
     private static func isBelowHeader(_ id: String) -> Bool {
-        id == TVDetailsPanel.focusID || ["season.", "episode.", "cast.", "similar."].contains { id.hasPrefix($0) }
+        id == TVDetailsPanel.focusID || ["season.", "episode.", "cast.", TVIncludedInRail.focusPrefix, "similar."].contains { id.hasPrefix($0) }
     }
 
     var body: some View {
@@ -213,6 +218,9 @@ struct TVShowDetailView: View {
                 episodeRail
                 if !cast.isEmpty {
                     TVCastRail(cast: cast, focus: $focus)
+                }
+                if !viewModel.collections.isEmpty {
+                    TVIncludedInRail(collections: viewModel.collections, focus: $focus)
                 }
                 if !viewModel.similar.isEmpty {
                     TVRail(

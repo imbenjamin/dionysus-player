@@ -90,6 +90,22 @@ final class ShowDetailJourneyTests: TVUITestCase {
         XCTAssertTrue(poll(timeout: 5) { !full.exists })
     }
 
+    /// A show in a collection has the movie page's "Included In" rail too.
+    func test_includedIn_opensTheCollection_andMenuReturnsToItsTile() {
+        let app = launchAtHome(scenario: "showInCollection")
+        openSeries(app)
+        XCTAssertTrue(episode(app, season: 1, 1).waitForExistence(timeout: 10))
+        let collection = app.buttons[A11yID.TV.Detail.includedIn(UITestFixtureIdentity.boxSetID)]
+        XCTAssertTrue(collection.waitForExistence(timeout: 10))
+        for _ in 0..<5 where !collection.hasFocus { press(.down) }
+        XCTAssertTrue(waitForFocus(collection), "Included In is reachable below the episodes")
+        press(.select)
+        let member = app.buttons.matching(NSPredicate(format: "hasFocus == true AND identifier BEGINSWITH %@", "tv.detail.member.")).firstMatch
+        XCTAssertTrue(member.waitForExistence(timeout: 10), "The tile opens the collection's page")
+        press(.menu)
+        XCTAssertTrue(waitForFocus(collection), "Menu returns to the collection's tile")
+    }
+
     /// An episode tile turns the page to that episode, in place, rather
     /// than playing it: focus goes to Play, which is now that episode.
     func test_episodeTile_turnsThePageToThatEpisode_withFocusOnPlay() {
