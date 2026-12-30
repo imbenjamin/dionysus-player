@@ -45,7 +45,33 @@ jobs:
     timeout-minutes: 45
 
     steps:
-      - name: Checkout
+      - &local-checkout
+        name: Check out from the Tart runner's copy of the repo
+        # On the Tart runner the VM sees a copy of the repo on the Mac, kept up
+        # to date by the runner (TESTING.md, "The Tart runner"). Fetching with it
+        # as an alternate brings only what it lacks, about 0.2 MB against 321
+        # through the Mac's VPN, where a checkout once took 20 minutes. Done here
+        # rather than through actions/checkout, which deletes a `.git` it didn't
+        # make. Anywhere else, or if this fails, actions/checkout does it.
+        id: local-checkout
+        shell: bash
+        run: |
+          copy="/Volumes/My Shared Files/cache/repo.git"
+          [ -d "$copy/objects" ] || exit 0
+          if git init -q . \
+            && echo "$copy/objects" > .git/objects/info/alternates \
+            && git fetch -q --no-tags --depth=1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA" \
+            && git checkout -q --detach "$GITHUB_SHA"; then
+            echo "Checked out $GITHUB_SHA with the runner's copy"
+            echo "done=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Couldn't check out with the runner's copy; actions/checkout will instead."
+            rm -rf .git
+          fi
+
+      - &checkout
+        name: Checkout
+        if: steps.local-checkout.outputs.done != 'true'
         uses: actions/checkout@v7
 
       - name: Set up iOS project
@@ -94,8 +120,8 @@ jobs:
     timeout-minutes: 30
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v7
+      - *local-checkout
+      - *checkout
 
       - name: Set up iOS project
         uses: ./.github/actions/setup-ios-project
@@ -140,8 +166,8 @@ jobs:
     timeout-minutes: 45
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v7
+      - *local-checkout
+      - *checkout
 
       - name: Set up iOS project
         uses: ./.github/actions/setup-ios-project
