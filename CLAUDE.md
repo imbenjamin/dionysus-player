@@ -367,6 +367,13 @@ are the two view wrappers; `LogoImageView` adds the fade-in and text fallback
 logos need, its fallback showing from the start of the load and crossfading
 to the logo (Reduce Motion aware).
 
+**An image is its URL without `ApiKey`** (`RemoteImageLoader.imageIdentity`):
+every sign-in issues a new token, so the loader keys its caches without it and
+sends it in the `Authorization` header instead. Compare image URLs with
+`isSameImage`, never `==`. And a view's `.task(id: url)` runs again on every
+reappearance, by which time the cache may have dropped the image, so
+`loadStep(for:holding:)` keeps the picture a view already holds.
+
 Every one renders `MediaPlaceholderBox` (`Shared/Components/`) while loading
 or failed: a content-type SF Symbol (`BaseItemKind.placeholderSystemImage`:
 `film`, `tv`, `person.fill`…) tinted `.dionysusHighlight`, never a spinner or

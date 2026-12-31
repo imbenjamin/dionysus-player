@@ -62,7 +62,7 @@ struct AsyncRemoteImage: View {
         self.glyphSize = glyphSize
         self.retryPatience = retryPatience
         if let url, let cached = RemoteImageLoader.shared.cachedImage(for: url) {
-            _phase = State(initialValue: .success(cached))
+            _phase = State(initialValue: .success(cached, url: url))
         } else if url == nil {
             // No URL to even try — e.g. a cast member with no image tag at
             // all. Settled from the start, not "loading": there's nothing
@@ -75,13 +75,15 @@ struct AsyncRemoteImage: View {
 
     private enum Phase: Equatable {
         case empty
-        case success(UIImage)
+        /// `url` is where the image came from, so a load that runs again for
+        /// it keeps it (`RemoteImageLoader.loadStep(for:holding:)`).
+        case success(UIImage, url: URL)
         case failure
 
         static func == (lhs: Self, rhs: Self) -> Bool {
             switch (lhs, rhs) {
             case (.empty, .empty), (.failure, .failure): true
-            case (.success(let l), .success(let r)): l === r
+            case (.success(let l, _), .success(let r, _)): l === r
             default: false
             }
         }
@@ -133,7 +135,7 @@ struct AsyncRemoteImage: View {
     private var content: some View {
         switch Self.fill(loadState, showsPlaceholder: showsPlaceholder) {
         case .image:
-            if case .success(let uiImage) = phase {
+            if case .success(let uiImage, _) = phase {
                 Image(uiImage: uiImage).resizable().aspectRatio(contentMode: contentMode)
             }
         case .nothing:
@@ -163,6 +165,11 @@ struct AsyncRemoteImage: View {
         }
     }
 
+    private var heldURL: URL? {
+        if case .success(_, let url) = phase { return url }
+        return nil
+    }
+
     private func load() async {
         guard let url else {
             // See `init`'s identical reasoning — no URL means nothing to
@@ -170,17 +177,18 @@ struct AsyncRemoteImage: View {
             phase = .failure
             return
         }
-        // Cache hit: resolve synchronously (same check `init` already did —
-        // repeated here since `.task` always re-runs once per unique `url`,
-        // including right after `init`'s own seeding) rather than going
-        // through the `async` `image(for:)` and its actor hop, so there's
-        // no window where this could regress back to a blank `.empty`
-        // frame before landing on the exact same result.
-        if let cached = RemoteImageLoader.shared.cachedImage(for: url) {
-            phase = .success(cached)
+        // Resolved synchronously unless a fetch is needed, rather than through
+        // the `async` `image(for:)` and its actor hop, so an image already
+        // held or cached never passes through a blank `.empty` frame.
+        switch RemoteImageLoader.shared.loadStep(for: url, holding: heldURL) {
+        case .keepHeld:
             return
+        case .show(let cached):
+            phase = .success(cached, url: url)
+            return
+        case .fetch:
+            phase = .empty
         }
-        phase = .empty
         do {
             let image: UIImage
             switch retryPatience {
@@ -194,7 +202,7 @@ struct AsyncRemoteImage: View {
                 )
             }
             guard !Task.isCancelled else { return }
-            phase = .success(image)
+            phase = .success(image, url: url)
         } catch {
             guard !Task.isCancelled else { return }
             phase = .failure

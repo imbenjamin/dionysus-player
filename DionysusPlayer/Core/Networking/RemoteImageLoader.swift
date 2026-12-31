@@ -82,12 +82,65 @@ actor RemoteImageLoader {
         memoryCache.totalCostLimit = totalCostLimit
     }
 
+    /// `url` without its `ApiKey`: which image it is, whoever asks for it.
+    ///
+    /// The key for the memory cache and in-flight requests, and the URL sent,
+    /// which `URLCache` keys on. Every sign-in issues a new token, each launch
+    /// included, so with the token in the key the same image was fetched
+    /// again after every one.
+    nonisolated static func imageIdentity(of url: URL) -> URL {
+        // The percent-encoded items, so nothing else in the URL is re-encoded.
+        guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              let items = components.percentEncodedQueryItems else { return url }
+        let kept = items.filter { $0.name != "ApiKey" }
+        guard kept.count != items.count else { return url }
+        components.percentEncodedQueryItems = kept.isEmpty ? nil : kept
+        return components.url ?? url
+    }
+
+    /// Whether two URLs are the same image, whatever token each carries.
+    nonisolated static func isSameImage(_ lhs: URL?, _ rhs: URL?) -> Bool {
+        lhs == rhs || lhs.map(imageIdentity(of:)) == rhs.map(imageIdentity(of:))
+    }
+
+    /// The request for `url`: its `ApiKey`, if it has one, sent in the
+    /// `Authorization` header as `JellyfinAPIClient` sends it.
+    nonisolated static func request(for url: URL) -> URLRequest {
+        var request = URLRequest(url: imageIdentity(of: url))
+        let token = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+            .queryItems?.first { $0.name == "ApiKey" }?.value
+        if let token, !token.isEmpty {
+            request.setValue(JellyfinAuthorization.headerValue(token: token), forHTTPHeaderField: "Authorization")
+        }
+        return request
+    }
+
+    /// What a view showing `url` does when its load runs.
+    enum LoadStep {
+        /// It already holds this image: nothing to do.
+        case keepHeld
+        case show(UIImage)
+        case fetch
+    }
+
+    /// `heldURL` is the URL of the image the view is drawing, `nil` if none.
+    ///
+    /// A view's `.task(id: url)` runs again each time the view reappears (a
+    /// page popped back to, the player closed), not once per URL. The cache
+    /// may have dropped the image by then, and fetching it again blanked a
+    /// picture the view was still holding.
+    nonisolated func loadStep(for url: URL, holding heldURL: URL?) -> LoadStep {
+        if let heldURL, Self.isSameImage(heldURL, url) { return .keepHeld }
+        if let cached = cachedImage(for: url) { return .show(cached) }
+        return .fetch
+    }
+
     /// Synchronous cache peek — neither joins nor starts a fetch.
     nonisolated func cachedImage(for url: URL) -> UIImage? {
         #if DEBUG
         if UITestHarness.bypassesImageCache(for: url) { return nil }
         #endif
-        return memoryCache.object(forKey: url as NSURL)
+        return memoryCache.object(forKey: Self.imageIdentity(of: url) as NSURL)
     }
 
     /// Returns the decoded image at `url` from cache, an in-flight request, or
@@ -109,10 +162,11 @@ actor RemoteImageLoader {
             )
         }
         #endif
-        if let cached = memoryCache.object(forKey: url as NSURL) {
+        let key = Self.imageIdentity(of: url)
+        if let cached = memoryCache.object(forKey: key as NSURL) {
             return cached
         }
-        if let existing = inFlightTasks[url] {
+        if let existing = inFlightTasks[key] {
             return try await existing.value
         }
 
@@ -126,11 +180,11 @@ actor RemoteImageLoader {
                 retryBaseDelay: resolvedRetryBaseDelay
             )
         }
-        inFlightTasks[url] = task
-        defer { inFlightTasks[url] = nil }
+        inFlightTasks[key] = task
+        defer { inFlightTasks[key] = nil }
 
         let image = try await task.value
-        memoryCache.setObject(image, forKey: url as NSURL, cost: Self.estimatedByteCost(of: image))
+        memoryCache.setObject(image, forKey: key as NSURL, cost: Self.estimatedByteCost(of: image))
         return image
     }
 
@@ -150,10 +204,11 @@ actor RemoteImageLoader {
         maxAttempts: Int,
         retryBaseDelay: Duration
     ) async throws -> UIImage {
+        let request = Self.request(for: url)
         var lastError: Error = URLError(.unknown)
         for attempt in 0..<maxAttempts {
             do {
-                let (data, response) = try await session.data(from: url, delegate: ServerTrustDelegate.forTasks(on: session))
+                let (data, response) = try await session.data(for: request, delegate: ServerTrustDelegate.forTasks(on: session))
                 guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
                     throw URLError(.badServerResponse)
                 }
