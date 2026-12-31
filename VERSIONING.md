@@ -457,6 +457,10 @@ string isn't user-visible anyway.
   plus `Full tvOS UI tests / …` that `stable` requires. TESTING.md's "Where
   they run in CI" has the list.
 
+- **`.github/workflows/develop-checks.yml`** — runs `pr-checks.yml`'s build and
+  unit-test jobs on `develop` after a merge whose PR didn't already test the
+  result (TESTING.md, "After a merge into `develop`").
+
 - **`.github/workflows/release.yml`** — runs on any `v*.*.*` tag push and
   ships both apps from it. `prepare` resolves the tag, refuses one on the
   wrong branch (see "Final releases come from `stable`" above) and composes

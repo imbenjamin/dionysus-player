@@ -1,0 +1,58 @@
+name: develop checks
+
+# Tests develop after a merge whose PR didn't already test the result
+# (TESTING.md, "After a merge into develop").
+#
+# `develop` doesn't require a PR to be up to date before merging, so two PRs
+# that each passed can break together. This runs pr-checks.yml's jobs on the
+# merged code; its UI jobs are for PRs only (they check `base_ref`), and the
+# nightly runs the full UI suites.
+on:
+  push:
+    branches: [ "develop" ]
+  # By hand, the checks always run.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  tested:
+    name: Look for a PR run that tested this merge
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.find.outputs.run }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Find the PR's run
+        id: find
+        # Any failure to look leaves `run` empty, and the checks run.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          api="repos/$GITHUB_REPOSITORY"
+          run=""
+          if head=$(gh api "$api/commits/$GITHUB_SHA" --jq '.parents[1].sha // empty') && [ -n "$head" ] \
+            && previous=$(gh api "$api/commits/$BEFORE" --jq .commit.committer.date) \
+            && gh api "$api/actions/workflows/pr-checks.yml/runs?head_sha=$head" --jq .workflow_runs > "$RUNNER_TEMP/runs.json"; then
+            run=$(python3 Scripts/ci/merge_was_tested.py "$previous" "$RUNNER_TEMP/runs.json")
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          if [ -n "$run" ]; then
+            echo "Already tested by $run" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No PR run tested this merge; the checks run." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  checks:
+    name: Checks
+    needs: tested
+    # `!cancelled()`: also when `tested` is skipped (by hand) or fails.
+    if: ${{ !cancelled() && needs.tested.outputs.run == '' }}
+    uses: ./.github/workflows/pr-checks.yml

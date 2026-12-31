@@ -35,8 +35,8 @@ name: CodeQL
 # blocks PRs into both.
 #
 # `push: develop` exists for a different reason than pr-checks.yml's lack
-# of one: the tree really is identical to what `pull_request` already
-# scanned (same guarantee pr-checks.yml relies on), but GitHub's Security
+# of one: the tree is usually identical to what `pull_request` already
+# scanned (develop-checks.yml says when it isn't), but GitHub's Security
 # tab reads code-scanning alerts from analyses tied to the default branch
 # itself, not from PR-merge refs — without this, PR-time scans would never
 # populate it (GitHub says so explicitly: "Please specify an on.push hook

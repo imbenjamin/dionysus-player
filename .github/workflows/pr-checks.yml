@@ -1,17 +1,12 @@
 name: PR checks
 
 on:
-  # No `push:` trigger: both `stable` and `develop` are covered by rulesets
-  # that (a) block any push that isn't a PR merge and (b) set
-  # `strict_required_status_checks_policy: true` on this workflow's check
-  # — together that guarantees every merge commit's tree is identical to
-  # what `pull_request` already tested, so a push-triggered re-run would
-  # always be re-testing identical code. If either of those ruleset
-  # settings ever changes (bypass actors added, strict policy turned off),
-  # this reasoning no longer holds and a `push:` trigger would earn its
-  # keep again.
+  # No `push:` trigger. `stable` requires a PR to be up to date before it
+  # merges, so what lands is what its run tested. `develop` doesn't:
+  # develop-checks.yml calls this workflow after a merge no run tested.
   pull_request:
     branches: [ "stable", "develop" ]
+  workflow_call:
 
 # This job only checks out code, builds, and tests — no step needs write
 # access to anything. Scoped explicitly rather than left to the repo-wide
@@ -41,7 +36,7 @@ jobs:
     name: Build and Test default scheme using any available iPhone simulator
     # Xcode 27.1, setup-ios-project's default (see there for why). On the
     # Tart runner like `release-build` (see there).
-    runs-on: ${{ vars.TART_RUNNER == 'true' && github.event.pull_request.head.repo.full_name == github.repository && 'tart-xcode-27' || 'xcode-27' }}
+    runs-on: ${{ vars.TART_RUNNER == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'tart-xcode-27' || 'xcode-27' }}
     timeout-minutes: 45
 
     steps:
@@ -116,7 +111,7 @@ jobs:
     # runner while the TART_RUNNER repo variable is 'true', but never for a
     # fork's PR, whose code would then run on our Mac (TESTING.md, "The Tart
     # runner"); GitHub's image otherwise.
-    runs-on: ${{ vars.TART_RUNNER == 'true' && github.event.pull_request.head.repo.full_name == github.repository && 'tart-xcode-27' || 'xcode-27' }}
+    runs-on: ${{ vars.TART_RUNNER == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'tart-xcode-27' || 'xcode-27' }}
     timeout-minutes: 30
 
     steps:
@@ -162,7 +157,7 @@ jobs:
     name: tvOS build and unit tests
     # The Xcode and image release.yml's tvos-build archives with (see there).
     # On the Tart runner like `release-build` (see there).
-    runs-on: ${{ vars.TART_RUNNER == 'true' && github.event.pull_request.head.repo.full_name == github.repository && 'tart-xcode-27' || 'xcode-27' }}
+    runs-on: ${{ vars.TART_RUNNER == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'tart-xcode-27' || 'xcode-27' }}
     timeout-minutes: 45
 
     steps:
