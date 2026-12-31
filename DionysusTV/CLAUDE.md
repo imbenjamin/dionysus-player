@@ -222,7 +222,8 @@ caption always shows.
 ## Detail pages
 
 **On a detail page Down walks a row at a time** (Benjamin, 2026-10-02): the
-actions, Cast & Crew, More Like This, Details. Select on a cast tile opens
+actions, Cast & Crew, Included In (the collections it belongs to,
+`TVIncludedInRail`), More Like This, Details. Select on a cast tile opens
 the person's page (`TVPersonPage`, #18) when Jellyfin gave the credit an id. The action row's focus section
 spans the page's width (`TVDetailActions`); hugging its buttons, Up from a
 cast member right of Favorite found nothing. Details is a summary; Select
@@ -270,7 +271,7 @@ chooses by kind), all on `AssetDetailViewModel`.
   season's episode list (fetched with `detailFields`), since a series has no
   media source. The row's space is always held.
 - Below the episodes: Cast & Crew (`TVCastRail`; the episode's own people when
-  on one), More Like This and Details (`TVDetailsPanel`): the episode the page
+  on one), Included In, More Like This and Details (`TVDetailsPanel`): the episode the page
   is on, else the one Play starts, named beside the heading (Benjamin,
   2026-10-02), never the show, which has no file.
 - **A show's page is on the series or on one of its episodes.** An episode

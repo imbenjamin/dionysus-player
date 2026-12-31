@@ -205,6 +205,46 @@ final class DetailJourneyTests: TVUITestCase {
         XCTAssertEqual(row.label, heading.label, "Named for the heading as well")
     }
 
+    /// "Included In" sits between Cast & Crew and More Like This, as on iOS.
+    /// A collection's tile opens its page, and Menu comes back to the tile.
+    func test_includedIn_opensTheCollection_andMenuReturnsToItsTile() {
+        let app = launchAtHome()
+        // Movie 1 is in the fixture box set; Continue Watching's movie isn't.
+        app.open(URL(string: "dionysus://item/\(UITestFixtureIdentity.primaryMovieID)?section=cast")!)
+        func focused(_ prefix: String) -> XCUIElement {
+            app.descendants(matching: .any).matching(NSPredicate(format: "hasFocus == true AND identifier BEGINSWITH %@", prefix)).firstMatch
+        }
+        XCTAssertTrue(focused("tv.detail.cast.").waitForExistence(timeout: 10), "The link focuses Cast & Crew")
+
+        let collection = app.buttons[A11yID.TV.Detail.includedIn(UITestFixtureIdentity.boxSetID)]
+        press(.down)
+        XCTAssertTrue(waitForFocus(collection), "Down from Cast & Crew lands in Included In")
+        let heading = app.staticTexts[A11yID.TV.Detail.includedInHeading]
+        XCTAssertTrue(heading.exists)
+        XCTAssertEqual(app.otherElements[A11yID.TV.Detail.includedInGroup].label, heading.label, "Named for its heading")
+        XCTAssertEqual(app.otherElements[A11yID.TV.Detail.includedInRow].label, heading.label, "Named for the heading as well")
+
+        press(.select)
+        XCTAssertTrue(focused("tv.detail.member.").waitForExistence(timeout: 10), "The tile opens the collection's page")
+        press(.menu)
+        XCTAssertTrue(waitForFocus(collection), "Menu returns to the collection's tile")
+
+        press(.down)
+        XCTAssertTrue(focused("tv.detail.similar.").waitForExistence(timeout: 5), "Down again lands in More Like This")
+        press(.up)
+        XCTAssertTrue(waitForFocus(collection))
+        press(.menu)
+        XCTAssertTrue(waitForFocus(app.buttons[A11yID.TV.Detail.play]), "Menu below the header goes back to Play first")
+    }
+
+    /// A title in no collection has no "Included In" rail.
+    func test_includedIn_isAbsentForATitleInNoCollection() {
+        let app = launchAtHomeTile()
+        openDetailFromFocusedTile(app)
+        XCTAssertTrue(app.staticTexts[A11yID.TV.Detail.similarHeading].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts[A11yID.TV.Detail.includedInHeading].exists)
+    }
+
     /// Each Full Details section is a container named for its heading:
     /// VoiceOver read "Dolby Digital - Stereo" with no "Audio" (M5).
     func test_fullDetails_sectionsAreNamedForTheirHeadings() {
