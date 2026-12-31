@@ -233,6 +233,10 @@ enum UITestScenario: String {
     /// first two; the Apple TV's Trailer menu all three, broadest first.
     case showTrailers
 
+    /// `.standard`, but the box set holds the show as well as its movies, so
+    /// the show's page has an "Included In" rail.
+    case showInCollection
+
     /// `.standard`, but `/Views` answers 500 for five seconds after it is
     /// first asked, as a server still starting up does: whatever loads the
     /// libraries at launch fails, and a later retry succeeds.
@@ -247,7 +251,7 @@ enum UITestScenario: String {
 
     /// `.standard`, but `/Genres`, `/Studios` and `/Persons` name nothing, so
     /// the only dynamic rails are decades (#169), and only one clears the
-    /// five-title minimum: the fixture's five 2010s movies, "10s Movies".
+    /// five-title minimum: the fixture's five 2010s movies, "2010s Movies".
     case decadeRails
 
     /// Every item has an intro from 0:00 to 83:20, long enough that a

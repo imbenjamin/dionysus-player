@@ -223,7 +223,8 @@ enum UITestFixtureLibrary {
 
     /// Members of `boxSet`, in the order the detail screen should list them.
     static var boxSetMembers: [BaseItemDto] {
-        movies.filter { $0.studios?.first?.name == "Aurora Pictures" }
+        let members = movies.filter { $0.studios?.first?.name == "Aurora Pictures" }
+        return UITestConfiguration.scenario == .showInCollection ? members + [series] : members
     }
 
     static let playlist: BaseItemDto = {

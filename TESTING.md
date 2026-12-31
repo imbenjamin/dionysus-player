@@ -389,6 +389,7 @@ JSON, so a DTO change is a compile error rather than silent rot.
 | `unauthorized` | Browse endpoints 401 once per path, then succeed (silent re-auth) |
 | `revokedSessions` | Password sign-in and a Quick Connect token's `/Users/Me` answer 401; Quick Connect still signs in |
 | `showTrailers` | The show has a YouTube trailer, Season 1 a trailer file and S1:E2 (where Play lands) a YouTube trailer (#34): iOS's show page lists the show's and the season's in its rail, the Apple TV all three in Trailer's menu, broadest first |
+| `showInCollection` | The box set holds the show as well as its movies, so the show's page has an "Included In" rail |
 | `offline` | Every request fails as unreachable |
 | `noDeletePermission` | `CanDelete: false` everywhere, `DELETE` refused |
 | `folderlessSeasons` | Made-up seasons, so Delete Season goes episode by episode |
@@ -419,7 +420,7 @@ JSON, so a DTO change is a compile error rather than silent rot.
 | `manyUsers` | Six users, more than Who's Watching? fits in a row |
 | `librariesFailAtFirst` | `/Views` 500s for five seconds, then succeeds |
 | `thinDynamicRails` | Home's dynamic rails nearly all too thin, so it keeps loading |
-| `decadeRails` | Home's only dynamic rails are decades; just "10s Movies" has enough titles |
+| `decadeRails` | Home's only dynamic rails are decades; just "2010s Movies" has enough titles |
 | `skipIntro` / `earlyCredits` | An intro from 0:00 to 83:20, listed twice (a copy ending 20s sooner first, as from two segment providers); credits from 0:05 on every episode and playlist member (Next Up at once, where something follows) |
 | `audioOffsetUnavailable` | The fake engine reports the audio offset unavailable (a server transcode's case), so the player hides its offset controls |
 | `transcode` | `/PlaybackInfo` gives every source a `TranscodingUrl`, so the player loads the fake engine on the server-transcode route (`isRemoteHLS`) and Night Audio reports unavailable |
