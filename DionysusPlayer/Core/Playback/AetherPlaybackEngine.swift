@@ -639,6 +639,10 @@ final class AetherPlaybackEngine: PlaybackEngine {
         // equal options, and deleted by any other load and at process exit.
         // Direct play only: the engine ignores it on a server transcode.
         options.retainsSessionCacheAfterStop = true
+        // Every reader of a session (subtitles, attachments, a reopen after a
+        // seek) reads what it already fetched before asking the server
+        // (AetherEngine 7.85.0). Up to 64 MB of memory; ignored on a server transcode.
+        options.sharesSourceBytes = true
         // 1080i/480i shot as whole pictures (studio shows, progressive SD
         // series) keeps its vertical detail; true interlace looks as before
         // (AE#1230). A14 and later only; older GPUs keep bwdif.

@@ -217,7 +217,7 @@ Library.
 # FFmpeg
 https://ffmpeg.org
 Included through AetherEngine, the app's playback engine.
-This software uses code of FFmpeg (n9.1: libavcodec, libavformat, libavutil, libswresample, libswscale, libavfilter), Copyright the FFmpeg developers, licensed under the GNU Lesser General Public License, version 2.1 or later. It is built without GPL or version 3 components by FFmpegBuild 4.1.0 (https://github.com/superuser404notfound/FFmpegBuild), whose build.sh, patches/ and README publish the configuration and the local patches applied to the FFmpeg sources, among them the one that lets the dca decoder read the height channels of DTS:X. The GNU LGPL 2.1 follows, and also covers libzvbi and FriBidi below.
+This software uses code of FFmpeg (n9.1: libavcodec, libavformat, libavutil, libswresample, libswscale, libavfilter), Copyright the FFmpeg developers, licensed under the GNU Lesser General Public License, version 2.1 or later. It is built without GPL or version 3 components by FFmpegBuild 4.4.0 (https://github.com/superuser404notfound/FFmpegBuild), whose build.sh, patches/ and README publish the configuration and the local patches applied to the FFmpeg sources, among them the one that lets the dca decoder read the height channels of DTS:X. The GNU LGPL 2.1 follows, and also covers libzvbi and FriBidi below.
 
                   GNU LESSER GENERAL PUBLIC LICENSE
                        Version 2.1, February 1999
@@ -810,7 +810,7 @@ verbatim from src/ure.c of libzvbi v0.2.44.
 
 # libdovi
 https://github.com/quietvoid/dovi_tool
-Included through AetherEngine, the app's playback engine. The dolby_vision crate (libdovi) 3.4.0, the Dolby Vision RPU library, Copyright quietvoid and contributors, dual-licensed under the MIT license or the Apache License, Version 2.0, and used under the MIT license. It is packaged for Apple platforms by LibDovi 2.2.0 (https://github.com/superuser404notfound/LibDovi), also under the MIT license.
+Included through AetherEngine, the app's playback engine. The dolby_vision crate (libdovi) 3.4.0, the Dolby Vision RPU library, Copyright quietvoid and contributors, dual-licensed under the MIT license or the Apache License, Version 2.0, and used under the MIT license. It is packaged for Apple platforms by LibDovi 2.3.0 (https://github.com/superuser404notfound/LibDovi), also under the MIT license.
 
 Dolby and Dolby Vision are trademarks of Dolby Laboratories. This software is not affiliated with or endorsed by Dolby Laboratories.
 
@@ -862,7 +862,7 @@ SOFTWARE.
 
 # LibTrueHD
 https://github.com/superuser404notfound/LibTrueHD
-Included through AetherEngine, the app's playback engine, at version 3.2.1, to keep the height channels of Dolby TrueHD Atmos tracks.
+Included through AetherEngine, the app's playback engine, at version 3.3.0, to keep the height channels of Dolby TrueHD Atmos tracks.
 
 LibTrueHD (truehd-atmos-ffi)
 C API and Apple packaging of a Dolby TrueHD / Dolby Atmos decoder.

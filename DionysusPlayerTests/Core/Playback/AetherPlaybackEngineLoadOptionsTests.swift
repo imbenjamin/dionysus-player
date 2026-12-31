@@ -59,6 +59,12 @@ final class AetherPlaybackEngineLoadOptionsTests: XCTestCase {
         }
     }
 
+    /// A subtitle or attachment read doesn't fetch bytes the session has.
+    func test_sourceBytes_areSharedBetweenReaders() {
+        let options = AetherPlaybackEngine.makeLoadOptions(isRemoteHLS: false, externalSubtitles: [], display: .unknown)
+        XCTAssertTrue(options.sharesSourceBytes)
+    }
+
     /// Interlaced sources shot as whole pictures keep their vertical detail
     /// (AE#1230); the engine falls back to bwdif where decomb can't run.
     func test_deinterlace_usesDecomb() {

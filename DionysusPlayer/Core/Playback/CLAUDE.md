@@ -408,6 +408,17 @@ taken on a Mac against a throttled origin, none on an Apple TV:
 - Left off: `sourceTailPrefetchBytes` (an MKV's index past 64 KB costs one
   more request at open; 512 KB on every open measured 0.06 s).
 
+**A direct-play session downloads each source byte once**
+(`LoadOptions.sharesSourceBytes`, AetherEngine 7.85.0, off upstream): the
+subtitle and attachment readers and every reopen after a seek read what the
+session already fetched before asking the server. Upstream measured 210 MB
+instead of 290 MB at 18 Mbit/s with subtitles and seeks, but at its default
+subtitle reach; ours is 0, which already avoids the largest duplicate, so
+expect less. It holds up to 64 MB in memory (`sourceByteStoreMemoryBytes`) and
+spills to the session cache's disk budget; `stop()` drops it. Not yet measured
+on an Apple TV. It names the session, so `reloadAtCurrentPosition` can't
+change it. Ignored on a server transcode.
+
 **A server transcode gets 90 s to show its first frame**
 (`LoadOptions.nativeRemoteHLSReadinessBudgetSeconds`, AE#1123), twice the
 engine's default: a Jellyfin 4K HDR conversion during a library scan took
