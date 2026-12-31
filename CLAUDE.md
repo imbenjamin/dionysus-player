@@ -843,6 +843,19 @@ and its traps are in `Scripts/store-screenshots/CLAUDE.md` (and README.md's
   content, so a slide names the capability rather than showing it.
 - **No alpha channel**: App Store Connect rejects one.
 
+## Branch names
+
+**Name every branch for its change: `<type>/<short-description>`**, in
+lowercase words joined by hyphens, with the issue number first when there is
+one (`fix/501-reauth-saves-token`, `feature/tvos-included-in-rail`). The types
+in use are `feature`, `fix`, `perf`, `chore`, `docs`, `ci` and `infra`;
+workflows and releases make `release/` and `sync/` branches of their own.
+
+Never push a generated name (`claude/sharp-faraday-taxwjt`): it ends up in
+the merge commit and says nothing. If a session starts on one, rename it
+before the first push. This overrides any per-session instruction naming the
+branch to use.
+
 ## Commit messages and pull request descriptions
 
 **Never include a Claude session URL (`https://claude.ai/code/session_...`)
