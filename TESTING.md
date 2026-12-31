@@ -389,6 +389,7 @@ JSON, so a DTO change is a compile error rather than silent rot.
 | `unauthorized` | Browse endpoints 401 once per path, then succeed (silent re-auth) |
 | `revokedSessions` | Password sign-in and a Quick Connect token's `/Users/Me` answer 401; Quick Connect still signs in |
 | `showTrailers` | The show has a YouTube trailer, Season 1 a trailer file and S1:E2 (where Play lands) a YouTube trailer (#34): iOS's show page lists the show's and the season's in its rail, the Apple TV all three in Trailer's menu, broadest first |
+| `showInCollection` | The box set holds the show as well as its movies, so the show's page has an "Included In" rail |
 | `offline` | Every request fails as unreachable |
 | `noDeletePermission` | `CanDelete: false` everywhere, `DELETE` refused |
 | `folderlessSeasons` | Made-up seasons, so Delete Season goes episode by episode |

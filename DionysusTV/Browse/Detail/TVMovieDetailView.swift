@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// A movie's page (prototype screen 7): the header and actions fill the
-/// first screen over the backdrop; Cast & Crew, More Like This and Details
+/// first screen over the backdrop; Cast & Crew, Included In, More Like This and Details
 /// scroll up from below.
 struct TVMovieDetailView: View {
     let viewModel: AssetDetailViewModel
@@ -22,11 +22,16 @@ struct TVMovieDetailView: View {
 
     private var trailers: [TrailerChoice] { viewModel.trailerChoices(selectedSeasonID: nil) }
 
+    /// Included In's tiles, then More Like This's.
+    private var relatedFocusIDs: [String] {
+        viewModel.collections.map { TVIncludedInRail.focusID($0) } + viewModel.similar.map { "similar.\($0.id)" }
+    }
+
     private var focusIDs: [String] {
         TVDetailActions.focusIDs(playTarget: item, hasMore: true, hasTrailer: !trailers.isEmpty)
             + (item.hasDescription ? [TVDetailFocus.overview] : [])
             + item.cast.map { "cast.\($0.id)" }
-            + viewModel.similar.map { "similar.\($0.id)" }
+            + relatedFocusIDs
             + (TVDetailsPanel.hasRows(for: item) ? [TVDetailsPanel.focusID] : [])
     }
 
@@ -34,7 +39,7 @@ struct TVMovieDetailView: View {
 
     /// Whether a focus id sits below the header and actions.
     private static func isBelowHeader(_ id: String) -> Bool {
-        id.hasPrefix("cast.") || id.hasPrefix("similar.") || id == TVDetailsPanel.focusID
+        id == TVDetailsPanel.focusID || ["cast.", TVIncludedInRail.focusPrefix, "similar."].contains { id.hasPrefix($0) }
     }
 
     var body: some View {
@@ -120,6 +125,9 @@ struct TVMovieDetailView: View {
 
                 if !item.cast.isEmpty {
                     TVCastRail(cast: item.cast, focus: $focus)
+                }
+                if !viewModel.collections.isEmpty {
+                    TVIncludedInRail(collections: viewModel.collections, focus: $focus)
                 }
                 if !viewModel.similar.isEmpty {
                     TVRail(

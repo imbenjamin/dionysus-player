@@ -618,7 +618,7 @@ final class UITestStubURLProtocol: URLProtocol, @unchecked Sendable {
              .slowLogoImage, .slowSubtitleFonts, .showWithoutEpisodes, .customHTTPPort,
              .quickConnectDisabled, .quickConnectExpiring, .quickConnectPending, .hiddenUsers, .slowScan,
              .slowVideoDownload, .slowPlaybackInfo, .slowBoxSet, .emptyBoxSet, .slowItems, .manyLibraries, .manyUsers,
-             .slowPublicUsers, .slowSignIn, .revokedSessions, .showTrailers, .failingPlayerEpisodes:
+             .slowPublicUsers, .slowSignIn, .revokedSessions, .showTrailers, .showInCollection, .failingPlayerEpisodes:
             return nil
         case .largeCast, .noBackdrop, .missingTileArtwork, .manyGenres, .failingLibrary, .failingHome, .thinDynamicRails, .decadeRails, .skipIntro, .earlyCredits,
              .audioOffsetUnavailable, .transcode, .rebuffering, .slowSeek, .introBeforeResume,

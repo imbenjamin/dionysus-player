@@ -886,6 +886,12 @@ enum A11yID {
             /// Cast & Crew's lazy row, named again: VoiceOver says the name of
             /// the container it enters, and a lazy stack is one of its own.
             static let castRow = "tv.detail.castRow"
+            /// Included In: a collection's tile, then its heading, its container
+            /// and its lazy row.
+            static func includedIn(_ collectionID: String) -> String { "tv.detail.includedIn.\(collectionID)" }
+            static let includedInHeading = "tv.detail.includedInHeading"
+            static let includedInGroup = "tv.detail.includedInGroup"
+            static let includedInRow = "tv.detail.includedInRow"
             /// More Like This: its heading, its container and its lazy row.
             static let similarHeading = "tv.detail.similarHeading"
             static let similarGroup = "tv.detail.similarGroup"
