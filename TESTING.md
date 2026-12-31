@@ -1096,6 +1096,18 @@ them, and both rulesets must be updated in the same change. A nightly
 dispatched on a PR's branch reports checks of the right names, but GitHub
 doesn't count them towards the PR (#290).
 
+**After a merge into `develop`.** `stable` requires a PR to be up to date
+before it merges; `develop` doesn't (since 2026-12-31), as each merge then
+made every other open PR run its checks again. A PR's run tests it merged with
+`develop` as it was when the run was created, so two PRs that each passed can
+still break together. `develop-checks.yml` covers that: after a merge whose
+PR's passing run predates the previous merge, it runs `pr-checks.yml`'s three
+short jobs on `develop`, and otherwise skips them
+(`Scripts/ci/merge_was_tested.py`). `gh workflow run develop-checks.yml` always
+runs them. UI tests wait for the nightly. **Still update a branch by hand
+before merging** when a PR merged since its run touched the same files, or
+when either changes `project.yml` or the AetherEngine pin.
+
 A release signs and uploads nothing until every environment has passed, and
 nightly and release call the same workflow, so dispatching "Nightly UI tests"
 on a branch (`gh workflow run nightly-ui-tests.yml --ref <branch>`) is a dry
@@ -1132,7 +1144,8 @@ inside the 30 of the Duo smoke test, the longest left on GitHub, whose five
 UI jobs then fit its limit), and only while the `TART_RUNNER` repo variable is `true`
 (`gh variable set TART_RUNNER -b true`, or `false` to send it back to GitHub
 when the Mac is down). **A fork's PR never runs there**: `runs-on` checks the
-PR's head repo, since its code would run on our hardware. The check names
+PR's head repo, since its code would run on our hardware. `develop-checks.yml`
+runs the same three jobs there after some merges. The check names
 don't change, so the rulesets don't either.
 
 - **[Tart](https://tart.run) VMs, one at a time.** `Scripts/ci-runner/run-runner.sh`,
