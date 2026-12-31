@@ -81,7 +81,7 @@ struct LogoImageView<Fallback: View>: View {
         self.retryPatience = retryPatience
         self.onFallbackVisibilityChange = onFallbackVisibilityChange
         if let cached = RemoteImageLoader.shared.cachedImage(for: url) {
-            _phase = State(initialValue: .success(cached, animated: false))
+            _phase = State(initialValue: .success(cached, url: url, animated: false))
         } else {
             _phase = State(initialValue: .loading)
         }
@@ -90,7 +90,9 @@ struct LogoImageView<Fallback: View>: View {
 
     private enum Phase {
         case loading
-        case success(UIImage, animated: Bool)
+        /// `url` is where the logo came from, so a load that runs again for
+        /// it keeps it (`RemoteImageLoader.loadStep(for:holding:)`).
+        case success(UIImage, url: URL, animated: Bool)
         case failure
     }
 
@@ -116,7 +118,7 @@ struct LogoImageView<Fallback: View>: View {
     var body: some View {
         ZStack {
             if showFallback, !isSuccess { fallback }
-            if case .success(let image, let animated) = phase {
+            if case .success(let image, _, let animated) = phase {
                 FadeInLogoImage(image: Image(uiImage: image), animated: animated, reduceMotion: reduceMotion)
             }
         }
@@ -126,19 +128,26 @@ struct LogoImageView<Fallback: View>: View {
         }
     }
 
+    private var heldURL: URL? {
+        if case .success(_, let url, _) = phase { return url }
+        return nil
+    }
+
     private func load() async {
-        // Cache hit: resolve synchronously (same check `init` already did —
-        // repeated here since `.task` always re-runs once per unique `url`,
-        // including right after `init`'s own seeding) rather than going
-        // through the `async` `image(for:)` and its actor hop, so there's
-        // no window where this could regress back to a blank `.loading`
-        // frame before landing on the exact same result.
-        if let cached = RemoteImageLoader.shared.cachedImage(for: url) {
-            phase = .success(cached, animated: false)
+        // Resolved synchronously unless a fetch is needed, rather than through
+        // the `async` `image(for:)` and its actor hop, so a logo already held
+        // or cached never passes through a blank `.loading` frame.
+        switch RemoteImageLoader.shared.loadStep(for: url, holding: heldURL) {
+        case .keepHeld:
             setShowFallback(false)
             return
+        case .show(let cached):
+            phase = .success(cached, url: url, animated: false)
+            setShowFallback(false)
+            return
+        case .fetch:
+            phase = .loading
         }
-        phase = .loading
         setShowFallback(false)
 
         // Races the fallback-reveal delay against the actual fetch: an
@@ -179,10 +188,10 @@ struct LogoImageView<Fallback: View>: View {
             }
             guard !Task.isCancelled else { return }
             if reduceMotion {
-                phase = .success(image, animated: false)
+                phase = .success(image, url: url, animated: false)
             } else {
                 withAnimation(.easeInOut(duration: 0.35)) {
-                    phase = .success(image, animated: true)
+                    phase = .success(image, url: url, animated: true)
                 }
             }
         } catch {

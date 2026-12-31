@@ -111,7 +111,7 @@ struct TVDetailHeader: View {
     private var logo: some View {
         // The title is held with the logo, so a hero turning between two
         // titles with no logo fades its text as well.
-        TVHeldImage(TVLogoFace(url: (logoSource ?? item).logoImageURL, title: item.name), url: \.url, fadeID: { $0 }) { face in
+        TVHeldImage(TVLogoFace(url: (logoSource ?? item).logoImageURL, title: item.name), url: \.url, fadeID: { $0.fadeID }) { face in
             let title = Text(verbatim: face.title).font(.system(size: 76, weight: .bold)).lineLimit(2).minimumScaleFactor(0.5)
             if let url = face.url {
                 LogoImageView(url: url, fallback: title, retryPatience: .extended)
@@ -124,7 +124,13 @@ struct TVDetailHeader: View {
 
 /// What the logo's space shows: the logo, or the title until it loads or
 /// when there is none.
-private struct TVLogoFace: Hashable {
+struct TVLogoFace: Hashable {
     let url: URL?
     let title: String
+
+    /// The face whatever access token its URL carries, so a new token
+    /// doesn't fade a logo into itself.
+    var fadeID: AnyHashable {
+        AnyHashable(TVLogoFace(url: url.map(RemoteImageLoader.imageIdentity(of:)), title: title))
+    }
 }

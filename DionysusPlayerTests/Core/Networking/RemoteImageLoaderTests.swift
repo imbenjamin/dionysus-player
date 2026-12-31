@@ -146,6 +146,106 @@ final class RemoteImageLoaderTests: XCTestCase {
         XCTAssertEqual(counter.count, 1)
     }
 
+    // MARK: - Access tokens
+
+    private func imageURL(token: String?, tag: String = "t1") throws -> URL {
+        let images = ImageURLBuilder(baseURL: URL(string: "https://example.com")!, accessToken: token)
+        return try XCTUnwrap(images.url(itemID: "1", imageType: "Backdrop", tag: tag, maxWidth: 1600))
+    }
+
+    func test_imageIdentity_dropsOnlyTheToken() throws {
+        XCTAssertEqual(RemoteImageLoader.imageIdentity(of: try imageURL(token: "a")), try imageURL(token: nil))
+        XCTAssertEqual(
+            RemoteImageLoader.imageIdentity(of: URL(string: "https://example.com/a.jpg?ApiKey=a")!).absoluteString,
+            "https://example.com/a.jpg"
+        )
+        let other = URL(string: "https://example.com/a.jpg?name=x%2By%20z")!
+        XCTAssertEqual(RemoteImageLoader.imageIdentity(of: other), other)
+    }
+
+    func test_isSameImage_ignoresTheTokenButNotTheTag() throws {
+        XCTAssertTrue(RemoteImageLoader.isSameImage(try imageURL(token: "a"), try imageURL(token: "b")))
+        XCTAssertFalse(RemoteImageLoader.isSameImage(try imageURL(token: "a"), try imageURL(token: "a", tag: "t2")))
+        XCTAssertFalse(RemoteImageLoader.isSameImage(try imageURL(token: "a"), nil))
+        XCTAssertTrue(RemoteImageLoader.isSameImage(nil, nil))
+    }
+
+    /// The sent URL is what `URLCache` keys on, so it must not carry the token.
+    func test_image_sendsTheTokenInTheHeaderNotTheURL() async throws {
+        MockURLProtocol.requestHandler = { [imageData = Self.makeImageData()] request in
+            MockURLProtocol.jsonResponse(for: request, body: imageData)
+        }
+
+        _ = try await makeLoader().image(for: try imageURL(token: "tok"))
+
+        let request = try XCTUnwrap(MockURLProtocol.lastRequest)
+        XCTAssertEqual(request.url, try imageURL(token: nil))
+        XCTAssertEqual(
+            request.value(forHTTPHeaderField: "Authorization"), JellyfinAuthorization.headerValue(token: "tok"))
+    }
+
+    /// An image from elsewhere (a YouTube still) must not be sent our header.
+    func test_request_withoutATokenHasNoAuthorizationHeader() {
+        XCTAssertNil(RemoteImageLoader.request(for: url).value(forHTTPHeaderField: "Authorization"))
+    }
+
+    func test_image_isServedFromCacheAfterTheTokenChanges() async throws {
+        let counter = RequestCounter()
+        MockURLProtocol.requestHandler = { [imageData = Self.makeImageData()] request in
+            counter.increment()
+            return MockURLProtocol.jsonResponse(for: request, body: imageData)
+        }
+        let loader = makeLoader()
+
+        let first = try await loader.image(for: try imageURL(token: "old"))
+        let second = try await loader.image(for: try imageURL(token: "new"))
+
+        XCTAssertTrue(first === second)
+        XCTAssertTrue(loader.cachedImage(for: try imageURL(token: "newer")) === first)
+        XCTAssertEqual(counter.count, 1)
+    }
+
+    // MARK: - What a view does when its load runs
+
+    /// A page returned to after the cache dropped its backdrop: the view
+    /// still holds the picture, so it isn't blanked and fetched again.
+    func test_loadStep_keepsAHeldImageTheCacheHasDropped() throws {
+        let loader = makeLoader()
+        let held = try imageURL(token: "old")
+        XCTAssertNil(loader.cachedImage(for: held))
+
+        for url in [held, try imageURL(token: "new")] {
+            guard case .keepHeld = loader.loadStep(for: url, holding: held) else {
+                return XCTFail("Expected the held image to be kept for \(url)")
+            }
+        }
+    }
+
+    func test_loadStep_fetchesWhenNothingOrAnotherImageIsHeld() throws {
+        let loader = makeLoader()
+        let url = try imageURL(token: "a")
+
+        for held in [nil, try imageURL(token: "a", tag: "t2")] {
+            guard case .fetch = loader.loadStep(for: url, holding: held) else {
+                return XCTFail("Expected a fetch while holding \(String(describing: held))")
+            }
+        }
+    }
+
+    func test_loadStep_showsACachedImageInPlaceOfAnother() async throws {
+        MockURLProtocol.requestHandler = { [imageData = Self.makeImageData()] request in
+            MockURLProtocol.jsonResponse(for: request, body: imageData)
+        }
+        let loader = makeLoader()
+        let url = try imageURL(token: "a")
+        let image = try await loader.image(for: url)
+
+        guard case .show(let shown) = loader.loadStep(for: url, holding: try imageURL(token: "a", tag: "t2")) else {
+            return XCTFail("Expected the cached image")
+        }
+        XCTAssertTrue(shown === image)
+    }
+
     // MARK: - De-duplication
 
     func test_image_concurrentRequestsForSameURLShareOneNetworkCall() async throws {

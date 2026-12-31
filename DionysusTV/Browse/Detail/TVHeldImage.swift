@@ -12,7 +12,8 @@ import SwiftUI
 ///
 /// The old and new are crossfaded, as two views keyed by `fadeID`: redrawn
 /// in place, a cached image swapped at once (the hero's logo, Benjamin,
-/// 2026-10-04).
+/// 2026-10-04). Images are told apart by `RemoteImageLoader.isSameImage`, so
+/// a new access token in the URL neither fetches nor fades.
 struct TVHeldImage<Value: Equatable, Content: View>: View {
     let value: Value
     let url: (Value) -> URL?
@@ -26,7 +27,7 @@ struct TVHeldImage<Value: Equatable, Content: View>: View {
     ) {
         self.value = value
         self.url = url
-        self.fadeID = fadeID ?? { AnyHashable(url($0)) }
+        self.fadeID = fadeID ?? { AnyHashable(url($0).map(RemoteImageLoader.imageIdentity(of:))) }
         self.content = content
         _shown = State(initialValue: value)
     }
@@ -40,7 +41,8 @@ struct TVHeldImage<Value: Equatable, Content: View>: View {
         .animation(.easeInOut(duration: 0.3), value: fadeID(shown))
         .task(id: url(value)) {
             guard shown != value else { return }
-            if let url = url(value), RemoteImageLoader.shared.cachedImage(for: url) == nil {
+            if let url = url(value), !RemoteImageLoader.isSameImage(url, self.url(shown)),
+               RemoteImageLoader.shared.cachedImage(for: url) == nil {
                 _ = try? await RemoteImageLoader.shared.image(for: url)
                 guard !Task.isCancelled else { return }
             }
@@ -48,7 +50,7 @@ struct TVHeldImage<Value: Equatable, Content: View>: View {
         }
         // The same image, something else changed (a resume point).
         .onChange(of: value) { _, new in
-            if url(new) == url(shown) { shown = new }
+            if RemoteImageLoader.isSameImage(url(new), url(shown)) { shown = new }
         }
     }
 }
